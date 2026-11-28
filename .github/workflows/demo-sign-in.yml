@@ -9,7 +9,7 @@ on:
       demo:
         description: Which demo to sign in to
         type: choice
-        options: [real-estate, restaurant, law-firm]
+        options: [real-estate, restaurant, law-firm, construction]
         default: real-estate
       email:
         description: Your email address
