@@ -5,7 +5,7 @@
 # links and passkeys are made for it, so the project must answer there. This is the one list
 # of demos; the Demo and Demo sign-in link workflows both read it.
 #
-#   DEMO=<real-estate|restaurant|law-firm|construction|auto-detail> [DEMO_MAKE_DATABASE=true] bash .github/scripts/demo-site.sh
+#   DEMO=<real-estate|restaurant|law-firm|construction|auto-detail|medical-practice> [DEMO_MAKE_DATABASE=true] bash .github/scripts/demo-site.sh
 #
 # Real estate keeps the database it has always had, from the TURSO_DATABASE_URL and
 # TURSO_AUTH_TOKEN secrets (here FIXED_DATABASE_URL and FIXED_DATABASE_TOKEN). A newer demo has
@@ -51,8 +51,14 @@ case "${DEMO:-}" in
     site=https://autodetail.deployvelocity.com
     pages="/ /demo/ /es/ /services/ /packages/ /book/ /results/ /studio/ /visit/ /fleets/"
     ;;
+  medical-practice)
+    project=velocity-cms-medical-practice-demo
+    database=velocity-cms-medical-practice-demo
+    site=https://medical.deployvelocity.com
+    pages="/ /demo/ /es/ /services/ /providers/ /new-patients/ /insurance/ /visit/ /book/ /services/primary-care/"
+    ;;
   *)
-    fail "There is no demo called \"${DEMO:-}\". The demos are real-estate, restaurant, law-firm, construction and auto-detail."
+    fail "There is no demo called \"${DEMO:-}\". The demos are real-estate, restaurant, law-firm, construction, auto-detail and medical-practice."
     ;;
 esac
 
