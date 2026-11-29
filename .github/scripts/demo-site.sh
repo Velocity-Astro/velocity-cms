@@ -75,8 +75,14 @@ case "${DEMO:-}" in
     site=https://saas.deployvelocity.com
     pages="/ /demo/ /es/ /features/ /features/feature-flags/ /pricing/ /integrations/ /customers/ /changelog/ /docs/quickstart/ /contact/"
     ;;
+  ecommerce-store)
+    project=velocity-cms-ecommerce-store-demo
+    database=velocity-cms-ecommerce-store-demo
+    site=https://store.deployvelocity.com
+    pages="/ /demo/ /es/ /shop/ /shop/outerwear/ /products/glen-rain-shell/ /lookbook/ /lookbook/first-frost/ /stores/ /help/ /cart/ /store-catalog/en.json"
+    ;;
   *)
-    fail "There is no demo called \"${DEMO:-}\". The demos are real-estate, restaurant, law-firm, construction, auto-detail, medical-practice, travel, agency and saas."
+    fail "There is no demo called \"${DEMO:-}\". The demos are real-estate, restaurant, law-firm, construction, auto-detail, medical-practice, travel, agency, saas and ecommerce-store."
     ;;
 esac
 
