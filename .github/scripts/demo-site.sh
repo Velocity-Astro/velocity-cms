@@ -5,7 +5,7 @@
 # links and passkeys are made for it, so the project must answer there. This is the one list
 # of demos; the Demo and Demo sign-in link workflows both read it.
 #
-#   DEMO=<real-estate|restaurant|law-firm|construction|auto-detail|medical-practice|travel> [DEMO_MAKE_DATABASE=true] bash .github/scripts/demo-site.sh
+#   DEMO=<real-estate|restaurant|law-firm|wedding-planner|construction|auto-detail|medical-practice|travel> [DEMO_MAKE_DATABASE=true] bash .github/scripts/demo-site.sh
 #
 # Real estate keeps the database it has always had, from the TURSO_DATABASE_URL and
 # TURSO_AUTH_TOKEN secrets (here FIXED_DATABASE_URL and FIXED_DATABASE_TOKEN). A newer demo has
@@ -38,6 +38,12 @@ case "${DEMO:-}" in
     database=velocity-cms-law-firm-demo
     site=https://lawfirm.deployvelocity.com
     pages="/ /demo/ /es/ /practice-areas/ /practice-areas/family-law/ /attorneys/marian-ashcombe/ /what-to-expect/ /consultation/ /careers/"
+    ;;
+  wedding-planner)
+    project=velocity-cms-wedding-planner-demo
+    database=velocity-cms-wedding-planner-demo
+    site=https://weddingplanner.deployvelocity.com
+    pages="/ /demo/ /es/ /services/ /services/full-planning/ /weddings/ava-and-theo/ /your-journey/ /check-your-date/ /venues/"
     ;;
   construction)
     project=velocity-cms-construction-demo
@@ -82,7 +88,7 @@ case "${DEMO:-}" in
     pages="/ /demo/ /es/ /shop/ /shop/outerwear/ /products/glen-rain-shell/ /lookbook/ /lookbook/first-frost/ /stores/ /help/ /cart/ /store-catalog/en.json"
     ;;
   *)
-    fail "There is no demo called \"${DEMO:-}\". The demos are real-estate, restaurant, law-firm, construction, auto-detail, medical-practice, travel, agency, saas and ecommerce-store."
+    fail "There is no demo called \"${DEMO:-}\". The demos are real-estate, restaurant, law-firm, wedding-planner, construction, auto-detail, medical-practice, travel, agency, saas and ecommerce-store."
     ;;
 esac
 
