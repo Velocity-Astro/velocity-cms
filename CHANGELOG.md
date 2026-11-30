@@ -4,6 +4,8 @@ Every package is released together under one version. While versions are `0.x`, 
 
 ## Unreleased
 
+## 0.1.0-beta.30
+
 - **Google Analytics and Search Console in the editor.** The Analytics plugin connects to Google: an owner opens Plugins, Analytics, follows the six steps shown there to make an OAuth client in their own Google Cloud project, presses Connect Google and chooses the Analytics property and the Search Console site from lists. Home then shows visitors, page views and search clicks for the last 28 days beside the 28 before, and the new Analytics screen has 7, 28 and 90 days of visitors a day, top pages, channels and sources, search clicks, impressions, click-through rate, average position, top searches and top pages in search. Reports are read only, kept for 15 minutes, and each half says why when Google refuses it. The client secret and Google's token are sealed with the site's secret.
   - Plugins can keep secrets of their own (`cms.secrets.set`, `remove`), tell what the person asking may do (`request.can(permission)`), put a card on Home (`register.homeCard`) and link to their own screens (`links.screen`). The design system has a `TrendChart`, and a `Stat` can say how its figure moved (`change`); plugins are handed both, with `BarChart`.
 
