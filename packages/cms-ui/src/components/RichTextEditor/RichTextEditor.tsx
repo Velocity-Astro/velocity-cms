@@ -490,7 +490,10 @@ function withoutEmptyEnd(text: RichTextDocument): RichTextDocument {
   return { type: 'doc', content };
 }
 
-/** Words in one of the site's text colours, kept by its name; the editor shows its sample. */
+/**
+ * Words in one of the site's text colours, kept by its name; the editor shows its sample, made
+ * dark or light enough to read on the editor's own background (`rich-text` in styles.css).
+ */
 const Colour = /* @__PURE__ */ Mark.create<{ looks: readonly RichTextLook[] }>({
   name: 'colour',
   addOptions: () => ({ looks: [] }),
@@ -507,7 +510,7 @@ const Colour = /* @__PURE__ */ Mark.create<{ looks: readonly RichTextLook[] }>({
       'span',
       {
         'data-colour': mark.attrs['name'],
-        ...(swatch && { style: `color: ${swatch}` }),
+        ...(swatch && { style: `--look: ${swatch}` }),
       },
       0,
     ];
@@ -531,7 +534,7 @@ const Highlight = /* @__PURE__ */ Mark.create<{ looks: readonly RichTextLook[] }
       'mark',
       {
         'data-highlight': mark.attrs['name'],
-        ...(swatch && { style: `background-color: ${swatch}` }),
+        ...(swatch && { style: `--look: ${swatch}` }),
       },
       0,
     ];
