@@ -63,7 +63,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
-      VELOCITY_REF: v2.7.3
       DEMO: ${{ matrix.demo }}
       VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
       VERCEL_SCOPE: ${{ vars.VERCEL_SCOPE }}
@@ -124,6 +123,9 @@ jobs:
       - name: Assemble the template
         working-directory: templates
         run: |
+          # The Velocity release the template is pinned to, so the demo is what buyers get.
+          VELOCITY_REF=$(node -p "require('./templates/$DEMO/template.json').velocity")
+          echo "Velocity $VELOCITY_REF"
           mkdir velocity
           curl -fsSL "https://github.com/southwellmedia/velocity/archive/refs/tags/$VELOCITY_REF.tar.gz" \
             | tar xz --strip-components=1 -C velocity
