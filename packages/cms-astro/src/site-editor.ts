@@ -3,6 +3,7 @@ import { ConflictError, type ImageLibrary } from '@velocity-astro/cms-core';
 import { sharedConnection } from './connection.js';
 import { EditorHost, LogMailer } from './editor.js';
 import { currentSite } from './hosted.js';
+import { demoVisitor } from './demo.js';
 import { SiteMail } from './site-mail.js';
 import { siteBrandNow, siteNameNow } from './site-name.js';
 import { siteSecret } from './secret.js';
@@ -102,6 +103,7 @@ async function createHost(origin: string, settings: SiteEditorSettings): Promise
       ...(named && { siteName: named }),
     });
     connection.cms.settings.useSite({ defaultName: hosted?.name ?? settings.siteName, fixedBy: hosted ? 'host' : null });
+    const demo = demoVisitor();
     const host = new EditorHost({
       connection,
       secret,
@@ -111,6 +113,7 @@ async function createHost(origin: string, settings: SiteEditorSettings): Promise
       adminPath: settings.adminPath,
       mailer: mail,
       ...(settings.images && { images: settings.images }),
+      ...(demo !== undefined && { demoPerson: demo }),
       onFault: (error) => console.error('[velocity-cms]', error),
     });
     connection.cms.settings.useMail({

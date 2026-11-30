@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import type { Actor } from './access.js';
+import { DemoRefusedError, type Actor } from './access.js';
 import { createCms, type Cms } from './cms.js';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from './errors.js';
 import { FieldType } from './field-type.js';
@@ -488,6 +488,22 @@ describe('secrets', () => {
     await expect(cms.plugins.setSecret(owner, 'mail', 'apiKey', '   ')).rejects.toBeInstanceOf(ValidationError);
     await expect(cms.plugins.setSecret(owner, 'mail', 'other', 'x')).rejects.toBeInstanceOf(NotFoundError);
     await expect(cms.plugins.setSecret(editor, 'mail', 'apiKey', 'x')).rejects.toBeInstanceOf(ForbiddenError);
+  });
+
+  it('on a public demo, keeps none from the shared person or the plugin, and sends nothing to a typed address', async () => {
+    const demo = createCms({ entries: new InMemoryEntryRepository(), types: new InMemorySchemaRepository(), clock: new FakeClock(), ids: new SequentialIds(), secret: 'a-test-secret-that-is-long-enough-0123456789', lookup: async () => ['93.184.216.34'], demo: true });
+    let context: PluginContext | undefined;
+    await demo.plugins.load([mail((plugin) => void (context = plugin))]);
+    const visitor: Actor = { ...owner, demo: true };
+    // The shared person sees the settings and may switch the plugin, but saves no key.
+    expect((await demo.plugins.settings(visitor, 'mail')).secrets[0]?.isSet).toBe(false);
+    await expect(demo.plugins.setSecret(visitor, 'mail', 'apiKey', 'sk-1')).rejects.toBeInstanceOf(DemoRefusedError);
+    await expect(demo.plugins.setSecret(visitor, 'mail', 'apiKey', 'sk-1')).rejects.toThrow(/Turned off in the demo/);
+    await expect(context?.secrets.set('refreshToken', 'rt-1')).rejects.toBeInstanceOf(DemoRefusedError);
+    expect(await context?.net.isPublic('example.com')).toBe(false);
+    // An owner of the demo still keeps what they save.
+    await demo.plugins.setSecret(owner, 'mail', 'apiKey', 'sk-2');
+    expect(await context?.secrets.get('apiKey')).toBe('sk-2');
   });
 
   it('saves none on a site with no secret to seal with', async () => {

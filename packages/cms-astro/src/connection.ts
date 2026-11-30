@@ -13,6 +13,7 @@ import { SiteMediaStore } from './site-storage.js';
 import { SiteChallenge } from './challenge.js';
 import { siteSecret } from './secret.js';
 import { allPlugins } from './site-plugins.js';
+import { demoVisitor } from './demo.js';
 
 export interface ConnectionOptions {
   /**
@@ -98,6 +99,7 @@ export async function connect(options: ConnectionOptions): Promise<Connection> {
     },
     pluginStore: new SqlitePluginStore(database.db),
     lookup: lookUp,
+    ...(demoVisitor() !== undefined && { demo: true }),
     onPluginFault: (plugin, error) => console.error(`[velocity-cms] The plugin "${plugin}" failed.`, error),
   });
   cms.settings.useStorage(store.room());
