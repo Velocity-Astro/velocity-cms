@@ -4,6 +4,8 @@ Every package is released together under one version. While versions are `0.x`, 
 
 ## Unreleased
 
+## 0.1.0-beta.32
+
 - **Google Search in the SEO plugin.** With Google connected under Analytics (no second sign-in), every entry with a page of its own has a Google Search panel: clicks, times shown, click-through rate and average place for 7, 28 or 90 days beside the period before, clicks a day, the searches it is found by, and tips in plain words (shown often but clicked rarely for its place, searched words its title lacks, almost on page one, losing clicks). The SEO screen gains a Google Search tab that lists what is worth working on across the site: pages clicked rarely for their place, pages at places 5 to 15, pages losing clicks, and searches the site shows up for far down that no page answers, as ideas for new content.
   - Agents get three tools over MCP: `seo_search_opportunities`, `seo_entry_search` and `seo_suggest_search_text`. A suggestion changes nothing on the site: it waits beside the entry, under Search preview, for a person to use it or put it away.
   - Plugins can read another running plugin's own addresses as whoever asked (`cms.plugins.read`, `cms.plugins.isOn`), so one builds on a connection an owner made in another without its secrets, and can give agents tools of their own (`cms.tools.add`), listed by the site's MCP server as `<plugin>_<name>` while the plugin runs. The Analytics plugin offers Search Console to other plugins at `GET /search`.
