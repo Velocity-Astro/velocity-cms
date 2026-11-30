@@ -38,3 +38,11 @@ it('has no accessibility violations, off and on', async () => {
   rerender(<Switch label="Show on homepage" isSelected />);
   await expectAccessible(container);
 });
+
+it('reads its description after its name', async () => {
+  const { container } = render(<Switch label="Taking submissions" description="Switched off, the form leaves the site." />);
+  const control = screen.getByRole('switch', { name: 'Taking submissions' });
+  expect(control.getAttribute('aria-describedby')).toBeTruthy();
+  expect(document.getElementById(control.getAttribute('aria-describedby') ?? '')?.textContent).toBe('Switched off, the form leaves the site.');
+  await expectAccessible(container);
+});

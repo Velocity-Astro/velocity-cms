@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import type { ContentTypeDef, Entry, Revision } from '@velocity-astro/cms-core';
 import { liveFields } from '@velocity-astro/cms-core';
-import { Button, Dialog, Inline, Stack, Tag, Text, toast } from '@velocity-astro/cms-ui';
+import { Button, Dialog, Inline, Tag, Text, Timeline, toast, type TimelineItem } from '@velocity-astro/cms-ui';
+import { ChevronsDownUp, ChevronsUpDown, History, RotateCcw } from 'lucide-react';
 import { ErrorState, LoadingState } from '../../app/RequestState.js';
 import { useEntryHistory, useRevertEntry, useTeam } from '../../client/queries.js';
 import { localized } from '../../lib/content.js';
@@ -64,76 +65,85 @@ export function HistoryDialog({ type, entry, hasChanges, onReverted, onClose }: 
     );
   };
 
+  const items: TimelineItem[] = folded.flatMap((sitting) => {
+    const isOpened = opened.has(sitting.latest.revision);
+    const shown = isOpened ? [sitting.latest, ...sitting.earlier] : [sitting.latest];
+    // What came before the whole sitting, which is what the sitting as one is told against.
+    const beforeAll = revisions[revisions.indexOf(sitting.earlier.at(-1) ?? sitting.latest) + 1];
+    return shown.map((revision, index): TimelineItem => {
+      const by = (team.data ?? []).find((member) => member.id === revision.actorId)?.name;
+      const isCurrent = revision.revision === entry.revision;
+      const isLastOfSitting = index === shown.length - 1;
+      return {
+        id: String(revision.revision),
+        marker: isCurrent ? 'current' : 'default',
+        heading: (
+          <>
+            {isCurrent && <Tag tone="info">{messages.history.current}</Tag>}
+            {entry.published?.revision === revision.revision && <Tag tone="success">{messages.history.onSite}</Tag>}
+            <Text size="sm" tone="muted">
+              {messages.history.when(relativeTime(revision.createdAt, locale), by)}
+            </Text>
+          </>
+        ),
+        children: (
+          <>
+            <Text>{about(revision, isOpened ? revisions[revisions.indexOf(revision) + 1] : beforeAll)}</Text>
+            {(!isCurrent && !same(revision.data, entry.data)) || (isLastOfSitting && sitting.earlier.length > 0) ? (
+              <Inline gap={2}>
+                {!isCurrent && !same(revision.data, entry.data) && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    icon={RotateCcw}
+                    isDisabled={hasChanges || revert.isPending}
+                    isPending={revert.isPending && revert.variables?.revision === revision.revision}
+                    onPress={() => bringBack(revision)}
+                  >
+                    {messages.history.bringBack}
+                  </Button>
+                )}
+                {isLastOfSitting && sitting.earlier.length > 0 && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    icon={isOpened ? ChevronsDownUp : ChevronsUpDown}
+                    onPress={() =>
+                      setOpened((before) => {
+                        const next = new Set(before);
+                        if (isOpened) next.delete(sitting.latest.revision);
+                        else next.add(sitting.latest.revision);
+                        return next;
+                      })
+                    }
+                  >
+                    {isOpened ? messages.history.showAsOne : messages.history.showEachOf(sitting.earlier.length + 1)}
+                  </Button>
+                )}
+              </Inline>
+            ) : null}
+          </>
+        ),
+      };
+    });
+  });
+
   return (
-    <Dialog {...dialog} placement="side" title={messages.history.title} closeLabel={messages.history.close}>
+    <Dialog
+      {...dialog}
+      placement="side"
+      icon={History}
+      kicker={messages.history.kicker}
+      title={messages.history.title}
+      description={hasChanges ? messages.history.saveFirst : messages.history.help}
+      closeLabel={messages.history.close}
+    >
       {history.isPending ? (
         <LoadingState shape="summary" />
       ) : history.isError ? (
         <ErrorState error={history.error} onRetry={() => void history.refetch()} />
       ) : (
-        <Stack gap={6}>
-          <Text tone="muted">{hasChanges ? messages.history.saveFirst : messages.history.help}</Text>
-          {folded.map((sitting) => {
-            const isOpened = opened.has(sitting.latest.revision);
-            const shown = isOpened ? [sitting.latest, ...sitting.earlier] : [sitting.latest];
-            // What came before the whole sitting, which is what the sitting as one is told against.
-            const beforeAll = revisions[revisions.indexOf(sitting.earlier.at(-1) ?? sitting.latest) + 1];
-            return (
-              <Stack key={sitting.latest.revision} gap={4}>
-                {shown.map((revision) => {
-                  const by = (team.data ?? []).find((member) => member.id === revision.actorId)?.name;
-                  const isCurrent = revision.revision === entry.revision;
-                  return (
-                    <Stack key={revision.revision} gap={2}>
-                      <Inline gap={2}>
-                        {isCurrent && <Tag tone="info">{messages.history.current}</Tag>}
-                        {entry.published?.revision === revision.revision && <Tag tone="success">{messages.history.onSite}</Tag>}
-                        <Text size="sm" tone="muted">
-                          {messages.history.when(relativeTime(revision.createdAt, locale), by)}
-                        </Text>
-                      </Inline>
-                      <Text>{about(revision, isOpened ? revisions[revisions.indexOf(revision) + 1] : beforeAll)}</Text>
-                      {!isCurrent && !same(revision.data, entry.data) && (
-                        <Inline>
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            isDisabled={hasChanges || revert.isPending}
-                            isPending={revert.isPending && revert.variables?.revision === revision.revision}
-                            onPress={() => bringBack(revision)}
-                          >
-                            {messages.history.bringBack}
-                          </Button>
-                        </Inline>
-                      )}
-                    </Stack>
-                  );
-                })}
-                {sitting.earlier.length > 0 && (
-                  <Inline gap={2}>
-                    <Text size="sm" tone="muted">
-                      {messages.history.sitting(sitting.earlier.length + 1)}
-                    </Text>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onPress={() =>
-                        setOpened((before) => {
-                          const next = new Set(before);
-                          if (isOpened) next.delete(sitting.latest.revision);
-                          else next.add(sitting.latest.revision);
-                          return next;
-                        })
-                      }
-                    >
-                      {isOpened ? messages.history.showAsOne : messages.history.showEach}
-                    </Button>
-                  </Inline>
-                )}
-              </Stack>
-            );
-          })}
-        </Stack>
+        <Timeline label={messages.history.title} items={items} />
       )}
     </Dialog>
   );

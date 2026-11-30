@@ -1,5 +1,6 @@
 import type { Pipeline, StageKind, TeamMember } from '@velocity-astro/cms-core';
 import { Button, Checkbox, Dialog, Fieldset, Form, Grid, NumberField, Repeater, Select, Stack, Text, TextField, toast } from '@velocity-astro/cms-ui';
+import { Columns3 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { AdminRequestError } from '../../client/errors.js';
 import { useSavePipeline } from '../../client/queries.js';
@@ -74,7 +75,11 @@ export function StagesDialog({ pipeline, team, onClose }: { readonly pipeline: P
   return (
     <Dialog
       {...dialog}
+      placement="side"
+      icon={Columns3}
+      kicker={messages.contacts.stagesKicker}
       title={messages.contacts.editStagesTitle}
+      description={messages.contacts.stagesHelp}
       closeLabel={messages.app.dismiss}
       footer={
         <>
@@ -88,12 +93,9 @@ export function StagesDialog({ pipeline, team, onClose }: { readonly pipeline: P
       }
     >
       <Form label={messages.contacts.editStagesTitle} gap={4} onSubmit={send}>
-        <Stack gap={1}>
-          <Text tone="secondary">{messages.contacts.stagesHelp}</Text>
-          <Text size="sm" tone="muted">
-            {messages.contacts.stagesRemoveNote}
-          </Text>
-        </Stack>
+        <Text size="sm" tone="muted">
+          {messages.contacts.stagesRemoveNote}
+        </Text>
         <Repeater
           label={messages.contacts.editStagesTitle}
           {...(problems['stages'] !== undefined && { errorMessage: problems['stages'] })}

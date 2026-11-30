@@ -1,5 +1,6 @@
 import { isTemplateType, liveFields, placeOf, type ContentTypeDef, type FieldDef, type TypePlace } from '@velocity-astro/cms-core';
-import { Button, Checkbox, Dialog, Fieldset, Form, Select, Text, TextField, toast } from '@velocity-astro/cms-ui';
+import { Button, Checkbox, Dialog, Fieldset, Form, Group, Select, Text, TextField, toast } from '@velocity-astro/cms-ui';
+import { SlidersHorizontal } from 'lucide-react';
 import { useState } from 'react';
 import { AdminRequestError } from '../../client/errors.js';
 import { useFieldTypes, useUpdateContentType } from '../../client/queries.js';
@@ -89,7 +90,10 @@ export function SettingsDialog({ type, onClose }: { readonly type: ContentTypeDe
     <Dialog
       {...dialog}
       placement="side"
+      icon={SlidersHorizontal}
+      kicker={messages.builder.settingsKicker}
       title={heading}
+      description={messages.builder.settingsDescription}
       closeLabel={messages.app.dismiss}
       footer={
         <>
@@ -102,7 +106,8 @@ export function SettingsDialog({ type, onClose }: { readonly type: ContentTypeDe
         </>
       }
     >
-      <Form label={heading} gap={4} onSubmit={send}>
+      <Form label={heading} gap={8} onSubmit={send}>
+        <Group title={messages.builder.settingsGroupType}>
         <TextField label={messages.builder.typeName} value={name} onChange={setName} isRequired autoFocus autoComplete="off" {...(problems['label'] !== undefined && { errorMessage: problems['label'] })} />
         {canMove && <TypePlacePicker place={place} onChange={setPlace} />}
         {type.kind === 'single' && !canMove && (
@@ -112,6 +117,8 @@ export function SettingsDialog({ type, onClose }: { readonly type: ContentTypeDe
             </Text>
           </Fieldset>
         )}
+        </Group>
+        <Group title={messages.builder.settingsGroupPages}>
         <TextField
           label={messages.builder.typeAddress}
           description={messages.builder.typeAddressHelp}
@@ -145,6 +152,8 @@ export function SettingsDialog({ type, onClose }: { readonly type: ContentTypeDe
             />
           ))}
         </Fieldset>
+        </Group>
+        <Group title={messages.builder.settingsGroupMore}>
         <Fieldset legend={messages.builder.crm} description={messages.builder.forDealsHelp}>
           <Checkbox label={messages.builder.forDeals} isSelected={forDeals} onChange={setForDeals} />
         </Fieldset>
@@ -157,6 +166,7 @@ export function SettingsDialog({ type, onClose }: { readonly type: ContentTypeDe
           </Text>
         </Fieldset>
         )}
+        </Group>
       </Form>
     </Dialog>
   );

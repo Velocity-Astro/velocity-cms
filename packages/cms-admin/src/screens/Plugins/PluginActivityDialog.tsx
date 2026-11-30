@@ -1,6 +1,6 @@
 import type { PluginInfo, PluginTask } from '@velocity-astro/cms-core';
 import { Button, Dialog, EmptyState, Stack, Table, Tag, Text, toast, type TableColumn, type TableRow } from '@velocity-astro/cms-ui';
-import { History, RotateCw } from 'lucide-react';
+import { Activity, History, RotateCw } from 'lucide-react';
 import { ErrorState, LoadingState } from '../../app/RequestState.js';
 import { usePluginTasks, useRetryPluginTask } from '../../client/queries.js';
 import { localized } from '../../lib/content.js';
@@ -75,7 +75,11 @@ export function PluginActivityDialog({ plugin, onClose }: { readonly plugin: Plu
   return (
     <Dialog
       {...dialog}
+      placement="side"
+      icon={Activity}
+      kicker={messages.plugins.kicker}
       title={messages.plugins.activityTitle(name)}
+      description={messages.plugins.activityHelp}
       closeLabel={messages.app.dismiss}
       size="lg"
       footer={
@@ -85,7 +89,6 @@ export function PluginActivityDialog({ plugin, onClose }: { readonly plugin: Plu
       }
     >
       <Stack gap={4}>
-        <Text tone="secondary">{messages.plugins.activityHelp}</Text>
         {tasks.isPending && <LoadingState shape="table" />}
         {tasks.isError && <ErrorState error={tasks.error} onRetry={() => void tasks.refetch()} />}
         {tasks.isSuccess && rows.length === 0 && <EmptyState icon={History} title={messages.plugins.activityEmptyTitle} description={messages.plugins.activityEmptyDescription} />}

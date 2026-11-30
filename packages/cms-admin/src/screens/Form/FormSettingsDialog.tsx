@@ -1,5 +1,6 @@
 import { liveFields, type FormDef } from '@velocity-astro/cms-core';
-import { Button, Dialog, Form, NumberField, Select, Switch, Text, TextArea, TextField, toast } from '@velocity-astro/cms-ui';
+import { Button, Dialog, Form, Group, NumberField, Select, Switch, TextArea, TextField, toast } from '@velocity-astro/cms-ui';
+import { SlidersHorizontal } from 'lucide-react';
 import { useState } from 'react';
 import { AdminRequestError } from '../../client/errors.js';
 import { useCustomFields, useUpdateForm } from '../../client/queries.js';
@@ -111,7 +112,10 @@ export function FormSettingsDialog({ form, onClose }: FormSettingsDialogProps) {
     <Dialog
       {...dialog}
       placement="side"
+      icon={SlidersHorizontal}
+      kicker={messages.forms.settingsKicker}
       title={title}
+      description={messages.forms.settingsDescription}
       closeLabel={messages.app.dismiss}
       footer={
         <>
@@ -124,41 +128,43 @@ export function FormSettingsDialog({ form, onClose }: FormSettingsDialogProps) {
         </>
       }
     >
-      <Form label={title} gap={4} onSubmit={send}>
-        <TextField label={messages.forms.formName} value={name} onChange={(next) => draft.set('name', next)} isRequired autoComplete="off" {...(problems['label'] !== undefined && { errorMessage: problems['label'] })} />
-        <Switch label={messages.forms.isOpen} isSelected={isOpen} onChange={(next) => draft.set('isOpen', next)} />
-        <Text size="sm" tone="muted">
-          {messages.forms.isOpenHelp}
-        </Text>
-        <TextArea label={messages.forms.notify} description={messages.forms.notifyHelp} value={notify} onChange={(next) => draft.set('notify', next)} rows={3} {...(problems['notify'] !== undefined && { errorMessage: problems['notify'] })} />
-        <Select label={messages.forms.senderEmail} description={messages.forms.senderHelp} options={choices('email')} value={senderEmail} onChange={(next) => draft.set('senderEmail', next)} />
-        <Select label={messages.forms.senderName} options={choices('text')} value={senderName} onChange={(next) => draft.set('senderName', next)} />
-        <Select label={messages.forms.senderPhone} options={choices('phone')} value={senderPhone} onChange={(next) => draft.set('senderPhone', next)} />
-        {custom.map((field, index) => (
-          <Select
-            key={field.id}
-            label={messages.forms.fills(localized(field.label, locale))}
-            {...(index === 0 && { description: messages.forms.fillsHelp })}
-            options={choices(field.type)}
-            value={fills[field.id] ?? NONE}
-            onChange={(key) => draft.set('fills', { ...fills, [field.id]: key })}
+      <Form label={title} gap={8} onSubmit={send}>
+        <Group title={messages.forms.settingsGroupForm}>
+          <TextField label={messages.forms.formName} value={name} onChange={(next) => draft.set('name', next)} isRequired autoComplete="off" {...(problems['label'] !== undefined && { errorMessage: problems['label'] })} />
+          <Switch label={messages.forms.isOpen} description={messages.forms.isOpenHelp} isSelected={isOpen} onChange={(next) => draft.set('isOpen', next)} />
+        </Group>
+        <Group title={messages.forms.settingsGroupTold}>
+          <TextArea label={messages.forms.notify} description={messages.forms.notifyHelp} value={notify} onChange={(next) => draft.set('notify', next)} rows={3} {...(problems['notify'] !== undefined && { errorMessage: problems['notify'] })} />
+        </Group>
+        <Group title={messages.forms.settingsGroupSender} description={messages.forms.senderHelp}>
+          <Select label={messages.forms.senderEmail} options={choices('email')} value={senderEmail} onChange={(next) => draft.set('senderEmail', next)} />
+          <Select label={messages.forms.senderName} options={choices('text')} value={senderName} onChange={(next) => draft.set('senderName', next)} />
+          <Select label={messages.forms.senderPhone} options={choices('phone')} value={senderPhone} onChange={(next) => draft.set('senderPhone', next)} />
+          {custom.map((field, index) => (
+            <Select
+              key={field.id}
+              label={messages.forms.fills(localized(field.label, locale))}
+              {...(index === 0 && { description: messages.forms.fillsHelp })}
+              options={choices(field.type)}
+              value={fills[field.id] ?? NONE}
+              onChange={(key) => draft.set('fills', { ...fills, [field.id]: key })}
+            />
+          ))}
+          <Switch label={messages.forms.startsDeal} description={messages.forms.startsDealHelp} isSelected={startsDeal} onChange={(next) => draft.set('startsDeal', next)} />
+        </Group>
+        <Group title={messages.forms.settingsGroupAfter}>
+          <TextField label={messages.forms.success} description={messages.forms.successHelp} value={success} onChange={(next) => draft.set('success', next)} autoComplete="off" />
+          <TextField label={messages.forms.submitLabel} description={messages.forms.submitLabelHelp} value={submitLabel} onChange={(next) => draft.set('submitLabel', next)} autoComplete="off" />
+          <NumberField
+            label={messages.forms.retention}
+            description={messages.forms.retentionHelp}
+            value={days}
+            onChange={(next) => draft.set('days', next)}
+            minValue={1}
+            isInteger
+            {...(problems['retentionDays'] !== undefined && { errorMessage: problems['retentionDays'] })}
           />
-        ))}
-        <Switch label={messages.forms.startsDeal} isSelected={startsDeal} onChange={(next) => draft.set('startsDeal', next)} />
-        <Text size="sm" tone="muted">
-          {messages.forms.startsDealHelp}
-        </Text>
-        <TextField label={messages.forms.success} description={messages.forms.successHelp} value={success} onChange={(next) => draft.set('success', next)} autoComplete="off" />
-        <TextField label={messages.forms.submitLabel} description={messages.forms.submitLabelHelp} value={submitLabel} onChange={(next) => draft.set('submitLabel', next)} autoComplete="off" />
-        <NumberField
-          label={messages.forms.retention}
-          description={messages.forms.retentionHelp}
-          value={days}
-          onChange={(next) => draft.set('days', next)}
-          minValue={1}
-          isInteger
-          {...(problems['retentionDays'] !== undefined && { errorMessage: problems['retentionDays'] })}
-        />
+        </Group>
         <ChangedElsewhere names={draft.clashes.map((key) => named[key])} />
       </Form>
     </Dialog>

@@ -1,5 +1,6 @@
 import type { EntryData, PluginInfo } from '@velocity-astro/cms-core';
 import { Button, Dialog, Form, Stack, Text, toast } from '@velocity-astro/cms-ui';
+import { Puzzle } from 'lucide-react';
 import { useState } from 'react';
 import { ErrorState, LoadingState } from '../../app/RequestState.js';
 import { AdminRequestError } from '../../client/errors.js';
@@ -55,7 +56,12 @@ export function PluginSettingsDialog({ plugin, onClose }: { readonly plugin: Plu
   return (
     <Dialog
       {...dialog}
+      placement="side"
+      icon={Puzzle}
+      kicker={messages.plugins.kicker}
       title={messages.plugins.settingsTitle(name)}
+      {...(plugin.description !== undefined && { description: localized(plugin.description, locale) })}
+      {...(plugin.version !== undefined && { status: { label: messages.plugins.versionTag(plugin.version) } })}
       closeLabel={messages.app.dismiss}
       footer={
         <>

@@ -343,7 +343,11 @@ function EditContactDialog({ contact, onClose }: { readonly contact: Contact; re
   return (
     <Dialog
       {...dialog}
+      placement="side"
+      person={{ name: contact.name ?? contact.email }}
+      kicker={messages.contacts.editKicker}
       title={messages.contacts.editTitle(contact.name ?? contact.email)}
+      {...(contact.name !== undefined && { description: contact.email })}
       closeLabel={messages.app.dismiss}
       footer={
         <>

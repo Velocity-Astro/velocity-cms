@@ -161,14 +161,15 @@
     transform: translateY(0.25rem) scale(0.98);
   }
 }
+/* Past its own width and the gap it floats in, so a panel inside the window's edge slides from beyond it. */
 @keyframes motion-sheet-in {
   from {
-    transform: translateX(100%);
+    transform: translateX(calc(100% + 1rem));
   }
 }
 @keyframes motion-sheet-out {
   to {
-    transform: translateX(100%);
+    transform: translateX(calc(100% + 1rem));
   }
 }
 @keyframes motion-sheet-start-in {

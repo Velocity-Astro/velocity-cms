@@ -1,12 +1,12 @@
 import type { SiteImage } from '@velocity-astro/cms-core';
-import { Button, ConfirmDialog, Dialog, EmptyState, FileButton, Grid, Inline, MediaGrid, PageBody, PageHeader, SearchField, Select, Stack, Text, Thumbnail, toast } from '@velocity-astro/cms-ui';
-import { Images, Trash2, Upload } from 'lucide-react';
+import { Button, ConfirmDialog, DetailList, Dialog, EmptyState, FileButton, Grid, Group, Inline, MediaGrid, PageBody, PageHeader, SearchField, Select, Stack, Text, Thumbnail, toast, type DetailItem } from '@velocity-astro/cms-ui';
+import { Clock, FileImage, Image as ImageIcon, Images, Package, Ruler, Tag, Trash2, Upload } from 'lucide-react';
 import { useState } from 'react';
 import { ErrorState, LoadingState } from '../../app/RequestState.js';
 import { useImages, useJustUploaded, useRemoveImage, useSession, useUploadImage, useUploadRules } from '../../client/queries.js';
 import { IMAGE_KINDS, IMAGE_SORTS, IMAGE_SOURCES, NEWEST_FIRST, arrangeImages, kindOf, type ImageArrangement, type ImageKind, type ImageSort, type ImageSource } from '../../lib/arrange-images.js';
 import { prepareImage } from '../../lib/prepare-image.js';
-import { relativeTime } from '../../lib/relative-time.js';
+import { exactTime, relativeTime } from '../../lib/relative-time.js';
 import { smallOf } from '../../lib/small-image.js';
 import { useClosing, useLast } from '../../lib/use-closing.js';
 import { useLocale, useMessages } from '../../messages/messages-context.js';
@@ -153,46 +153,46 @@ function ImageDialog({ image, onClose }: { readonly image: SiteImage; readonly o
   const mayRemove = isUpload && session.data !== null && session.data !== undefined && session.data.role !== 'author';
   const size = shown.size === undefined ? undefined : shown.size >= 1_000_000 ? messages.media.megabytes(short(shown.size / 1_000_000)) : messages.media.kilobytes(short(shown.size / 1000));
 
-  const fact = (label: string, value: string, help?: string) => (
-    <Stack gap={0}>
-      <Text size="sm" tone="muted">
-        {label}
-      </Text>
-      <Text>{value}</Text>
-      {help !== undefined && (
-        <Text size="sm" tone="muted">
-          {help}
-        </Text>
-      )}
-    </Stack>
-  );
+  const dimensions = shown.width !== undefined && shown.height !== undefined ? messages.media.dimensions(shown.width, shown.height) : undefined;
+  const summary = [dimensions, size].filter((part) => part !== undefined);
+  const details: DetailItem[] = [
+    { id: 'name', label: messages.media.detailName, icon: Tag, value: shown.name, help: messages.media.detailNameHelp },
+    ...(dimensions !== undefined ? [{ id: 'size', label: messages.media.detailSize, icon: Ruler, value: dimensions }] : []),
+    ...(size !== undefined ? [{ id: 'file', label: messages.media.detailFile, icon: FileImage, value: size }] : []),
+    shown.uploadedAt !== undefined
+      ? { id: 'uploaded', label: messages.media.detailUploaded, icon: Clock, value: relativeTime(shown.uploadedAt, locale), help: exactTime(shown.uploadedAt, locale) }
+      : { id: 'site', label: messages.media.fromSite, icon: Package, value: messages.media.fromSiteHelp },
+  ];
 
   return (
     <>
       <Dialog
         {...dialog}
         placement="side"
+        icon={ImageIcon}
+        kicker={messages.media.imageKicker}
         title={shown.name}
+        {...(summary.length > 0 && { description: messages.media.summary(summary) })}
+        status={{ label: isUpload ? messages.media.sources.uploaded : messages.media.sources.site }}
         closeLabel={messages.app.dismiss}
-        footer={
-          <Inline gap={2}>
-            {mayRemove && (
-              <Button variant="danger" icon={Trash2} onPress={() => setAsking(true)}>
-                {messages.media.remove}
-              </Button>
-            )}
-            <Button variant="secondary" onPress={close}>
-              {messages.media.close}
+        {...(mayRemove && {
+          footerStart: (
+            <Button variant="ghostDanger" icon={Trash2} collapses onPress={() => setAsking(true)}>
+              {messages.media.remove}
             </Button>
-          </Inline>
+          ),
+        })}
+        footer={
+          <Button variant="secondary" onPress={close}>
+            {messages.media.close}
+          </Button>
         }
       >
-        <Stack gap={5}>
+        <Stack gap={8}>
           <Thumbnail src={shown.url} size="full" />
-          {fact(messages.media.detailName, shown.name, messages.media.detailNameHelp)}
-          {shown.width !== undefined && shown.height !== undefined && fact(messages.media.detailSize, messages.media.dimensions(shown.width, shown.height))}
-          {size !== undefined && fact(messages.media.detailFile, size)}
-          {shown.uploadedAt !== undefined ? fact(messages.media.detailUploaded, relativeTime(shown.uploadedAt, locale)) : fact(messages.media.fromSite, messages.media.fromSiteHelp)}
+          <Group title={messages.media.detailsGroup}>
+            <DetailList items={details} />
+          </Group>
         </Stack>
       </Dialog>
       <ConfirmDialog

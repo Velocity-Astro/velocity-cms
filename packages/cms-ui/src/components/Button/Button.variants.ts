@@ -16,6 +16,8 @@ export const buttonVariants = cva(
           'border border-border bg-secondary text-secondary-foreground data-hovered:border-border-strong data-hovered:bg-secondary-hover data-pressed:bg-secondary-hover',
         ghost: 'text-foreground-secondary data-hovered:bg-secondary data-hovered:text-foreground data-pressed:bg-secondary-hover',
         danger: 'bg-destructive text-destructive-foreground data-hovered:opacity-90 data-pressed:opacity-90',
+        // A removal set apart from the main buttons, at the start of a panel's footer: red words, no fill until pointed at.
+        ghostDanger: 'text-destructive data-hovered:bg-error-light data-pressed:bg-error-light',
         // The brand's colour, a screen's one orange: for the one step a whole view leads to, such as Publish in the visual editor.
         brand: 'bg-brand-fill text-brand-ink data-hovered:bg-brand-fill-hover data-pressed:bg-brand-fill-hover',
       },
