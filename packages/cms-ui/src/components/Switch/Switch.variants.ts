@@ -11,3 +11,7 @@ export const switchTrackClass = [
 export const switchThumbClass = 'size-3.5 rounded-full bg-background shadow-sm transition-transform motion-base group-data-selected:translate-x-4';
 
 export const switchHiddenLabelClass = 'sr-only';
+
+/** A switch with a sentence under it, lined up with its label: past the track and the gap beside it. */
+export const switchFieldClass = 'flex min-w-0 flex-col gap-1';
+export const switchDescriptionClass = 'pl-11 text-sm text-foreground-muted';

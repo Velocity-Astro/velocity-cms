@@ -1,5 +1,6 @@
 import type { FieldDef } from '@velocity-astro/cms-core';
-import { Button, Checkbox, Dialog, Form, Select, Text, TextField, toast } from '@velocity-astro/cms-ui';
+import { Button, Checkbox, Dialog, Form, Group, Select, Text, TextField, toast } from '@velocity-astro/cms-ui';
+import { Shapes } from 'lucide-react';
 import { useState } from 'react';
 import { AdminRequestError } from '../client/errors.js';
 import { useFieldTypes } from '../client/queries.js';
@@ -80,7 +81,9 @@ export function FieldSetDialog({ set, field, onClose }: FieldSetDialogProps) {
     <Dialog
       {...dialog}
       placement="side"
+      icon={Shapes}
       title={title}
+      {...(field && { description: messages.forms.fieldKindIs(kindName(kind)) })}
       closeLabel={messages.app.dismiss}
       footer={
         <>
@@ -93,12 +96,9 @@ export function FieldSetDialog({ set, field, onClose }: FieldSetDialogProps) {
         </>
       }
     >
-      <Form label={title} gap={4} onSubmit={send}>
-        {field ? (
-          <Text size="sm" tone="muted">
-            {messages.forms.fieldKindIs(kindName(kind))}
-          </Text>
-        ) : (
+      <Form label={title} gap={8} onSubmit={send}>
+        <Group title={messages.builder.fieldGroupAbout}>
+        {!field && (
           <Select
             label={messages.forms.fieldKind}
             options={kinds}
@@ -131,9 +131,18 @@ export function FieldSetDialog({ set, field, onClose }: FieldSetDialogProps) {
           {...(problems['key'] !== undefined && { errorMessage: problems['key'] })}
         />
         <TextField label={messages.forms.fieldHelp} description={messages.forms.fieldHelpHelp} value={help} onChange={setHelp} autoComplete="off" />
-        {settings?.Component && <settings.Component options={options} onChange={setOptions} isExisting={field !== undefined} problem={problems['options']} />}
+        </Group>
+        {settings?.Component && (
+          <Group title={messages.builder.fieldGroupSettings}>
+            <settings.Component options={options} onChange={setOptions} isExisting={field !== undefined} problem={problems['options']} />
+          </Group>
+        )}
         {!settings?.Component && problems['options'] !== undefined && <Text tone="danger">{problems['options']}</Text>}
-        {set.canRequire && <Checkbox label={messages.forms.fieldRequired} isSelected={isRequired} onChange={setRequired} />}
+        {set.canRequire && (
+          <Group title={messages.builder.fieldGroupRules}>
+            <Checkbox label={messages.forms.fieldRequired} isSelected={isRequired} onChange={setRequired} />
+          </Group>
+        )}
       </Form>
     </Dialog>
   );

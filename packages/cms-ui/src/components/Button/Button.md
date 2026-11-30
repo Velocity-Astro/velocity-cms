@@ -8,6 +8,7 @@ Starts an action: save, publish, add, delete.
 - `secondary`: every other action.
 - `ghost`: low-emphasis actions that repeat, such as in a toolbar or a row.
 - `danger`: an action that destroys something. Always behind a confirmation.
+- `ghostDanger`: the same, quieter, where it stands apart from the main buttons, such as at the start of a side panel's footer.
 
 ## Use it for
 

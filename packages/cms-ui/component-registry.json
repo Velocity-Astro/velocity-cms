@@ -138,7 +138,9 @@
       "example": "<Dialog isOpen={isOpen} onOpenChange={setOpen} title=\"Rename listing\" closeLabel=\"Close\">…</Dialog>",
       "useInstead": "ConfirmDialog for \"are you sure?\".",
       "uses": [
-        "IconButton"
+        "Avatar",
+        "IconButton",
+        "Tag"
       ]
     },
     {
@@ -218,6 +220,33 @@
       "description": "How far something is toward a whole, as a bar in the brand's colour with its words above it.",
       "example": "<Meter label=\"November target\" value={13800} max={20000} valueText=\"69% of $20,000\" />",
       "useInstead": "Spinner or LoadingState for something still loading.",
+      "uses": []
+    },
+    {
+      "name": "DetailList",
+      "layer": "component",
+      "group": "Data",
+      "description": "Facts about one thing, each under its label, in a frame split by hairlines: an image's details, when and where a submission came from, what a visitor wrote.",
+      "example": "<DetailList items={[{ id: 'received', label: 'Received', value: '2 hours ago', icon: Clock }]} />",
+      "useInstead": "Table for many things with the same facts; form fields for what is filled in.",
+      "uses": []
+    },
+    {
+      "name": "Group",
+      "layer": "component",
+      "group": "Layout",
+      "description": "A titled part of a panel, under a small heading in capitals: the few groups a side panel or a long card is split into.",
+      "example": "<Group title=\"Details\"><DetailList items={details} /></Group>",
+      "useInstead": "Card for a framed part of a screen; Fieldset for fields that make one answer.",
+      "uses": []
+    },
+    {
+      "name": "Timeline",
+      "layer": "component",
+      "group": "Data",
+      "description": "Moments one after another down a rail, newest first, with where things stand now marked in the editor's orange: an entry's saves, what happened with one thing.",
+      "example": "<Timeline label=\"History\" items={[{ id: '3', marker: 'current', heading: '2 hours ago', children: 'Changed Price' }]} />",
+      "useInstead": "Table or SectionList for many things that are not one story; DetailList for facts.",
       "uses": []
     },
     {

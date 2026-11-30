@@ -1,12 +1,12 @@
 import type { FormDef, Submission, SubmissionStatus } from '@velocity-astro/cms-core';
-import { Button, ConfirmDialog, Dialog, EmptyState, Inline, Segmented, Stack, Table, Text, toast, type TableColumn, type TableRow } from '@velocity-astro/cms-ui';
-import { Download, Inbox } from 'lucide-react';
+import { Button, ConfirmDialog, DetailList, Dialog, EmptyState, Group, Inline, Link, Segmented, Stack, Table, Text, toast, type DetailItem, type TableColumn, type TableRow } from '@velocity-astro/cms-ui';
+import { Check, CircleCheck, Clock, Download, Globe, Inbox, Mail, ShieldAlert, Trash2, Undo2 } from 'lucide-react';
 import { useState } from 'react';
 import { ErrorState, LoadingState } from '../../app/RequestState.js';
 import { useDeleteSubmission, useExportSubmissions, useMarkSubmission, useSubmissionCounts, useSubmissions } from '../../client/queries.js';
 import { localized } from '../../lib/content.js';
 import { downloadText } from '../../lib/download.js';
-import { relativeTime } from '../../lib/relative-time.js';
+import { exactTime, relativeTime } from '../../lib/relative-time.js';
 import { useClosing } from '../../lib/use-closing.js';
 import { useLocale, useMessages } from '../../messages/messages-context.js';
 import { answerText } from './form-fields.js';
@@ -146,67 +146,66 @@ function SubmissionDialog({ form, submission, sender, onClose }: SubmissionDialo
     );
   const isBusy = mark.isPending || remove.isPending;
 
+  const tones = { new: 'info', handled: 'success', spam: 'warning' } as const;
+  const details: DetailItem[] = [
+    { id: 'received', label: messages.forms.detailReceived, icon: Clock, value: relativeTime(submission.createdAt, locale), help: exactTime(submission.createdAt, locale) },
+    ...(submission.page !== undefined ? [{ id: 'page', label: messages.forms.detailPage, icon: Globe, value: submission.page }] : []),
+    ...(submission.handledAt !== undefined
+      ? [{ id: 'handled', label: messages.forms.detailHandled, icon: CircleCheck, value: relativeTime(submission.handledAt, locale), help: exactTime(submission.handledAt, locale) }]
+      : []),
+    ...(submission.email !== undefined
+      ? [{ id: 'reply', label: messages.forms.detailReply, icon: Mail, value: <Link href={`mailto:${submission.email}`}>{messages.forms.replyTo(submission.email)}</Link> }]
+      : []),
+  ];
+
   return (
     <>
       <Dialog
         {...dialog}
         placement="side"
-        title={messages.forms.submissionTitle(sender)}
+        kicker={messages.forms.submissionKicker(localized(form.label, locale))}
+        title={sender}
+        {...(submission.email !== undefined && submission.email !== sender && { description: submission.email })}
+        person={{ name: sender }}
+        status={{ label: messages.forms.statuses[submission.status], tone: tones[submission.status] }}
         closeLabel={messages.app.dismiss}
+        footerStart={
+          <Button variant="ghostDanger" icon={Trash2} collapses isDisabled={isBusy} onPress={() => setDeleting(true)}>
+            {messages.forms.deleteSubmission}
+          </Button>
+        }
         footer={
           <>
-            <Button variant="ghost" isDisabled={isBusy} onPress={() => setDeleting(true)}>
-              {messages.forms.deleteSubmission}
-            </Button>
             {submission.status === 'spam' ? (
               <Button variant="secondary" isDisabled={isBusy} onPress={() => set('new')}>
                 {messages.forms.notSpam}
               </Button>
             ) : (
-              <Button variant="secondary" isDisabled={isBusy} onPress={() => set('spam')}>
+              <Button variant="secondary" icon={ShieldAlert} isDisabled={isBusy} onPress={() => set('spam')}>
                 {messages.forms.markSpam}
               </Button>
             )}
             {submission.status === 'new' && (
-              <Button isPending={mark.isPending} onPress={() => set('handled')}>
+              <Button icon={Check} isPending={mark.isPending} onPress={() => set('handled')}>
                 {messages.forms.markHandled}
               </Button>
             )}
             {submission.status === 'handled' && (
-              <Button isPending={mark.isPending} onPress={() => set('new')}>
+              <Button icon={Undo2} isPending={mark.isPending} onPress={() => set('new')}>
                 {messages.forms.markNew}
               </Button>
             )}
           </>
         }
       >
-        <Stack gap={5}>
-          <Stack gap={0}>
-            <Text size="sm" tone="muted">
-              {messages.forms.received(relativeTime(submission.createdAt, locale))}
-            </Text>
-            {submission.page !== undefined && (
-              <Text size="sm" tone="muted">
-                {messages.forms.sentFrom(submission.page)}
-              </Text>
-            )}
-            {submission.handledAt !== undefined && (
-              <Text size="sm" tone="muted">
-                {messages.forms.handledAt(relativeTime(submission.handledAt, locale))}
-              </Text>
-            )}
-          </Stack>
-          {answers.map((answer) => (
-            <Stack key={answer.id} gap={1}>
-              <Text size="sm" weight="semibold" tone="secondary">
-                {answer.label}
-              </Text>
-              {/* As text, a line at a time: what a visitor wrote is never markup here. */}
-              {answer.value.split('\n').map((line, index) => (
-                <Text key={index}>{line}</Text>
-              ))}
-            </Stack>
-          ))}
+        <Stack gap={8}>
+          <Group title={messages.forms.submissionDetails}>
+            <DetailList label={messages.forms.submissionDetailsLabel} items={details} />
+          </Group>
+          <Group title={messages.forms.submissionAnswers}>
+            {/* As text, with its own line breaks: what a visitor wrote is never markup here. */}
+            <DetailList layout="stacked" items={answers.map((answer) => ({ id: answer.id, label: answer.label, value: answer.value }))} />
+          </Group>
         </Stack>
       </Dialog>
       <ConfirmDialog

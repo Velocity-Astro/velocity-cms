@@ -85,3 +85,30 @@ it('has no accessibility violations while open', async () => {
   );
   await expectAccessible(document.body);
 });
+
+it('a panel at the side says where it belongs, who it is about and their state, and sets a button apart', async () => {
+  render(
+    <Dialog
+      isOpen
+      onOpenChange={() => undefined}
+      placement="side"
+      kicker="Contact us"
+      title="Tom Okafor"
+      description="tom@example.com"
+      person={{ name: 'Tom Okafor' }}
+      status={{ label: 'New', tone: 'info' }}
+      closeLabel="Close"
+      footerStart={<Button variant="ghost">Delete</Button>}
+      footer={<Button>Mark as handled</Button>}
+    >
+      Body
+    </Dialog>,
+  );
+  const dialog = screen.getByRole('dialog', { name: 'Tom Okafor' });
+  expect(within(dialog).getByText('Contact us')).toBeTruthy();
+  expect(within(dialog).getByText('tom@example.com')).toBeTruthy();
+  expect(within(dialog).getByText('New')).toBeTruthy();
+  const buttons = within(dialog).getAllByRole('button').map((button) => button.textContent);
+  expect(buttons.indexOf('Delete')).toBeLessThan(buttons.indexOf('Mark as handled'));
+  await expectAccessible(document.body);
+});

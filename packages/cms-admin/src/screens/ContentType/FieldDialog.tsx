@@ -1,5 +1,6 @@
 import type { ContentTypeDef, FieldDef } from '@velocity-astro/cms-core';
-import { Button, Checkbox, Dialog, Form, Select, Text, TextField, toast } from '@velocity-astro/cms-ui';
+import { Button, Checkbox, Dialog, Form, Group, Select, Text, TextField, toast } from '@velocity-astro/cms-ui';
+import { Shapes } from 'lucide-react';
 import { useState } from 'react';
 import { AdminRequestError } from '../../client/errors.js';
 import { useAddField, useChangeField, useFieldTypes } from '../../client/queries.js';
@@ -126,7 +127,10 @@ export function FieldDialog({ type, field, within, onClose }: FieldDialogProps) 
     <Dialog
       {...dialog}
       placement="side"
+      icon={Shapes}
+      kicker={messages.builder.fieldKicker(localized(type.label, locale))}
       title={title}
+      description={field ? messages.builder.kindIs(kindName(kind)) : messages.builder.addFieldDescription}
       closeLabel={messages.app.dismiss}
       footer={
         <>
@@ -139,12 +143,9 @@ export function FieldDialog({ type, field, within, onClose }: FieldDialogProps) 
         </>
       }
     >
-      <Form label={title} gap={4} onSubmit={send}>
-        {field ? (
-          <Text size="sm" tone="muted">
-            {messages.builder.kindIs(kindName(kind))}
-          </Text>
-        ) : (
+      <Form label={title} gap={8} onSubmit={send}>
+        <Group title={messages.builder.fieldGroupAbout}>
+        {!field && (
           <Select
             label={messages.builder.kind}
             options={kinds}
@@ -177,16 +178,23 @@ export function FieldDialog({ type, field, within, onClose }: FieldDialogProps) 
           {...(problems['key'] !== undefined && { errorMessage: problems['key'] })}
         />
         <TextField label={messages.builder.fieldHelp} description={messages.builder.fieldHelpHelp} value={help} onChange={setHelp} autoComplete="off" />
-        {settings?.Component && <settings.Component options={options} onChange={setOptions} isExisting={field !== undefined} problem={problems['options']} />}
+        </Group>
+        {settings?.Component && (
+          <Group title={messages.builder.fieldGroupSettings}>
+            <settings.Component options={options} onChange={setOptions} isExisting={field !== undefined} problem={problems['options']} />
+          </Group>
+        )}
         {!settings?.Component && problems['options'] !== undefined && <Text tone="danger">{problems['options']}</Text>}
         {field && !settings && (
           <Text size="sm" tone="muted">
             {messages.builder.settingsElsewhere}
           </Text>
         )}
-        <Checkbox label={messages.builder.fieldRequired} isSelected={isRequired} onChange={setRequired} />
-        <Checkbox label={messages.builder.fieldTranslated} isSelected={isTranslated} onChange={setTranslated} />
-        {!isInside && sections.length > 1 && <Select label={messages.builder.section} description={messages.builder.sectionHelp} options={sections} value={section} onChange={setSection} />}
+        <Group title={messages.builder.fieldGroupRules}>
+          <Checkbox label={messages.builder.fieldRequired} isSelected={isRequired} onChange={setRequired} />
+          <Checkbox label={messages.builder.fieldTranslated} isSelected={isTranslated} onChange={setTranslated} />
+          {!isInside && sections.length > 1 && <Select label={messages.builder.section} description={messages.builder.sectionHelp} options={sections} value={section} onChange={setSection} />}
+        </Group>
       </Form>
     </Dialog>
   );

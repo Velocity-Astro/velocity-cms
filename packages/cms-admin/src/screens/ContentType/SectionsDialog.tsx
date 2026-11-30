@@ -1,5 +1,6 @@
 import type { ContentTypeDef, FieldSection } from '@velocity-astro/cms-core';
-import { Button, Checkbox, Dialog, Form, Repeater, Stack, Text, TextField, toast } from '@velocity-astro/cms-ui';
+import { Button, Checkbox, Dialog, Form, Repeater, Stack, TextField, toast } from '@velocity-astro/cms-ui';
+import { LayoutList } from 'lucide-react';
 import { useState } from 'react';
 import { useSetSections } from '../../client/queries.js';
 import { localized } from '../../lib/content.js';
@@ -72,7 +73,10 @@ export function SectionsDialog({ type, onClose }: { readonly type: ContentTypeDe
     <Dialog
       {...dialog}
       placement="side"
+      icon={LayoutList}
+      kicker={messages.builder.sectionsKicker(localized(type.label, locale))}
       title={messages.builder.sectionsTitle}
+      description={messages.builder.sectionsDescription}
       closeLabel={messages.app.dismiss}
       footer={
         <>
@@ -86,9 +90,6 @@ export function SectionsDialog({ type, onClose }: { readonly type: ContentTypeDe
       }
     >
       <Form label={messages.builder.sectionsTitle} gap={4} onSubmit={send}>
-        <Text size="sm" tone="muted">
-          {messages.builder.sectionsDescription}
-        </Text>
         <Repeater
           label={messages.builder.sections}
           items={drafts.map((draft, index) => ({

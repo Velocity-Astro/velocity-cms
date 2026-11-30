@@ -1,6 +1,6 @@
 import type { Deal, Pipeline, TeamMember } from '@velocity-astro/cms-core';
-import { Button, DateField, Dialog, Form, Grid, NumberField, Select, TextField, toast } from '@velocity-astro/cms-ui';
-import { Trash2 } from 'lucide-react';
+import { Button, DateField, Dialog, Form, Grid, Group, NumberField, Select, TextField, toast } from '@velocity-astro/cms-ui';
+import { Handshake, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { AdminRequestError } from '../../client/errors.js';
 import { useCreateDeal, useDeleteDeal, useUpdateDeal } from '../../client/queries.js';
@@ -99,6 +99,8 @@ export function DealDialog({ deal, contact, pipeline, team, onClose }: DealDialo
     }
   };
   const heading = deal ? messages.deals.editTitle(deal.title) : messages.deals.addTitle;
+  // The stage the deal is saved in, beside its name: what is chosen below is not yet its stage.
+  const savedStage = deal === undefined ? undefined : pipeline.stages.find((candidate) => candidate.id === deal.stage);
   // Someone who left still looks after the deal until it is given to another.
   const owners = [
     { id: NOBODY, label: messages.contacts.nobody },
@@ -109,14 +111,18 @@ export function DealDialog({ deal, contact, pipeline, team, onClose }: DealDialo
   return (
     <Dialog
       {...dialog}
+      placement="side"
+      icon={Handshake}
+      kicker={messages.deals.kicker}
       title={heading}
+      {...(savedStage !== undefined && { status: { label: stageName(savedStage) } })}
       closeLabel={messages.app.dismiss}
-      footer={
-        <>
-          {deal && (
+      {...(deal && {
+        footerStart: (
             <Button
-              variant="ghost"
+              variant="ghostDanger"
               icon={Trash2}
+              collapses
               isPending={remove.isPending}
               onPress={() =>
                 remove.mutate(deal.id, {
@@ -130,7 +136,10 @@ export function DealDialog({ deal, contact, pipeline, team, onClose }: DealDialo
             >
               {messages.deals.delete}
             </Button>
-          )}
+        ),
+      })}
+      footer={
+        <>
           <Button variant="secondary" onPress={close}>
             {messages.editor.cancel}
           </Button>
@@ -140,7 +149,8 @@ export function DealDialog({ deal, contact, pipeline, team, onClose }: DealDialo
         </>
       }
     >
-      <Form label={heading} gap={4} onSubmit={send}>
+      <Form label={heading} gap={8} onSubmit={send}>
+        <Group title={messages.deals.groupDeal}>
         <TextField
           label={messages.deals.name}
           placeholder={messages.deals.namePlaceholder}
@@ -161,6 +171,8 @@ export function DealDialog({ deal, contact, pipeline, team, onClose }: DealDialo
             if (name !== undefined && title.trim() === '') draft.set('title', name);
           }}
         />
+        </Group>
+        <Group title={messages.deals.groupStanding}>
         <Grid columns={2} gap={3}>
           <NumberField label={messages.deals.value(currency)} value={value} onChange={(next) => draft.set('value', next)} minValue={0} isInteger {...(problems['value'] !== undefined && { errorMessage: problems['value'] })} />
           <Select
@@ -173,6 +185,7 @@ export function DealDialog({ deal, contact, pipeline, team, onClose }: DealDialo
           <Select label={messages.deals.owner} options={owners} value={owner} onChange={(next) => draft.set('owner', next)} {...(problems['ownerId'] !== undefined && { errorMessage: problems['ownerId'] })} />
           <DateField label={messages.deals.closeOn} value={closeOn} onChange={(next) => draft.set('closeOn', next)} {...(problems['closeOn'] !== undefined && { errorMessage: problems['closeOn'] })} />
         </Grid>
+        </Group>
         <CustomValueFields custom={custom} />
         <ChangedElsewhere names={draft.clashes.map((key) => named[key])} />
       </Form>

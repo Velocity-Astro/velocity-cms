@@ -40,11 +40,15 @@ it('shows what is new first, with who sent it and what they wrote, and the other
 it('opens a submission in full, as text, and marks it handled', async () => {
   const { user, client, contact } = await openContact('editor');
   await user.click(await screen.findByRole('row', { name: /Tom Okafor/ }));
-  const dialog = within(await screen.findByRole('dialog', { name: 'From Tom Okafor' }));
-  expect(dialog.getByText('Your name')).toBeTruthy();
-  expect(dialog.getByText('We would like to list our home.')).toBeTruthy();
-  expect(dialog.getByText('Call any time.')).toBeTruthy();
-  expect(dialog.getByText('Sent from /sell/')).toBeTruthy();
+  const dialog = within(await screen.findByRole('dialog', { name: 'Tom Okafor' }));
+  expect(dialog.getByText('New')).toBeTruthy();
+  const answers = within(dialog.getByRole('region', { name: 'What they sent' }));
+  expect(answers.getByText('Your name')).toBeTruthy();
+  // What they wrote is text with its own line breaks, never markup.
+  expect(answers.getByText('We would like to list our home.\nCall any time.', { normalizer: (text) => text })).toBeTruthy();
+  const details = within(dialog.getByRole('region', { name: 'Details' }));
+  expect(details.getByText('/sell/')).toBeTruthy();
+  expect(details.getByRole('link', { name: 'Email tom@example.com' }).getAttribute('href')).toBe('mailto:tom@example.com');
 
   await user.click(dialog.getByRole('button', { name: 'Mark as handled' }));
   expect(await screen.findByText('Marked as handled')).toBeTruthy();
@@ -57,13 +61,13 @@ it('takes a real one out of spam, and deletes a submission only after asking', a
   const { user, client, contact } = await openContact();
   await user.click(await screen.findByRole('radio', { name: 'Spam (1)' }));
   await user.click(await screen.findByRole('row', { name: /Cheap Loans/ }));
-  await user.click(within(await screen.findByRole('dialog', { name: 'From Cheap Loans' })).getByRole('button', { name: 'Not spam' }));
+  await user.click(within(await screen.findByRole('dialog', { name: 'Cheap Loans' })).getByRole('button', { name: 'Not spam' }));
   expect(await screen.findByText('Marked as new')).toBeTruthy();
   expect(await screen.findByRole('radio', { name: 'New (3)' })).toBeTruthy();
 
   await user.click(screen.getByRole('radio', { name: 'New (3)' }));
   await user.click(await screen.findByRole('row', { name: /Cheap Loans/ }));
-  await user.click(within(await screen.findByRole('dialog', { name: 'From Cheap Loans' })).getByRole('button', { name: 'Delete' }));
+  await user.click(within(await screen.findByRole('dialog', { name: 'Cheap Loans' })).getByRole('button', { name: 'Delete' }));
   await user.click(within(await screen.findByRole('alertdialog', { name: 'Delete this submission?' })).getByRole('button', { name: 'Delete' }));
   expect(await screen.findByText('Submission deleted')).toBeTruthy();
   expect((await client.listSubmissions({ formId: contact.id })).total).toBe(2);

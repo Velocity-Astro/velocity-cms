@@ -15,3 +15,8 @@ export function relativeTime(timestamp: string, locale: string, now: Date = new 
   }
   return format.format(0, 'second');
 }
+
+/** A time in full, for beside "2 hours ago": "Nov 30, 2026, 5:02 PM". */
+export function exactTime(timestamp: string, locale: string): string {
+  return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(timestamp));
+}
