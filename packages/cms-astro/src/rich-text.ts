@@ -75,6 +75,14 @@ export async function withRichText<T>(cms: Cms, value: T, locale: string, previe
 }
 
 /**
+ * What `allowEmbeds` needs of a page: Astro's `csp`, when the site turns it on. A method, so the
+ * page's own stricter type of directive (`CspDirective`) is taken as it is.
+ */
+export interface PageWithPolicy {
+  readonly csp?: { insertDirective?(directive: `frame-src ${string}`): void } | undefined;
+}
+
+/**
  * Lets the page show the videos, maps and players of the formatted text it draws, by adding
  * where each comes from to its content security policy (`frame-src`). Call it in the component
  * that writes the text:
@@ -83,7 +91,7 @@ export async function withRichText<T>(cms: Cms, value: T, locale: string, previe
  * allowEmbeds(Astro, post.data.body);
  * ```
  */
-export function allowEmbeds(page: { readonly csp?: { insertDirective?: (directive: string) => void } | undefined }, ...values: readonly unknown[]): void {
+export function allowEmbeds(page: PageWithPolicy, ...values: readonly unknown[]): void {
   const frames = new Set(values.flatMap((value) => (isPublicRichText(value) ? value.frames : [])));
   if (frames.size === 0) return;
   try {

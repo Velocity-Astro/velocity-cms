@@ -4,6 +4,8 @@ Every package is released together under one version. While versions are `0.x`, 
 
 ## Unreleased
 
+- **`allowEmbeds(Astro, …)` type-checks in a site.** In 0.1.0-beta.33 `astro check` refused `Astro` as its first argument, because Astro's `csp.insertDirective` takes a narrower type than the helper asked for. It now takes `Astro` (a page or an endpoint) as it is; nothing changes at run time.
+
 ## 0.1.0-beta.33
 
 - **Long-form writing in the rich text editor.** Formatted text can now hold pictures from the image library (with a caption, a link and a text, wide or full width; pasted or dropped files are uploaded), tables (with a header row, merged cells and the template's table styles), code blocks with their language, dividers, callouts (note, tip, warning, success, or the template's own), details that open, YouTube, Vimeo, Loom, Spotify and Google Maps embeds (kept as the service and its id, shown in a privacy-minded frame), and a button in the template's styles. Words can be underlined, struck through, set as superscript or subscript, aligned centre or right, and coloured or highlighted with the template's own palette only: a field offers colours where its template names them (`colours`, `highlights`), and nobody picks a colour of their own. A link can lead to an entry of the site (it follows the page when its address changes, and keeps its words while the page is unpublished), open in a new tab, and say nofollow or sponsored.
