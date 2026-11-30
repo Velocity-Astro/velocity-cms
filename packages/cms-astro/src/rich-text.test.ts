@@ -1,4 +1,5 @@
 import { publicRichText, richTextSchema, type Actor, type ContentTypeDef, type Entry } from '@velocity-astro/cms-core';
+import type { APIContext, AstroGlobal } from 'astro';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { connect, type Connection } from './connection.js';
 import { allowEmbeds, resolvedImage, withRichText } from './rich-text.js';
@@ -56,4 +57,13 @@ it('adds where a video comes from to the page\'s policy', () => {
   expect(said).toEqual(['frame-src https://www.youtube-nocookie.com']);
   allowEmbeds(page, drawn([{ type: 'paragraph', content: [words('None')] }]));
   expect(said).toHaveLength(1);
+});
+
+it('takes Astro itself, as a page or an endpoint has it', () => {
+  // Type-checked by the build: a site calls allowEmbeds(Astro, …) with Astro's own types.
+  const fromPage = (page: AstroGlobal, context: APIContext) => {
+    allowEmbeds(page);
+    allowEmbeds(context);
+  };
+  expect(fromPage).toBeTypeOf('function');
 });

@@ -12,6 +12,7 @@ Every package is released together under one version. While versions are `0.x`, 
   - The plugin's settings say what they know: with Google connected and the site verified, the Search Console code field is folded and says so (a saved code stays, with a word to keep it), Bing points to importing from Search Console, and the description field says which field each type uses. The share image's alt text is set in the SEO panel (`PageHead.imageAlt`).
 - **A site can start a plugin that comes with the CMS switched on.** `velocityCms({ pluginsOn: ['seo'] })` starts the named plugins on until an owner switches one off in the editor; what an owner chose always wins.
 - For plugin authors: a tool's input can take a list of objects (`type: 'list'`, `items`, `maxItems`), `cms.settings.explain` puts a note under a setting or folds it, and plugins are handed `Meter`, `ScatterChart` and a `Table` whose rows can be ticked (`selected`, `onSelectionChange`).
+- **`allowEmbeds(Astro, …)` type-checks in a site.** In 0.1.0-beta.33 `astro check` refused `Astro` as its first argument, because Astro's `csp.insertDirective` takes a narrower type than the helper asked for. It now takes `Astro` (a page or an endpoint) as it is; nothing changes at run time.
 
 ## 0.1.0-beta.33
 
