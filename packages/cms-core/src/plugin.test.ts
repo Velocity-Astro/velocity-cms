@@ -327,6 +327,97 @@ describe('a plugin\'s own addresses and store', () => {
   });
 });
 
+describe('what plugins offer each other', () => {
+  const source = definePlugin({
+    name: 'source',
+    apiVersion: 1,
+    label: { en: 'Source' },
+    enabledByDefault: false,
+    setup(plugin) {
+      plugin.routes.add('GET', '/figures', ({ query, actor }) => ({ asked: query['days'], by: actor.id }));
+      plugin.routes.add('GET', '/owners', () => 'secret things', { requires: 'plugin:manage' });
+    },
+  });
+  let reader: PluginContext | undefined;
+  const user = definePlugin({
+    name: 'user',
+    apiVersion: 1,
+    label: { en: 'User' },
+    setup(plugin) {
+      reader = plugin;
+    },
+  });
+
+  it('reads another running plugin\'s address as whoever asked, with its rules', async () => {
+    await cms.plugins.load([source, user]);
+    expect(await reader?.plugins.isOn('source')).toBe(false);
+    await expect(reader?.plugins.read(editor, 'source', '/figures')).rejects.toBeInstanceOf(NotFoundError);
+    await cms.plugins.setEnabled(owner, 'source', true);
+    expect(await reader?.plugins.isOn('source')).toBe(true);
+    expect(await reader?.plugins.read(editor, 'source', '/figures', { days: '28' })).toEqual({ asked: '28', by: 'daniel' });
+    await expect(reader?.plugins.read(editor, 'source', '/owners')).rejects.toBeInstanceOf(ForbiddenError);
+  });
+});
+
+describe('tools for agents', () => {
+  const author: Actor = { kind: 'user', id: 'priya', role: 'author' };
+  const ranked = (tools: Parameters<PluginContext['tools']['add']>[0][]) =>
+    definePlugin({
+      name: 'site-notes',
+      apiVersion: 1,
+      label: { en: 'Notes' },
+      setup(plugin) {
+        for (const one of tools) plugin.tools.add(one);
+      },
+    });
+  const count = {
+    name: 'count_words',
+    title: 'Count words',
+    description: 'Counts the words of a text.',
+    input: { text: { type: 'string', description: 'The text.', required: true }, least: { type: 'number', description: 'Words to count at least.', min: 0, max: 10 }, loud: { type: 'boolean', description: 'Shout.' } },
+    readOnly: true,
+    run: (input: Readonly<Record<string, unknown>>, call: { actor: Actor }) => ({ words: String(input['text']).split(' ').length, loud: input['loud'] === true, by: call.actor.id }),
+  } as const;
+  const publish = { name: 'publish_note', title: 'Publish a note', description: 'Publishes.', requires: 'entry:publish', run: () => ({ done: true }) } as const;
+  const broken = { name: 'broken', title: 'Broken', description: 'Breaks.', run: () => { throw new Error('Out of memory.'); } };
+
+  it('lists a running plugin\'s tools under its name, with their input, for those who may call them', async () => {
+    await cms.plugins.load([ranked([count, publish])]);
+    const listed = await cms.plugins.tools(editor);
+    expect(listed.map((one) => one.name)).toEqual(['site_notes_count_words', 'site_notes_publish_note']);
+    expect(listed[0]).toMatchObject({
+      plugin: 'site-notes',
+      readOnly: true,
+      inputSchema: { type: 'object', required: ['text'], additionalProperties: false, properties: { text: { type: 'string' }, least: { type: 'number', minimum: 0, maximum: 10 }, loud: { type: 'boolean' } } },
+    });
+    expect((await cms.plugins.tools(author)).map((one) => one.name)).toEqual(['site_notes_count_words']);
+  });
+
+  it('checks what an agent sends before the tool sees it', async () => {
+    await cms.plugins.load([ranked([count, publish])]);
+    expect(await cms.plugins.callTool(editor, 'site_notes_count_words', { text: 'one two three', loud: true })).toEqual({ result: { words: 3, loud: true, by: 'daniel' } });
+    await expect(cms.plugins.callTool(editor, 'site_notes_count_words', {})).rejects.toThrow('Send "text"');
+    await expect(cms.plugins.callTool(editor, 'site_notes_count_words', { text: 'a', least: 11 })).rejects.toThrow('"least" must be between 0 and 10.');
+    await expect(cms.plugins.callTool(editor, 'site_notes_count_words', { text: 'a', colour: 'red' })).rejects.toThrow('takes no "colour"');
+    await expect(cms.plugins.callTool(author, 'site_notes_publish_note', {})).rejects.toBeInstanceOf(ForbiddenError);
+    expect(await cms.plugins.callTool(editor, 'site_notes_nothing', {})).toBeNull();
+  });
+
+  it('says nothing of what broke inside a tool, and notes it for the owner', async () => {
+    await cms.plugins.load([ranked([broken])]);
+    await expect(cms.plugins.callTool(editor, 'site_notes_broken', {})).rejects.toThrow('The plugin "site-notes" could not answer.');
+    expect((await cms.plugins.list(owner))[0]).toMatchObject({ faults: 1, lastFault: { where: 'tool broken' } });
+  });
+
+  it('has no tools while it is switched off, and refuses a tool it cannot describe', async () => {
+    await cms.plugins.load([ranked([count]), definePlugin({ name: 'bad', apiVersion: 1, label: { en: 'Bad' }, setup: (plugin) => plugin.tools.add({ ...count, name: 'Bad Name' }) })]);
+    expect((await cms.plugins.list(owner)).find((one) => one.name === 'bad')?.status).toBe('failed');
+    await cms.plugins.setEnabled(owner, 'site-notes', false);
+    expect(await cms.plugins.tools(editor)).toEqual([]);
+    expect(await cms.plugins.callTool(editor, 'site_notes_count_words', { text: 'a' })).toBeNull();
+  });
+});
+
 it('shows the plugins to owners only', async () => {
   expect(await cms.plugins.list(owner)).toEqual([]);
   await expect(cms.plugins.list(editor)).rejects.toBeInstanceOf(ForbiddenError);

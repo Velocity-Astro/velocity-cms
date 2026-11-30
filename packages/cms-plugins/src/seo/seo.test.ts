@@ -164,6 +164,6 @@ describe('the SEO plugin', () => {
         control: () => undefined,
       },
     });
-    expect(registered).toEqual(['panel:preview', 'screen:review']);
+    expect(registered).toEqual(['panel:preview', 'panel:search', 'screen:review']);
   });
 });

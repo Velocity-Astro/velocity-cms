@@ -21,6 +21,7 @@ import {
   type GoogleClient,
   type SearchConsoleSite,
 } from './google.js';
+import { isSearchView, keyOf, LONGEST_PAGE, searchViewFrom, searchViewQueries, type SearchAnswer } from './search.js';
 import { analyticsRequests, isRange, periodsOf, searchFrom, searchQueries, trafficFrom, type Periods, type RangeDays, type SearchReport, type TrafficReport } from './reports.js';
 
 const textOf = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
@@ -90,6 +91,8 @@ const SIGN_IN = 'sign-in:';
 // The second shape of a report (with titles, countries and devices): one kept in the first is asked again.
 const REPORT = 'report2:';
 const OLD_REPORT = 'report:';
+/** Search Console views other plugins read, kept as reports are. */
+const SEARCH = 'search:';
 /** How long the owner has on Google's page before the site forgets it asked. */
 const SIGN_IN_FOR_MS = 15 * 60_000;
 /** How long a report is kept before Google is asked again. Google's own figures move slowly. */
@@ -342,6 +345,36 @@ function google(cms: PluginContext) {
     },
     { requires: 'plugin:manage' },
   );
+
+  // Search Console for other plugins, such as SEO: every page and search the site was shown for,
+  // or one page in detail. Read with the connection made here, so nobody connects twice. Kept a
+  // while, like a report, under the site and the connection it was read with.
+  cms.routes.add('GET', '/search', async ({ query }) => {
+    const view = isSearchView(query['view']) ? query['view'] : 'pages';
+    const days = isRange(query['days']) ? (Number(query['days']) as RangeDays) : 28;
+    const page = view === 'page' ? (query['page'] ?? '').trim() : '';
+    if (view === 'page' && (page === '' || page.length > LONGEST_PAGE || !/^https?:\/\//.test(page))) throw new ValidationError('Name the page by its whole address, starting with https://.', [{ path: ['page'], message: 'A whole address.' }]);
+    const kept = await connection();
+    const site = kept.site?.url;
+    if (site === undefined) throw new ConflictError('No Search Console site is chosen yet. An owner connects Google and chooses the site under Analytics.');
+    const cacheKey = `${SEARCH}${view}:${days}:${keyOf(page)}`;
+    const forWhat = `${site}|${kept.connectedAt ?? ''}|${page}`;
+    const cached = await cms.store.get(cacheKey);
+    if (isRecord(cached) && cached['for'] === forWhat && typeof cached['at'] === 'string' && Date.now() - Date.parse(cached['at']) < REPORT_KEPT_MS && !(query['fresh'] === '1' && Date.now() - Date.parse(cached['at']) > REFRESH_AFTER_MS)) {
+      return cached['answer'] as SearchAnswer;
+    }
+    const access = await token();
+    const periods = periodsOf(days, new Date());
+    const asked = Object.entries(searchViewQueries(view, periods, page));
+    const answers = await Promise.all(asked.map(([, one]) => querySearchConsole(access, site, one)));
+    const answer = searchViewFrom(view, Object.fromEntries(asked.map(([name], index) => [name, answers[index]])), { site, periods, at: new Date().toISOString(), page });
+    // Old pages kept for one view are forgotten as new ones are kept.
+    for (const [key, value] of Object.entries(await cms.store.list(SEARCH))) {
+      if (!isRecord(value) || typeof value['at'] !== 'string' || Date.now() - Date.parse(value['at']) > REPORT_KEPT_MS) await cms.store.remove(key);
+    }
+    await cms.store.set(cacheKey, { for: forWhat, at: answer.at, answer });
+    return answer;
+  });
 }
 
 /**

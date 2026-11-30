@@ -6,6 +6,7 @@
  *
  * Add `?signed-out` to the address to start at the sign-in screen, `?dark` for the dark theme, and
  * `?slow` to make every request take a while, to see what each screen shows while it waits.
+ * `?search` adds a stand-in for Google Search Console (`search-stand-in.ts`) and switches SEO on.
  */
 import '@velocity-astro/cms-ui/styles.css';
 import { definePlugin } from '@velocity-astro/cms-core';
@@ -13,6 +14,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 // A plugin's editor file as a site would ship one, so the preview shows what a real site would.
 import publishLogEditor from './publish-log-editor.js';
+import { searchStandIn } from './search-stand-in.js';
 // Read from its source, so the preview needs no build of it.
 import { seo } from '../../cms-plugins/src/index.js';
 import { AdminApp, type PluginEditorModule } from '../src/index.js';
@@ -75,6 +77,7 @@ const client = new MemoryAdminClient({
     }),
     // The SEO plugin that comes with the CMS, as every site has it: available until an owner activates it.
     seo,
+    ...(options.has('search') ? [searchStandIn] : []),
     { name: 'redirects', apiVersion: 1, label: { en: 'Redirects' }, description: { en: 'Send old addresses to new pages.' }, version: '0.1.0', permissions: ['entry:read', 'entry:write'], enabledByDefault: false, setup: () => undefined },
     { name: 'forms', apiVersion: 2, label: { en: 'Forms' }, setup: () => undefined },
   ],
@@ -83,6 +86,8 @@ const client = new MemoryAdminClient({
   ...(isRich && { forms: sampleForms, submissions: sampleSubmissions }),
   ...(options.has('slow') && { delay: 1500 }),
 });
+
+if (options.has('search')) await client.setPluginEnabled('seo', true);
 
 if (isRich) {
   // Deals for whoever wrote in, one in each stage, worth what a listing might be.
