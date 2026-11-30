@@ -42,7 +42,7 @@ case "${DEMO:-}" in
   wedding-planner)
     project=velocity-cms-wedding-planner-demo
     database=velocity-cms-wedding-planner-demo
-    site=https://weddingplanner.deployvelocity.com
+    site=https://wedding.deployvelocity.com
     pages="/ /demo/ /es/ /services/ /services/full-planning/ /weddings/ava-and-theo/ /your-journey/ /check-your-date/ /venues/"
     ;;
   construction)
