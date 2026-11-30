@@ -17,6 +17,19 @@ export interface Actor {
    * permissions it declared; people are judged by their role and leave this out.
    */
   readonly permissions?: readonly Permission[];
+  /**
+   * The person a public demo shares: everyone who opens the demo is signed in as them. They see
+   * and try everything their role allows, but nothing that would reach past the demo or take it
+   * from its owners (`requireReal`). Only the site's own sign-in sets it.
+   */
+  readonly demo?: true;
+}
+
+/** Something the person a public demo shares may not do. Its words say so, and what still works. */
+export class DemoRefusedError extends ForbiddenError {
+  constructor(what: string) {
+    super(`Turned off in the demo: ${what}. Everything else works, and the demo is put back every night.`);
+  }
 }
 
 const GRANTS: Readonly<Record<Role, ReadonlySet<Permission>>> = {
@@ -59,6 +72,15 @@ export const ROLES: readonly Role[] = ['owner', 'editor', 'author'];
 export class AccessControl {
   can(actor: Actor, permission: Permission): boolean {
     return actor.permissions ? actor.permissions.includes(permission) : GRANTS[actor.role].has(permission);
+  }
+
+  /**
+   * Throws for the person a public demo shares (`Actor.demo`). What this guards would reach past
+   * the demo or outlive the nightly reset: sending email, keys and secrets, who can sign in, and
+   * the demo's own account. `what` says what was refused, as a person would.
+   */
+  requireReal(actor: Actor, what: string): void {
+    if (actor.demo) throw new DemoRefusedError(what);
   }
 
   /** Throws unless the actor holds the permission. Every service method calls this first. */

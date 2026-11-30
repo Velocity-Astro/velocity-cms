@@ -69,6 +69,11 @@ Rules:
   under Plugins. A task's data may be personal: never log it, and keep errors to the host and
   status, never the body.
 - **Only public `https` addresses.** A host a person typed is checked with `cms.net.isPublic`.
+- **Build on another plugin through its addresses.** `cms.plugins.read(actor, 'analytics', '/search', { view: 'pages' })`
+  reads Search Console with the Google connection an owner made under Analytics; never ask for it twice.
+- **Give agents tools** with `cms.tools.add({ name, title, description, input, run })`: listed over MCP
+  as `<plugin>_<name>`, checked against `input`, run as the agent. A tool that would change the site
+  for visitors should leave a suggestion for a person instead.
 - A plugin's failure never stops a save or a publish; don't catch and hide errors to "help".
 - To change a page's head, use `pages.head` rules and call `pages.changed()`; nothing else of a
   page is a plugin's.

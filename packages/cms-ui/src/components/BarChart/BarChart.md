@@ -1,7 +1,7 @@
 # BarChart
 
 Values side by side as bars. `columns` lays them out as a run, such as one bar a day; `rows` lays out named things, such as
-each kind of content, with each value written beside its bar. One bar may stand out (`highlightId`), in the brand's colour.
+each kind of content, with each value written beside its bar. One bar may stand out (`highlightId`), in the brand's colour. `tone="brand"` draws every bar in that colour, for a chart that is the main thing on its card, such as where visitors come from.
 
 The bars are drawn with the theme's own sizes: a bar's length goes in twentieths of the longest, so the chart is a picture of
 how the values compare, and the words carry the values themselves.

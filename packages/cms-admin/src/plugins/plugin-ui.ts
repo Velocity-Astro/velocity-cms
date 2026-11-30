@@ -1,4 +1,6 @@
 import {
+  BarChart,
+  DonutChart,
   Box,
   Button,
   Card,
@@ -32,6 +34,7 @@ import {
   TextArea,
   TextField,
   Tooltip,
+  TrendChart,
   toast,
 } from '@velocity-astro/cms-ui';
 
@@ -42,6 +45,8 @@ import {
  * plugin's to draw, and the second is a large file fetched only when an entry needs it.
  */
 export const pluginUi = {
+  BarChart,
+  DonutChart,
   Box,
   Button,
   Card,
@@ -75,6 +80,7 @@ export const pluginUi = {
   TextArea,
   TextField,
   Tooltip,
+  TrendChart,
   toast,
 } as const;
 

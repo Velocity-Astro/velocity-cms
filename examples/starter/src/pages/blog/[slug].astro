@@ -2,6 +2,7 @@
 import { allowEmbeds, entryPage } from '@velocity-astro/cms-astro';
 import type { RichText } from '@/components/blocks';
 import Layout from '@/layouts/Layout.astro';
+import ShareBar from '@/components/ShareBar.astro';
 
 export const prerender = false;
 
@@ -17,6 +18,8 @@ allowEmbeds(Astro, post.body);
       <h1>{post.title}</h1>
       {post.date && <time datetime={post.date}>{post.date}</time>}
       <div class="prose" set:html={post.body?.html ?? ''} />
+      <div class="post-end"></div>
     </div>
   </article>
+  <ShareBar title={post.title ?? ''} />
 </Layout>

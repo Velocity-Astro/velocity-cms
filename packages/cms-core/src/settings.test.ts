@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ConflictError, ForbiddenError, ValidationError, createCms, placeOf, senderFrom, siteNameFrom, storageEndpointFrom, type Actor } from './index.js';
+import { ConflictError, DemoRefusedError, ForbiddenError, ValidationError, createCms, placeOf, senderFrom, siteNameFrom, storageEndpointFrom, type Actor } from './index.js';
 import { InMemoryEntryRepository, InMemorySchemaRepository, InMemorySettingsStore } from './testing/index.js';
 
 const owner: Actor = { kind: 'user', id: 'u1', role: 'owner' };
@@ -280,5 +280,18 @@ describe('Where a type someone makes is listed', () => {
     const cms = site();
     const banner = await cms.schema.create(owner, made);
     await expect(cms.schema.update(editor, banner.id, { place: 'site' })).rejects.toBeInstanceOf(ForbiddenError);
+  });
+});
+
+describe('SettingsService: a public demo', () => {
+  it('lets the person a demo shares read every setting and change the basics, but no key, sender or bucket', async () => {
+    const cms = site();
+    const visitor: Actor = { ...owner, demo: true };
+    expect(await cms.settings.email(visitor)).toMatchObject({ revision: 0 });
+    await expect(cms.settings.saveEmail(visitor, { from: 'a@b.co', apiKey: 're_1', expectedRevision: 0 })).rejects.toBeInstanceOf(DemoRefusedError);
+    await expect(cms.settings.testEmail(visitor)).rejects.toThrow(/Turned off in the demo/);
+    await expect(cms.settings.saveStorage(visitor, { expectedRevision: 0 } as never)).rejects.toBeInstanceOf(DemoRefusedError);
+    await expect(cms.settings.saveForms(visitor, { expectedRevision: 0 } as never)).rejects.toBeInstanceOf(DemoRefusedError);
+    expect(await cms.settings.saveGeneral(visitor, { siteName: 'Tried', expectedRevision: 0 })).toMatchObject({ siteName: 'Tried' });
   });
 });

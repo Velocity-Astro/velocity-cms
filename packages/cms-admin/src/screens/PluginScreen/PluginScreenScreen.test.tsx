@@ -26,7 +26,7 @@ const counter = () =>
   });
 
 /** What that plugin's editor file would do, written as its author would: with what it is handed and nothing else. */
-function counterEditor({ React, ui, client, register }: PluginEditorApi) {
+function counterEditor({ React, ui, client, links, register }: PluginEditorApi) {
   const h = React.createElement;
   function CounterScreen() {
     const [count, setCount] = React.useState<number | null>(null);
@@ -50,6 +50,7 @@ function counterEditor({ React, ui, client, register }: PluginEditorApi) {
     Component: ({ data, type }) => h(ui.Text, null, `${Object.keys(data).length} of ${type.fields.length} fields filled in`),
   });
   register.entryPanel({ id: 'address', title: 'Where it is', pagesOnly: true, Component: ({ type }) => h(ui.Text, null, type.urlPattern ?? '') });
+  register.homeCard({ id: 'today', Component: () => h(ui.Card, { title: 'Counted today', children: h(ui.Link, { href: links.screen('count'), children: 'Open the counter' }) }) });
 }
 
 const editors: PluginEditorLoader = async (name) => {
@@ -136,4 +137,51 @@ it('carries on without a plugin whose editor file cannot be loaded, and tells th
   const row = within(await screen.findByRole('region', { name: /Counter/ }));
   expect(row.getByText('Its part of the editor could not be loaded: The file was not found.')).toBeTruthy();
   expect(screen.queryByRole('link', { name: 'Counter' })).toBeNull();
+});
+
+it('puts a plugin\'s card on Home, with a link to one of its screens', async () => {
+  renderApp('/', site({ plugins: [counter()] }), editors);
+  const link = await screen.findByRole('link', { name: 'Open the counter' });
+  expect(link.getAttribute('href')).toContain('/plugins/counter/count');
+  expect(screen.getByText('Counted today')).toBeTruthy();
+});
+
+/** A plugin whose screen is opened every day: beside Home, with cards side by side on Home. */
+const dashboard = () => definePlugin({ name: 'visits', apiVersion: 1, label: { en: 'Visits' }, editor: 'served by the site', setup: () => undefined });
+function dashboardEditor({ React, ui, register }: PluginEditorApi) {
+  const h = React.createElement;
+  register.screen({ id: 'overview', label: 'Visits', place: 'main', icon: 'chart-line', Component: () => h(ui.Text, null, 'Every visit') });
+  register.screen({ id: 'setup', label: 'Visits setup', Component: () => h(ui.Text, null, 'Setting up') });
+  register.homeCard({ id: 'pages', size: 'half', Component: () => h(ui.Card, { title: 'Pages seen' }) });
+  register.homeCard({ id: 'places', size: 'half', Component: () => h(ui.Card, { title: 'Places' }) });
+}
+const dashboardEditors: PluginEditorLoader = async (name) => {
+  if (name !== 'visits') throw new Error(`No file for ${name}.`);
+  return { default: dashboardEditor };
+};
+
+it('lists a plugin\'s main screen beside Home, apart from its other screens under Plugins', async () => {
+  const user = userEvent.setup();
+  renderApp('/', site({ plugins: [dashboard()] }), dashboardEditors);
+  const nav = await screen.findByRole('navigation', { name: 'Main' });
+  const rail = (await within(nav).findAllByRole('link')).map((link) => link.textContent);
+  expect(rail.slice(0, 2)).toEqual(['Home', 'Visits']);
+  await user.click(within(nav).getByRole('link', { name: 'Visits' }));
+  expect(await screen.findByText('Every visit')).toBeTruthy();
+  expect(within(nav).getByRole('link', { name: 'Visits' }).getAttribute('aria-current')).toBe('page');
+  // Plugins is not where this screen is.
+  expect(within(nav).getByRole('link', { name: 'Plugins' }).getAttribute('aria-current')).toBeNull();
+  await user.click(within(nav).getByRole('link', { name: 'Plugins' }));
+  const links = within(await screen.findByRole('navigation', { name: 'Plugins' })).getAllByRole('link').map((link) => link.textContent);
+  expect(links).toEqual(['Manage plugins', 'Visits setup']);
+});
+
+it('puts half cards on Home side by side', async () => {
+  renderApp('/', site({ plugins: [dashboard()] }), dashboardEditors);
+  const pages = await screen.findByText('Pages seen');
+  const places = screen.getByText('Places');
+  // The two share one row.
+  const row = (element: HTMLElement) => element.closest('[class*="grid-cols"]');
+  expect(row(pages)).not.toBeNull();
+  expect(row(pages)).toBe(row(places));
 });

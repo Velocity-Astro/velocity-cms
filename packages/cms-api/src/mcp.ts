@@ -24,6 +24,7 @@ import {
   type NewForm,
   type Permission,
   type PipelineChanges,
+  type PluginToolInfo,
 } from '@velocity-astro/cms-core';
 import { z } from 'zod';
 import { SKILLS_EXTENSION, skillsFor } from './mcp-skills.js';
@@ -72,6 +73,7 @@ A page built from sections (a "blocks" field) is built from the blocks its conte
 An idea the blocks cannot show is welcome: a new kind of section is a block in the site's model with a component of the same key in its code, so it is drawn on the theme and editors can change it. design_new_section gives the site's colours, fonts and blocks to design from and the steps to add one; once it is deployed, these tools use it like any other.
 What you write is a draft until it is published. Publishing needs a token that allows it; otherwise tell the person the draft is ready for them to publish in the editor.
 Contacts, deals and what visitors sent are personal data: they are there only when the token allows it, and never belong on a page.
+Plugins an owner activated may add tools of their own, named after the plugin, such as seo_search_opportunities.
 This server publishes skills: the playbook for building a page (cms-build-page), writing and publishing content (cms-write-content), following up on leads (cms-follow-up-leads) and bringing content in (cms-bring-content-in). If your app has not loaded them, read the one for the job before starting it, as a resource: resources/list names them, such as skill://cms-build-page/SKILL.md.`;
 
 export interface McpEndpointOptions {
@@ -339,6 +341,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
           ...(type.sitePart && { sitePart: true }),
           fields: liveFields(type.fields).map((field) => `${field.key} (${field.type})`),
           ...(liveFields(type.fields).some((field) => field.type === 'blocks') && { builtFromSections: true }),
+          ...(type.likes && { likes: { showCount: type.likes.showCount } }),
         })),
         forms: forms.map((form) => ({ key: form.key, label: say(form.label, locale), open: form.open })),
       };
@@ -771,6 +774,35 @@ export const MCP_TOOLS: readonly McpTool[] = [
     },
   }),
   tool({
+    name: 'get_likes',
+    title: 'Get likes',
+    description:
+      'How many visitors liked entries, most first: of one content type, or with no type, across the site. `since` (a date and time) counts only the likes made since then, across the site. Likes are counted for the types whose settings take them (`likes` in describe_site), and hold nothing about who liked.',
+    input: z.object({ type: z.string().optional(), since: z.iso.datetime().optional(), limit: z.number().int().min(1).max(50).default(10) }),
+    readOnly: true,
+    run: async ({ type: key, since, limit: most }, { cms, actor }) => {
+      const types = await cms.schema.list();
+      const ranked = key === undefined
+        ? await cms.likes.top(actor, { limit: most, ...(since !== undefined && { since }) })
+        : await (async () => {
+            const type = await cms.schema.getByKey(key);
+            const counts = await cms.likes.counts(actor, type.id);
+            return Object.entries(counts)
+              .map(([entry, count]) => ({ typeId: type.id, entry, count }))
+              .sort((a, b) => b.count - a.count || a.entry.localeCompare(b.entry))
+              .slice(0, most);
+          })();
+      const items = [];
+      for (const one of ranked) {
+        const type = types.find((candidate) => candidate.id === one.typeId);
+        const entry = type ? (await cms.content.find(actor, { typeId: type.id, translationGroup: one.entry, limit: 1 })).items[0] : undefined;
+        if (!type || !entry) continue;
+        items.push({ type: type.key, ...summary(type, entry), likes: one.count });
+      }
+      return { items };
+    },
+  }),
+  tool({
     name: 'forecast',
     title: 'Forecast deals',
     description: 'What is open, forecast and won, by stage.',
@@ -866,7 +898,7 @@ export class McpEndpoint {
       case 'ping':
         return answer({});
       case 'tools/list':
-        return answer({ tools: [...this.#tools.values()].filter((one) => this.#offered(actor, one)).map(listed) }, true);
+        return answer({ tools: [...[...this.#tools.values()].filter((one) => this.#offered(actor, one)).map(listed), ...(await cms.plugins.tools(actor)).map(pluginListed)] }, true);
       case 'tools/call':
         return answer(await this.#call(actor, params, asker.name));
       case 'skills/list':
@@ -910,7 +942,7 @@ export class McpEndpoint {
   async #call(actor: Actor, params: unknown, asker: string | undefined) {
     const name = isObject(params) ? params['name'] : undefined;
     const one = typeof name === 'string' ? this.#tools.get(name) : undefined;
-    if (!one) return refusal(`There is no tool "${String(name)}". tools/list names them.`);
+    if (!one) return typeof name === 'string' ? this.#callPlugin(actor, name, params, asker) : refusal(`There is no tool "${String(name)}". tools/list names them.`);
     const parsed = one.input.safeParse(isObject(params) && params['arguments'] !== undefined ? params['arguments'] : {});
     if (!parsed.success) {
       const first = parsed.error.issues[0];
@@ -930,6 +962,26 @@ export class McpEndpoint {
       return refusal(`${error.message}${issues}`);
     }
   }
+
+  /** A tool of a running plugin: the host checks what it was sent and who asks, and the plugin answers. */
+  async #callPlugin(actor: Actor, name: string, params: unknown, asker: string | undefined) {
+    try {
+      const called = await this.#options.cms.plugins.callTool(actor, name, isObject(params) ? params['arguments'] : undefined);
+      if (called === null) return refusal(`There is no tool "${name}". tools/list names them.`);
+      const about = isObject(params) && isObject(params['arguments']) ? params['arguments']['id'] : undefined;
+      if (typeof about === 'string') await this.#options.cms.presence.touched(actor, about, asker ?? '').catch(() => undefined);
+      return { content: [{ type: 'text', text: JSON.stringify(called.result ?? {}, null, 2) }] };
+    } catch (error) {
+      if (!(error instanceof CmsError)) throw error;
+      const issues = error instanceof ValidationError && error.issues.length > 0 ? `\n${error.issues.map((issue) => `- ${issue.path.join('.') || '(input)'}: ${issue.message}`).join('\n')}` : '';
+      return refusal(`${error.message}${issues}`);
+    }
+  }
+}
+
+/** A tool a plugin gave agents is listed as the CMS's own are. */
+function pluginListed(one: PluginToolInfo) {
+  return { name: one.name, title: one.title, description: one.description, inputSchema: one.inputSchema, annotations: { title: one.title, readOnlyHint: one.readOnly, destructiveHint: false } };
 }
 
 const PERSONAL_TOOLS: ReadonlySet<string> = new Set(['list_submissions', 'list_contacts', 'get_contact', 'create_contact', 'update_contact', 'add_contact_note', 'get_pipeline', 'save_pipeline', 'list_team', 'get_custom_fields', 'save_custom_fields', 'list_deals', 'create_deal', 'update_deal', 'forecast']);

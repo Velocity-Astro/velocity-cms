@@ -35,3 +35,18 @@ it('has no accessibility violations', async () => {
   const { container } = render(<BarChart label="Submissions this week" bars={bars} highlightId="wed" />);
   await expectAccessible(container);
 });
+
+it('draws every bar in the brand colour when the chart says brand', () => {
+  const { container } = render(
+    <BarChart
+      label="Visits by source"
+      layout="rows"
+      tone="brand"
+      bars={[
+        { id: 'a', label: 'google', value: 2, valueText: '2' },
+        { id: 'b', label: 'bing.com', value: 1, valueText: '1' },
+      ]}
+    />,
+  );
+  expect(container.querySelectorAll('.bg-brand-fill')).toHaveLength(2);
+});

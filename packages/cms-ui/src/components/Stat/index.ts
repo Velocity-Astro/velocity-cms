@@ -1,1 +1,1 @@
-export { Stat, type StatProps } from './Stat.js';
+export { Stat, type StatChange, type StatProps } from './Stat.js';

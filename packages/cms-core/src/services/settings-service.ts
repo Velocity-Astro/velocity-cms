@@ -216,6 +216,7 @@ export class SettingsService {
   /** Saves how email is sent. Owners only. */
   async saveEmail(actor: Actor, changes: EmailSettingsChanges): Promise<EmailSettings> {
     this.access.require(actor, 'settings:manage');
+    this.access.requireReal(actor, 'how the site sends email');
     const kept = await this.store.get(EMAIL);
     const current = kept !== null && isStoredEmail(kept.value) ? kept.value : null;
     const revision = kept?.revision ?? 0;
@@ -248,6 +249,7 @@ export class SettingsService {
    */
   async testEmail(actor: Actor): Promise<void> {
     this.access.require(actor, 'settings:manage');
+    this.access.requireReal(actor, 'sending email');
     const room = this.#mail;
     if (room === null || !(await room.canTest())) {
       throw new ConflictError('No test email can be sent yet. Save an API key and a sender first.');
@@ -339,6 +341,7 @@ export class SettingsService {
   /** Saves how the site's forms are guarded. Owners only. */
   async saveForms(actor: Actor, changes: FormsSettingsChanges): Promise<FormsSettings> {
     this.access.require(actor, 'settings:manage');
+    this.access.requireReal(actor, 'the keys and limits that guard forms');
     const kept = await this.store.get(FORMS);
     const current = kept !== null && isStoredForms(kept.value) ? kept.value : null;
     const revision = kept?.revision ?? 0;
@@ -379,6 +382,7 @@ export class SettingsService {
   /** Asks the challenge service whether it knows the secret key that is saved. Owners only. */
   async testForms(actor: Actor): Promise<void> {
     this.access.require(actor, 'settings:manage');
+    this.access.requireReal(actor, 'checking the keys that guard forms');
     if (this.#challenge === null || (await this.challengeAccount()) === null) {
       throw new ConflictError('There are no keys to check yet. Save the site key and the secret key first.');
     }
@@ -448,6 +452,7 @@ export class SettingsService {
   /** Saves the bucket uploads are kept in. Owners only. */
   async saveStorage(actor: Actor, changes: StorageSettingsChanges): Promise<StorageSettings> {
     this.access.require(actor, 'settings:manage');
+    this.access.requireReal(actor, 'where uploads are kept');
     const kept = await this.store.get(STORAGE);
     const current = kept !== null && isStoredStorage(kept.value) ? kept.value : null;
     const revision = kept?.revision ?? 0;
@@ -478,6 +483,7 @@ export class SettingsService {
   /** Tries the bucket the settings name: keeps a small file there, reads it back and removes it. Owners only. */
   async testStorage(actor: Actor): Promise<void> {
     this.access.require(actor, 'settings:manage');
+    this.access.requireReal(actor, 'checking where uploads are kept');
     if (this.#storage === null || (await this.bucketAccount()) === null) {
       throw new ConflictError('There is no bucket to try yet. Save its address, name and both keys first.');
     }

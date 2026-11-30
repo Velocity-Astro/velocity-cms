@@ -5,7 +5,7 @@
 # links and passkeys are made for it, so the project must answer there. This is the one list
 # of demos; the Demo and Demo sign-in link workflows both read it.
 #
-#   DEMO=<real-estate|restaurant|law-firm> [DEMO_MAKE_DATABASE=true] bash .github/scripts/demo-site.sh
+#   DEMO=<real-estate|restaurant|law-firm|wedding-planner|construction|auto-detail|medical-practice|travel> [DEMO_MAKE_DATABASE=true] bash .github/scripts/demo-site.sh
 #
 # Real estate keeps the database it has always had, from the TURSO_DATABASE_URL and
 # TURSO_AUTH_TOKEN secrets (here FIXED_DATABASE_URL and FIXED_DATABASE_TOKEN). A newer demo has
@@ -39,8 +39,56 @@ case "${DEMO:-}" in
     site=https://lawfirm.deployvelocity.com
     pages="/ /demo/ /es/ /practice-areas/ /practice-areas/family-law/ /attorneys/marian-ashcombe/ /what-to-expect/ /consultation/ /careers/"
     ;;
+  wedding-planner)
+    project=velocity-cms-wedding-planner-demo
+    database=velocity-cms-wedding-planner-demo
+    site=https://wedding.deployvelocity.com
+    pages="/ /demo/ /es/ /services/ /services/full-planning/ /weddings/ava-and-theo/ /your-journey/ /check-your-date/ /venues/"
+    ;;
+  construction)
+    project=velocity-cms-construction-demo
+    database=velocity-cms-construction-demo
+    site=https://construction.deployvelocity.com
+    pages="/ /demo/ /es/ /services/ /projects/ /projects/ridgeway-house/ /process/ /estimate/ /careers/"
+    ;;
+  auto-detail)
+    project=velocity-cms-auto-detail-demo
+    database=velocity-cms-auto-detail-demo
+    site=https://autodetail.deployvelocity.com
+    pages="/ /demo/ /es/ /services/ /packages/ /book/ /results/ /studio/ /visit/ /fleets/"
+    ;;
+  medical-practice)
+    project=velocity-cms-medical-practice-demo
+    database=velocity-cms-medical-practice-demo
+    site=https://medical.deployvelocity.com
+    pages="/ /demo/ /es/ /services/ /providers/ /new-patients/ /insurance/ /visit/ /book/ /services/primary-care/"
+    ;;
+  travel)
+    project=velocity-cms-travel-demo
+    database=velocity-cms-travel-demo
+    site=https://travel.deployvelocity.com
+    pages="/ /demo/ /es/ /journeys/ /journeys/dolomites-hut-to-hut/ /destinations/ /destinations/dolomites/ /about/ /plan-a-trip/ /contact/"
+    ;;
+  agency)
+    project=velocity-cms-agency-demo
+    database=velocity-cms-agency-demo
+    site=https://agency.deployvelocity.com
+    pages="/ /demo/ /es/ /work/ /work/halden-coffee/ /services/ /services/brand-identity/ /studio/ /careers/ /contact/"
+    ;;
+  saas)
+    project=velocity-cms-saas-demo
+    database=velocity-cms-saas-demo
+    site=https://saas.deployvelocity.com
+    pages="/ /demo/ /es/ /features/ /features/feature-flags/ /pricing/ /integrations/ /customers/ /changelog/ /docs/quickstart/ /contact/"
+    ;;
+  ecommerce-store)
+    project=velocity-cms-ecommerce-store-demo
+    database=velocity-cms-ecommerce-store-demo
+    site=https://store.deployvelocity.com
+    pages="/ /demo/ /es/ /shop/ /shop/outerwear/ /products/glen-rain-shell/ /lookbook/ /lookbook/first-frost/ /stores/ /help/ /cart/ /store-catalog/en.json"
+    ;;
   *)
-    fail "There is no demo called \"${DEMO:-}\". The demos are real-estate, restaurant and law-firm."
+    fail "There is no demo called \"${DEMO:-}\". The demos are real-estate, restaurant, law-firm, wedding-planner, construction, auto-detail, medical-practice, travel, agency, saas and ecommerce-store."
     ;;
 esac
 

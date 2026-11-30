@@ -4,13 +4,16 @@ import { ArrowRight, ExternalLink, Inbox, MousePointer2, Shapes } from 'lucide-r
 import { useGo } from '../../app/use-go.js';
 import { paths } from '../../app/paths.js';
 import { ErrorState, LoadingState } from '../../app/RequestState.js';
-import { useContentTypes, useEntriesOfTypes, useForecast, useForms, usePipeline, useSession, useSubmissionCountsOf, useSubmissionLists } from '../../client/queries.js';
+import { useContentTypes, useEntriesOfTypes, useForecast, useForms, useMostLiked, usePipeline, useSession, useSubmissionCountsOf, useSubmissionLists } from '../../client/queries.js';
 import { entryState, entryTitle, groupTranslations, localized, type EntryState } from '../../lib/content.js';
 import { dayPart } from '../../lib/day-part.js';
 import { openSite } from '../../lib/open-site.js';
 import { relativeTime } from '../../lib/relative-time.js';
 import { useMoney, useStageName } from '../Contacts/pipeline.js';
 import { FollowUps } from './FollowUps.js';
+import { PluginBoundary } from '../../plugins/PluginBoundary.js';
+import type { PlacedHomeCard } from '../../plugins/plugin-editor.js';
+import { usePluginExtensions } from '../../plugins/plugin-editor.js';
 import { useLocale, useMessages } from '../../messages/messages-context.js';
 
 /** How each state is coloured. The words come from the messages. */
@@ -25,6 +28,8 @@ const PAGE = 200;
 const RECENT = 8;
 /** How many days of submissions the chart shows, today last. */
 const DAYS = 14;
+/** How many days back the most liked are counted from. */
+const LIKED_DAYS = 30;
 
 export interface HomeScreenProps {
   readonly siteName: string;
@@ -42,6 +47,7 @@ export function HomeScreen({ siteName }: HomeScreenProps) {
   const locale = useLocale();
   const go = useGo();
   const session = useSession();
+  const { homeCards } = usePluginExtensions();
   const types = useContentTypes();
   const lists = useEntriesOfTypes((types.data ?? []).map((type) => ({ type: type.key, limit: PAGE })));
   // What visitors send, and the deals made of it, are for owners and editors.
@@ -155,6 +161,18 @@ export function HomeScreen({ siteName }: HomeScreenProps) {
                 <Stat label={messages.home.drafts} value={number(count((state) => state === 'draft'))} detail={messages.home.draftsDetail} />
                 <Stat label={messages.home.changed} value={number(count((state) => state === 'unpublishedChanges'))} detail={messages.home.changedDetail} />
               </Grid>
+              {/* What plugins put on Home, such as the site's visitors. Each keeps its own fault to itself. */}
+              {placedCards(homeCards).map((row) =>
+                row.length === 1 && row[0]?.size !== 'half' ? (
+                  row.map((card) => <PluginCard key={`${card.plugin}/${card.id}`} card={card} />)
+                ) : (
+                  <Grid key={row.map((card) => `${card.plugin}/${card.id}`).join(' ')} columns={2} gap={4}>
+                    {row.map((card) => (
+                      <PluginCard key={`${card.plugin}/${card.id}`} card={card} />
+                    ))}
+                  </Grid>
+                ),
+              )}
               <Grid columns={readsContacts ? 2 : 1} gap={4}>
                 <Card title={messages.home.byTypeTitle} description={messages.home.byTypeHelp}>
                   {collections.length === 0 ? (
@@ -185,12 +203,48 @@ export function HomeScreen({ siteName }: HomeScreenProps) {
                   )}
                 </Card>
                 {session.data && readsContacts && <FollowUps userId={session.data.id} />}
+                {types.data.some((type) => type.likes !== undefined) && <MostLiked listed={all} />}
               </Split>
             </>
           )}
         </Stack>
       </PageBody>
     </>
+  );
+}
+
+/**
+ * What visitors liked most in the last month, each leading to its entry. Only for a site with a
+ * type that takes likes. An entry the lists do not hold (in the trash, or of an archived type) is left out.
+ */
+function MostLiked({ listed }: { readonly listed: readonly Listed[] }) {
+  const messages = useMessages();
+  const locale = useLocale();
+  // From the start of a day, so the question stays the same all day and is asked once.
+  const today = new Date();
+  const since = new Date(today.getFullYear(), today.getMonth(), today.getDate() - LIKED_DAYS).toISOString();
+  const liked = useMostLiked(since);
+  const byGroup = new Map(listed.map((one) => [`${one.type.id}/${one.entry.translationGroup}`, one]));
+  const shown = (liked.data ?? []).flatMap((one) => {
+    const found = byGroup.get(`${one.typeId}/${one.entry}`);
+    return found ? [{ ...found, count: one.count }] : [];
+  });
+  const number = (value: number) => new Intl.NumberFormat(locale).format(value);
+  return (
+    <Card title={messages.home.likedTitle} description={shown.length === 0 && liked.isSuccess ? messages.home.likedEmpty : messages.home.likedHelp}>
+      {liked.isPending && <LoadingState shape="summary" />}
+      {liked.isError && <ErrorState error={liked.error} onRetry={() => void liked.refetch()} />}
+      {liked.isSuccess && shown.length > 0 && (
+        <Stack gap={2}>
+          {shown.map(({ type, entry, count }) => (
+            <Inline key={entry.id} justify="between" gap={2}>
+              <Link href={paths.entry(type.key, entry.id)}>{entryTitle(type, entry.data) ?? messages.contentList.untitled}</Link>
+              <Tag>{messages.home.likedCount(count, number(count))}</Tag>
+            </Inline>
+          ))}
+        </Stack>
+      )}
+    </Card>
   );
 }
 
@@ -293,4 +347,24 @@ function Audience() {
       )}
     </>
   );
+}
+
+/** A plugin's card, which keeps its own fault to itself. */
+function PluginCard({ card }: { card: PlacedHomeCard }) {
+  return (
+    <PluginBoundary>
+      <card.Component />
+    </PluginBoundary>
+  );
+}
+
+/** Plugins' cards in rows: a wide card is a row of its own, and half cards that follow each other share rows of two. */
+function placedCards(cards: readonly PlacedHomeCard[]): PlacedHomeCard[][] {
+  const rows: PlacedHomeCard[][] = [];
+  for (const card of cards) {
+    const last = rows[rows.length - 1];
+    if (card.size === 'half' && last !== undefined && last[0]?.size === 'half') last.push(card);
+    else rows.push([card]);
+  }
+  return rows;
 }
