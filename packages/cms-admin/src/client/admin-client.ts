@@ -9,6 +9,8 @@ export interface SessionUser {
   readonly role: Role;
   /** Their photo, as a small image in a `data:` address, where they added one. */
   readonly image?: string;
+  /** They are the person a public demo shares, so the editor says what the demo leaves out. */
+  readonly demo?: true;
 }
 
 /** The signed-in person's own details, which they change on their profile. */

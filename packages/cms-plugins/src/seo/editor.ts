@@ -495,5 +495,5 @@ export function seoEditor({ React, ui, client, links, register }: PluginEditorAp
 
   register.entryPanel({ id: 'preview', title: 'Search preview', pagesOnly: true, Component: SearchPreview });
   register.entryPanel({ id: 'search', title: 'Google Search', pagesOnly: true, Component: SearchPanel });
-  register.screen({ id: 'review', label: 'SEO', description: 'How pages do in Google Search, what is worth working on, and the titles and descriptions search engines show.', Component: SeoScreen });
+  register.screen({ id: 'review', label: 'SEO', description: 'How pages do in Google Search, what is worth working on, and the titles and descriptions search engines show.', place: 'main', icon: 'trending-up', Component: SeoScreen });
 }

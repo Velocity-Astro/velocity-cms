@@ -1,4 +1,4 @@
-import type { AccessControl, Actor, Permission } from './access.js';
+import { DemoRefusedError, type AccessControl, type Actor, type Permission } from './access.js';
 import type { PublishCheck, PublishChecks } from './checks.js';
 import { defineFields, type NewField } from './define-fields.js';
 import { CmsError, ConflictError, ForbiddenError, NotFoundError, ValidationError } from './errors.js';
@@ -379,6 +379,8 @@ export interface PluginHostParts {
   readonly secret?: string;
   /** How the site looks a host's name up, where it can. See `PluginContext.net`. */
   readonly lookup?: NameLookup;
+  /** The site is a public demo: no host counts as public, so a plugin sends nothing to an address someone typed. */
+  readonly demo?: boolean;
   /** Told of every plugin failure, for the server's log. */
   readonly onFault?: (plugin: string, error: unknown) => void;
 }
@@ -522,6 +524,7 @@ export class PluginHost {
    */
   async setSecret(actor: Actor, name: string, key: string, value: string | null): Promise<PluginSettings> {
     this.#parts.access.require(actor, 'plugin:manage');
+    this.#parts.access.requireReal(actor, "a plugin's keys and passwords");
     const held = this.#held(name);
     if (!(held.definition?.secrets ?? []).some((secret) => secret.key === key)) throw new NotFoundError('Plugin secret', `${name}/${key}`);
     if (value === null) await this.#parts.store.remove(name, `${SECRET}${key}`);
@@ -929,6 +932,8 @@ export class PluginHost {
       secrets: {
         get: async (key) => this.#seal.open(await store.get(name, `${SECRET}${key}`)),
         set: async (key, value) => {
+          // A public demo keeps no key a visitor handed a plugin, such as their own Google client.
+          if (this.#parts.demo) throw new DemoRefusedError(`keys and passwords for "${name}"`);
           if (value === '' || value.length > LONGEST_SECRET) throw new ValidationError(`The plugin "${name}" cannot keep "${key}": ${value === '' ? 'it is empty' : `it is longer than ${LONGEST_SECRET} characters`}.`, [{ path: [key], message: value === '' ? 'Fill this in.' : 'This is too long.' }]);
           await store.set(name, `${SECRET}${key}`, await this.#seal.seal(value));
         },
@@ -936,7 +941,8 @@ export class PluginHost {
       },
       net: {
         isPublic: async (host) => {
-          const { lookup } = this.#parts;
+          const { lookup, demo } = this.#parts;
+          if (demo) return false;
           if (!lookup) return true;
           try {
             const addresses = await lookup(host);

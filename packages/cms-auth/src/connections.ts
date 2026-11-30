@@ -409,12 +409,14 @@ export class AppConnections implements Connections {
 
   async disconnect(actor: Actor, id: string): Promise<void> {
     this.#access.require(actor, 'user:manage');
+    this.#access.requireReal(actor, 'disconnecting apps');
     const removed = await this.#db.delete(authConnection).where(eq(authConnection.id, id)).returning({ id: authConnection.id });
     if (removed.length === 0) throw new NotFoundError('Connected app', id);
   }
 
   #requireOwner(actor: Actor): void {
     if (!this.#access.can(actor, 'user:manage')) throw new ForbiddenError('Only an owner of this site can connect an app. Ask an owner to connect it, or to make you one.');
+    this.#access.requireReal(actor, 'connecting apps');
   }
 
   /** A code or a renewing token traded for the next pair of tokens. */

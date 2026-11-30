@@ -25,6 +25,14 @@ export interface PluginScreen {
   readonly label: string;
   /** A sentence under the name, on what the screen is for. */
   readonly description?: string;
+  /**
+   * Where the sidebar lists it. Left out, it is one of the places under Plugins. `main` gives it
+   * a place of its own beside Home, for a screen people open every day, such as the site's
+   * visitors. It is there only while the plugin is active, like everything a plugin adds.
+   */
+  readonly place?: 'plugins' | 'main';
+  /** The icon beside its name, by its Lucide name, from the set the editor carries (the same as a block's). Left out, or one it does not carry, it gets the plain icon. */
+  readonly icon?: string;
   readonly Component: ComponentType;
 }
 
@@ -55,6 +63,11 @@ export interface PluginEntryPanel {
  */
 export interface PluginHomeCard {
   readonly id: string;
+  /**
+   * How wide it is. Left out, it is `wide`: the whole width. `half` cards that follow each other,
+   * of one plugin or several, sit two to a row, and one on its own on a phone.
+   */
+  readonly size?: 'wide' | 'half';
   readonly Component: ComponentType;
 }
 
@@ -180,6 +193,7 @@ export class PluginExtensions {
         control: (control) => void (controls.has(control.type) || controls.register(control)),
         screen: (screen) => {
           named('screen', screen.id);
+          if (screen.place !== undefined && screen.place !== 'plugins' && screen.place !== 'main') throw new Error(`A screen's place is "plugins" or "main", and "${String(screen.place)}" is neither.`);
           screens.push({ ...screen, plugin: name });
         },
         entryPanel: (panel) => {
@@ -188,6 +202,7 @@ export class PluginExtensions {
         },
         homeCard: (card) => {
           named('card', card.id);
+          if (card.size !== undefined && card.size !== 'wide' && card.size !== 'half') throw new Error(`A card's size is "wide" or "half", and "${String(card.size)}" is neither.`);
           homeCards.push({ ...card, plugin: name });
         },
       },

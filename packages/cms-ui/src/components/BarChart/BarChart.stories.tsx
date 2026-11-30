@@ -31,3 +31,16 @@ export const Rows: Story = {
     ],
   },
 };
+
+export const BrandRows: Story = {
+  args: {
+    layout: 'rows',
+    tone: 'brand',
+    label: 'Visits by source',
+    bars: [
+      { id: 'google', label: 'google', value: 66, valueText: '66' },
+      { id: 'reddit', label: 'reddit.com', value: 82, valueText: '82' },
+      { id: 'astro', label: 'astro.build', value: 51, valueText: '51' },
+    ],
+  },
+};

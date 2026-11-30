@@ -7,6 +7,8 @@ export interface ApiUser {
   readonly name: string;
   /** Their photo, as a small image in a `data:` address, where they added one. */
   readonly image?: string;
+  /** They are the person a public demo shares: the editor says what the demo leaves out. */
+  readonly demo?: true;
 }
 
 export interface ApiSession {

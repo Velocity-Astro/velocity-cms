@@ -1,4 +1,4 @@
-export { AccessControl, ROLES, TOKEN_ROLES, permissionsOf, tokenPermissions, type Actor, type Permission, type Role, type TokenAllowances } from './access.js';
+export { AccessControl, DemoRefusedError, ROLES, TOKEN_ROLES, permissionsOf, tokenPermissions, type Actor, type Permission, type Role, type TokenAllowances } from './access.js';
 export { createCms, type Cms, type CmsOptions } from './cms.js';
 export {
   CmsError,

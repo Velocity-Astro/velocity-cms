@@ -59,6 +59,7 @@ export class AccessTokens implements Tokens {
   /** Makes a token. The token itself is in the answer and nowhere else, ever: only its hash is kept. */
   async createToken(actor: Actor, input: NewAccessToken): Promise<MadeAccessToken> {
     this.#access.require(actor, 'user:manage');
+    this.#access.requireReal(actor, 'making access tokens');
     const name = input.name.trim();
     const issues = [
       ...(name === '' || name.length > MAX_NAME_LENGTH ? [{ path: ['name'], message: `Say what the token is for, in ${MAX_NAME_LENGTH} characters or fewer, such as "Claude on my laptop".` }] : []),
@@ -91,6 +92,7 @@ export class AccessTokens implements Tokens {
 
   async revokeToken(actor: Actor, id: string): Promise<void> {
     this.#access.require(actor, 'user:manage');
+    this.#access.requireReal(actor, 'taking access tokens away');
     const removed = await this.#db.delete(authToken).where(eq(authToken.id, id)).returning({ id: authToken.id });
     if (removed.length === 0) throw new NotFoundError('Access token', id);
   }

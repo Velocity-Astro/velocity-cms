@@ -21,6 +21,9 @@ One figure with what it counts: 3 drafts, 12 published.
 news, which is not always the way up: a page that moved up in search has a lower position. Leave it out for a change that is
 neither.
 
+Give `badge` too ("+12%", "3×") for a figure people should not miss: it is drawn as a pill in the tone's colour with the
+arrow, and `text` then says the rest ("on the 28 days before"), which is read after it.
+
 ## Example
 
 ```tsx
@@ -28,5 +31,6 @@ neither.
   <Stat label="Published" value="12" />
   <Stat label="Drafts" value="3" detail="Not on the site yet" />
   <Stat label="Visitors" value="4,218" change={{ direction: 'up', tone: 'good', text: 'Up 12% on the 28 days before' }} />
+  <Stat label="Visitors" value="519" change={{ direction: 'up', tone: 'good', badge: '+38%', text: 'on the 28 days before' }} />
 </Grid>
 ```

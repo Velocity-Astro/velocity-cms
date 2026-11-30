@@ -12,6 +12,7 @@ import { relativeTime } from '../../lib/relative-time.js';
 import { useMoney, useStageName } from '../Contacts/pipeline.js';
 import { FollowUps } from './FollowUps.js';
 import { PluginBoundary } from '../../plugins/PluginBoundary.js';
+import type { PlacedHomeCard } from '../../plugins/plugin-editor.js';
 import { usePluginExtensions } from '../../plugins/plugin-editor.js';
 import { useLocale, useMessages } from '../../messages/messages-context.js';
 
@@ -161,11 +162,17 @@ export function HomeScreen({ siteName }: HomeScreenProps) {
                 <Stat label={messages.home.changed} value={number(count((state) => state === 'unpublishedChanges'))} detail={messages.home.changedDetail} />
               </Grid>
               {/* What plugins put on Home, such as the site's visitors. Each keeps its own fault to itself. */}
-              {homeCards.map((card) => (
-                <PluginBoundary key={`${card.plugin}/${card.id}`}>
-                  <card.Component />
-                </PluginBoundary>
-              ))}
+              {placedCards(homeCards).map((row) =>
+                row.length === 1 && row[0]?.size !== 'half' ? (
+                  row.map((card) => <PluginCard key={`${card.plugin}/${card.id}`} card={card} />)
+                ) : (
+                  <Grid key={row.map((card) => `${card.plugin}/${card.id}`).join(' ')} columns={2} gap={4}>
+                    {row.map((card) => (
+                      <PluginCard key={`${card.plugin}/${card.id}`} card={card} />
+                    ))}
+                  </Grid>
+                ),
+              )}
               <Grid columns={readsContacts ? 2 : 1} gap={4}>
                 <Card title={messages.home.byTypeTitle} description={messages.home.byTypeHelp}>
                   {collections.length === 0 ? (
@@ -340,4 +347,24 @@ function Audience() {
       )}
     </>
   );
+}
+
+/** A plugin's card, which keeps its own fault to itself. */
+function PluginCard({ card }: { card: PlacedHomeCard }) {
+  return (
+    <PluginBoundary>
+      <card.Component />
+    </PluginBoundary>
+  );
+}
+
+/** Plugins' cards in rows: a wide card is a row of its own, and half cards that follow each other share rows of two. */
+function placedCards(cards: readonly PlacedHomeCard[]): PlacedHomeCard[][] {
+  const rows: PlacedHomeCard[][] = [];
+  for (const card of cards) {
+    const last = rows[rows.length - 1];
+    if (card.size === 'half' && last !== undefined && last[0]?.size === 'half') last.push(card);
+    else rows.push([card]);
+  }
+  return rows;
 }
