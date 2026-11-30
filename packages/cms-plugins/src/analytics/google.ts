@@ -295,14 +295,25 @@ export function isAnalyticsProperty(value: string): boolean {
   return PROPERTY_ID.test(value);
 }
 
+/** How many reports Google Analytics takes in one batch. */
+const REPORTS_PER_BATCH = 5;
+
 /** Runs several Google Analytics reports at once. */
 export async function runAnalyticsReports(token: string, property: string, requests: readonly unknown[]): Promise<unknown> {
   if (!isAnalyticsProperty(property)) throw new GoogleError('No Analytics property is chosen. Choose one under Analytics, Connection.');
-  return ask('analytics-data', `${ANALYTICS_DATA}/${property}:batchRunReports`, {
-    method: 'POST',
-    headers: { ...bearer(token), 'content-type': 'application/json' },
-    body: JSON.stringify({ requests }),
-  });
+  // Google takes five reports in one batch: more are asked in batches side by side, and answered as one.
+  const batches: unknown[][] = [];
+  for (let at = 0; at < requests.length; at += REPORTS_PER_BATCH) batches.push(requests.slice(at, at + REPORTS_PER_BATCH));
+  const answers = await Promise.all(
+    batches.map((batch) =>
+      ask('analytics-data', `${ANALYTICS_DATA}/${property}:batchRunReports`, {
+        method: 'POST',
+        headers: { ...bearer(token), 'content-type': 'application/json' },
+        body: JSON.stringify({ requests: batch }),
+      }),
+    ),
+  );
+  return { reports: answers.flatMap((answer) => (typeof answer === 'object' && answer !== null && Array.isArray((answer as { reports?: unknown }).reports) ? (answer as { reports: unknown[] }).reports : [])) };
 }
 
 /** Asks Search Console one question about a site's search traffic. */

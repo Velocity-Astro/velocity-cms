@@ -68,8 +68,12 @@ export interface Ranked {
 }
 
 export interface TopPage {
+  /** The page's path, written one way: `/premium` and `/premium/` are one page. */
   readonly path: string;
+  /** What the page was called when it was seen most, or empty when Google has none. */
+  readonly title: string;
   readonly views: number;
+  /** Visitors who saw it. A person who saw it under two of its addresses is counted under each. */
   readonly visitors: number;
 }
 
@@ -84,13 +88,20 @@ export interface TrafficReport {
   readonly channels: readonly Ranked[];
   /** Sessions by where they came from: google, bing.com, a newsletter… */
   readonly sources: readonly Ranked[];
+  /** Visitors by country, by the country's English name as Google gives it. */
+  readonly countries: readonly Ranked[];
+  /** Visitors by kind of device: desktop, mobile, tablet. */
+  readonly devices: readonly Ranked[];
 }
 
 const TOP_PAGES = 10;
+/** Rows asked for to find the top pages: one page may be several rows (two addresses, two titles). */
+const PAGE_ROWS = 100;
 const TOP_SOURCES = 8;
+const TOP_COUNTRIES = 8;
 const TOTALS = ['activeUsers', 'sessions', 'screenPageViews', 'engagementRate', 'userEngagementDuration'] as const;
 
-/** The five reports one look at the traffic takes, asked of Google Analytics at once. */
+/** The seven reports one look at the traffic takes. Google takes five at a time, so they go in two batches. */
 export function analyticsRequests(periods: Periods): unknown[] {
   const now = { startDate: periods.now.start, endDate: periods.now.end, name: 'now' };
   const before = { startDate: periods.before.start, endDate: periods.before.end, name: 'before' };
@@ -98,9 +109,11 @@ export function analyticsRequests(periods: Periods): unknown[] {
   return [
     { dateRanges: [now, before], metrics: TOTALS.map((name) => ({ name })) },
     { dateRanges: [now, before], dimensions: [{ name: 'date' }], metrics: [{ name: 'activeUsers' }, { name: 'sessions' }], limit: 400 },
-    { dateRanges: [now], dimensions: [{ name: 'pagePath' }], metrics: [{ name: 'screenPageViews' }, { name: 'activeUsers' }], orderBys: top('screenPageViews'), limit: TOP_PAGES },
+    { dateRanges: [now], dimensions: [{ name: 'pagePath' }, { name: 'pageTitle' }], metrics: [{ name: 'screenPageViews' }, { name: 'activeUsers' }], orderBys: top('screenPageViews'), limit: PAGE_ROWS },
     { dateRanges: [now], dimensions: [{ name: 'sessionDefaultChannelGroup' }], metrics: [{ name: 'sessions' }], orderBys: top('sessions'), limit: TOP_SOURCES },
     { dateRanges: [now], dimensions: [{ name: 'sessionSource' }], metrics: [{ name: 'sessions' }], orderBys: top('sessions'), limit: TOP_SOURCES },
+    { dateRanges: [now], dimensions: [{ name: 'country' }], metrics: [{ name: 'activeUsers' }], orderBys: top('activeUsers'), limit: TOP_COUNTRIES },
+    { dateRanges: [now], dimensions: [{ name: 'deviceCategory' }], metrics: [{ name: 'activeUsers' }], orderBys: top('activeUsers'), limit: TOP_SOURCES },
   ];
 }
 
@@ -139,13 +152,41 @@ function totalsOf(row: Row | undefined): TrafficTotals {
   return { visitors, sessions, views, engagementRate, engagedSeconds: visitors > 0 ? engaged / visitors : 0 };
 }
 
+/**
+ * A page's path written one way: without a slash at the end (but `/` itself), so `/premium` and
+ * `/premium/` are one page. What follows a `?` or `#` is part of another page and is kept.
+ */
+export function pagePath(path: string): string {
+  const at = path.search(/[?#]/);
+  const [bare, rest] = at === -1 ? [path, ''] : [path.slice(0, at), path.slice(at)];
+  const trimmed = bare.length > 1 ? bare.replace(/\/+$/, '') : bare;
+  return `${trimmed || '/'}${rest}`;
+}
+
+/** The top pages from rows of path, title, views and visitors: each path once, under the title it was seen most by. */
+function topPagesOf(rows: readonly Row[]): TopPage[] {
+  const pages = new Map<string, { views: number; visitors: number; title: string; titleViews: number }>();
+  for (const row of rows) {
+    const path = pagePath(row.dimensions[0] ?? '');
+    const title = row.dimensions[1] ?? '';
+    const [views = 0, visitors = 0] = row.metrics;
+    const page = pages.get(path) ?? { views: 0, visitors: 0, title: '', titleViews: -1 };
+    const named = title !== '' && title !== '(not set)' && views > page.titleViews;
+    pages.set(path, { views: page.views + views, visitors: page.visitors + visitors, title: named ? title : page.title, titleViews: named ? views : page.titleViews });
+  }
+  return [...pages]
+    .map(([path, page]) => ({ path, title: page.title, views: page.views, visitors: page.visitors }))
+    .sort((a, b) => b.views - a.views)
+    .slice(0, TOP_PAGES);
+}
+
 /** `20261129` as `2026-11-29`. */
 const dayFrom = (value: string) => (/^\d{8}$/.test(value) ? `${value.slice(0, 4)}-${value.slice(4, 6)}-${value.slice(6, 8)}` : value);
 
 /** What Google Analytics answered to `analyticsRequests`, as the traffic report. A day with nothing counts as nothing. */
 export function trafficFrom(answer: unknown, periods: Periods): TrafficReport {
   const reports = list(isRecord(answer) ? answer['reports'] : undefined);
-  const [totals, daily, pages, channels, sources] = [0, 1, 2, 3, 4].map((index) => rowsOf(reports[index]));
+  const [totals, daily, pages, channels, sources, countries, devices] = [0, 1, 2, 3, 4, 5, 6].map((index) => rowsOf(reports[index]));
   // With two periods, Google adds which one a row is for as the last dimension.
   const inRange = (rows: Row[] | undefined, name: string) => (rows ?? []).filter((row) => row.dimensions[row.dimensions.length - 1] === name);
   const byDay = (name: string) => new Map(inRange(daily, name).map((row) => [dayFrom(row.dimensions[0] ?? ''), row.metrics]));
@@ -157,9 +198,11 @@ export function trafficFrom(answer: unknown, periods: Periods): TrafficReport {
     before: totalsOf(inRange(totals, 'before')[0]),
     days: daysOf(periods.now).map((day) => ({ day, visitors: nowDays.get(day)?.[0] ?? 0, sessions: nowDays.get(day)?.[1] ?? 0 })),
     daysBefore: daysOf(periods.before).map((day) => beforeDays.get(day)?.[0] ?? 0),
-    pages: (pages ?? []).map((row) => ({ path: row.dimensions[0] ?? '', views: row.metrics[0] ?? 0, visitors: row.metrics[1] ?? 0 })),
+    pages: topPagesOf(pages ?? []),
     channels: ranked(channels),
     sources: ranked(sources),
+    countries: ranked(countries),
+    devices: ranked(devices),
   };
 }
 
@@ -195,7 +238,8 @@ export interface SearchReport {
   readonly pages: readonly SearchRow[];
 }
 
-const TOP_SEARCHES = 10;
+const TOP_SEARCHES = 25;
+const TOP_SEARCH_PAGES = 10;
 
 /** The four questions one look at search takes. `dataState: 'all'` includes the last days, which Google is still counting. */
 export function searchQueries(periods: Periods): { readonly now: object; readonly before: object; readonly queries: object; readonly pages: object } {
@@ -204,7 +248,7 @@ export function searchQueries(periods: Periods): { readonly now: object; readonl
     now: { ...of(periods.now), dimensions: ['date'], rowLimit: 500 },
     before: { ...of(periods.before), dimensions: ['date'], rowLimit: 500 },
     queries: { ...of(periods.now), dimensions: ['query'], rowLimit: TOP_SEARCHES },
-    pages: { ...of(periods.now), dimensions: ['page'], rowLimit: TOP_SEARCHES },
+    pages: { ...of(periods.now), dimensions: ['page'], rowLimit: TOP_SEARCHES * 2 },
   };
 }
 
@@ -224,6 +268,25 @@ function summed(rows: readonly SearchRow[]): SearchTotals {
   return { clicks, impressions, ctr: impressions > 0 ? clicks / impressions : 0, position: impressions > 0 ? placed / impressions : 0 };
 }
 
+/** Pages Search Console names by their whole address, each once whichever way its path was written. */
+function searchPagesOf(rows: readonly SearchRow[]): SearchRow[] {
+  const byPage = new Map<string, SearchRow[]>();
+  for (const row of rows) {
+    let key = row.key;
+    try {
+      const url = new URL(row.key);
+      key = `${url.origin}${pagePath(`${url.pathname}${url.search}`)}`;
+    } catch {
+      // Not an address: kept as it came.
+    }
+    byPage.set(key, [...(byPage.get(key) ?? []), row]);
+  }
+  return [...byPage]
+    .map(([key, same]) => ({ key, ...summed(same) }))
+    .sort((a, b) => b.clicks - a.clicks || b.impressions - a.impressions)
+    .slice(0, TOP_SEARCH_PAGES);
+}
+
 /** What Search Console answered to `searchQueries`, as the search report. */
 export function searchFrom(answers: { readonly now: unknown; readonly before: unknown; readonly queries: unknown; readonly pages: unknown }, periods: Periods): SearchReport {
   const now = searchRowsOf(answers.now);
@@ -236,6 +299,6 @@ export function searchFrom(answers: { readonly now: unknown; readonly before: un
     days: daysOf(periods.now).map((day) => ({ day, clicks: nowByDay.get(day)?.clicks ?? 0, impressions: nowByDay.get(day)?.impressions ?? 0 })),
     daysBefore: daysOf(periods.before).map((day) => beforeByDay.get(day)?.clicks ?? 0),
     queries: searchRowsOf(answers.queries),
-    pages: searchRowsOf(answers.pages),
+    pages: searchPagesOf(searchRowsOf(answers.pages)),
   };
 }

@@ -87,7 +87,9 @@ const CONNECTION = 'google';
 const CLIENT_SECRET = 'googleClientSecret';
 const REFRESH_TOKEN = 'googleRefreshToken';
 const SIGN_IN = 'sign-in:';
-const REPORT = 'report:';
+// The second shape of a report (with titles, countries and devices): one kept in the first is asked again.
+const REPORT = 'report2:';
+const OLD_REPORT = 'report:';
 /** How long the owner has on Google's page before the site forgets it asked. */
 const SIGN_IN_FOR_MS = 15 * 60_000;
 /** How long a report is kept before Google is asked again. Google's own figures move slowly. */
@@ -128,7 +130,7 @@ function google(cms: PluginContext) {
     }
   };
   const clearReports = async () => {
-    for (const key of Object.keys(await cms.store.list(REPORT))) await cms.store.remove(key);
+    for (const prefix of [REPORT, OLD_REPORT]) for (const key of Object.keys(await cms.store.list(prefix))) await cms.store.remove(key);
   };
   const forget = async () => {
     const refreshToken = await cms.secrets.get(REFRESH_TOKEN);
@@ -355,7 +357,7 @@ export const analytics = definePlugin({
   description: {
     en: 'Measure the site with Google Analytics or Tag Manager, and ask visitors first with a cookie banner. Connect Google to see visitors, top pages, sources and search traffic from Search Console on Home and in an Analytics screen.',
   },
-  version: '2.0.0',
+  version: '2.1.0',
   permissions: [],
   enabledByDefault: false,
   settings: [

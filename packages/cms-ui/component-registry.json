@@ -194,10 +194,19 @@
       "uses": []
     },
     {
+      "name": "DonutChart",
+      "layer": "component",
+      "group": "Data",
+      "description": "Parts of one whole as a ring in steps of the brand colour, with a key that writes each part's value and share.",
+      "example": "<DonutChart label=\"Visits by kind of source\" slices={channels} centre={{ value: '886', label: 'visits' }} />",
+      "useInstead": "BarChart with layout=\"rows\" for more than six parts or parts that are not of one whole.",
+      "uses": []
+    },
+    {
       "name": "TrendChart",
       "layer": "component",
       "group": "Data",
-      "description": "A run of values over time as a line, with the period before as a dashed line under it.",
+      "description": "A run of values over time as a line, with the period before as a dashed line under it, and each day's figures where it is pointed at (uPlot, loaded when first shown).",
       "example": "<TrendChart label=\"Visitors a day, last 28 days\" points={days} before={previous} legend={{ now: 'Last 28 days', before: 'The 28 days before' }} />",
       "useInstead": "BarChart for a handful of values or named things; Stat or Table for exact figures.",
       "uses": []

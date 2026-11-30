@@ -1,7 +1,7 @@
 import type { PluginEditorApi } from '@velocity-astro/cms-admin';
 import type { AnalyticsReport, AnalyticsStatus, ReportPart } from './plugin.js';
 import type { AnalyticsProperty, SearchConsoleSite } from './google.js';
-import type { Ranked, SearchReport, SearchRow, TrafficReport } from './reports.js';
+import type { Ranked, SearchReport, SearchRow, TopPage, TrafficReport } from './reports.js';
 
 /**
  * The Analytics plugin's part of the editor: a card on Home with the last four weeks of visitors
@@ -15,7 +15,7 @@ export function analyticsEditor({ React, ui, client, links, register }: PluginEd
   const h = React.createElement;
   /** What a part of this file draws. */
   type ReactNode = ReturnType<typeof h> | null;
-  const { BarChart, Button, Card, ConfirmDialog, EmptyState, Grid, Heading, Inline, Link, Segmented, Select, Skeleton, SkeletonGroup, Stack, Stat, Table, Tag, Text, TextField, TrendChart } = ui;
+  const { BarChart, Button, Card, ConfirmDialog, DonutChart, EmptyState, Grid, Heading, Inline, Link, Segmented, Select, Skeleton, SkeletonGroup, Stack, Stat, Table, Tag, Text, TextField, TrendChart } = ui;
   const SCREEN = 'overview';
   const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -43,30 +43,56 @@ export function analyticsEditor({ React, ui, client, links, register }: PluginEd
     }
   };
 
-  type Change = { direction: 'up' | 'down' | 'flat'; tone?: 'good' | 'bad' | 'neutral'; text: string };
-  /** How a figure moved since the period before. More is good news, unless it is a place in search. */
+  type Change = { direction: 'up' | 'down' | 'flat'; tone?: 'good' | 'bad' | 'neutral'; badge: string; text: string };
+  /**
+   * How a figure moved since the period before, as a badge and the words after it: "+12%" "on
+   * the 28 days before". More is good news, unless it is a place in search. A jump past ten times
+   * is said as times ("39×"), which a percentage of thousands hides.
+   */
   const changeOf = (now: number, before: number, days: number): Change => {
     const period = `the ${days} days before`;
-    if (now === before) return { direction: 'flat', text: `The same as ${period}` };
-    if (before === 0) return { direction: 'up', tone: 'good', text: `Up from none in ${period}` };
+    if (now === before) return { direction: 'flat', badge: '0%', text: `the same as ${period}` };
+    if (before === 0) return { direction: 'up', tone: 'good', badge: 'New', text: `none in ${period}` };
     const moved = (now - before) / before;
-    if (Math.abs(moved) < 0.005) return { direction: 'flat', text: `About the same as ${period}` };
+    if (Math.abs(moved) < 0.005) return { direction: 'flat', badge: '0%', text: `about the same as ${period}` };
+    if (moved >= 9) return { direction: 'up', tone: 'good', badge: `${whole.format(now / before)}×`, text: period };
     return moved > 0
-      ? { direction: 'up', tone: 'good', text: `Up ${share.format(moved)} on ${period}` }
-      : { direction: 'down', tone: 'bad', text: `Down ${share.format(-moved)} on ${period}` };
+      ? { direction: 'up', tone: 'good', badge: `+${share.format(moved)}`, text: `on ${period}` }
+      : { direction: 'down', tone: 'bad', badge: `−${share.format(-moved)}`, text: `on ${period}` };
   };
   const placeChangeOf = (now: number, before: number, days: number): Change | undefined => {
     if (now === 0 || before === 0) return undefined;
     const climbed = before - now;
-    if (Math.abs(climbed) < 0.05) return { direction: 'flat', text: `The same place as the ${days} days before` };
+    if (Math.abs(climbed) < 0.05) return { direction: 'flat', badge: '0', text: `the same place as the ${days} days before` };
     return climbed > 0
-      ? { direction: 'up', tone: 'good', text: `${place.format(climbed)} places higher than the ${days} days before` }
-      : { direction: 'down', tone: 'bad', text: `${place.format(-climbed)} places lower than the ${days} days before` };
+      ? { direction: 'up', tone: 'good', badge: place.format(climbed), text: `places higher than the ${days} days before` }
+      : { direction: 'down', tone: 'bad', badge: place.format(-climbed), text: `places lower than the ${days} days before` };
   };
 
   /* --- Asking the server ----------------------------------------------------- */
 
   type Loaded<T> = { status: 'loading' } | { status: 'failed'; message: string } | { status: 'done'; value: T };
+
+  /**
+   * One request for many parts: Home draws several cards from one report, and each asks as it is
+   * drawn. A question asked moments ago is answered by the same request; asked again (a button
+   * that reloads), it goes to the server.
+   */
+  const asked = new Map<string, { at: number; answer: Promise<unknown> }>();
+  const SHARED_FOR_MS = 5000;
+  const askOnce = (path: string, query: Record<string, string> | undefined, isAgain: boolean): Promise<unknown> => {
+    const key = `${path}?${new URLSearchParams(query).toString()}`;
+    const kept = asked.get(key);
+    if (!isAgain && kept && Date.now() - kept.at < SHARED_FOR_MS) return kept.answer;
+    const answer = client.get(path, query);
+    asked.set(key, { at: Date.now(), answer });
+    // Kept a few seconds from when it was answered, unless a newer request took its place.
+    answer.then(
+      () => asked.get(key)?.answer === answer && asked.set(key, { at: Date.now(), answer }),
+      () => asked.get(key)?.answer === answer && asked.delete(key),
+    );
+    return answer;
+  };
 
   function useLoaded<T>(path: string | null, query?: Record<string, string>): [Loaded<T>, (again?: Record<string, string>) => void] {
     const [state, setState] = React.useState<Loaded<T>>({ status: 'loading' });
@@ -76,7 +102,7 @@ export function analyticsEditor({ React, ui, client, links, register }: PluginEd
         if (path === null) return undefined;
         let isCurrent = true;
         setState((current) => (current.status === 'done' && again === undefined ? current : { status: 'loading' }));
-        client.get(path, { ...query, ...again }).then(
+        askOnce(path, { ...query, ...again }, again !== undefined).then(
           (value) => isCurrent && setState({ status: 'done', value: value as T }),
           (error: unknown) => isCurrent && setState({ status: 'failed', message: messageOf(error) }),
         );
@@ -102,12 +128,99 @@ export function analyticsEditor({ React, ui, client, links, register }: PluginEd
   const failedPart = (title: string, message: string, onRetry: () => void) =>
     h(EmptyState, { level: 3, title, description: message, action: h(Button, { variant: 'secondary', size: 'sm', onPress: onRetry, children: 'Try again' }) });
 
+  /** A part of the report as a card of its own, for the screen and for Home. `limit` cuts a list short for Home. */
+  const quiet = (words: string) => h(Text, { size: 'sm', tone: 'muted', children: words });
+
+  const pagesCard = (pages: readonly TopPage[], limit?: number, action?: ReactNode) =>
+    h(Card, {
+      key: 'pages',
+      title: 'Top pages',
+      description: 'The pages visitors saw most.',
+      isFlush: pages.length > 0,
+      ...(action !== undefined && { actions: action }),
+      children:
+        pages.length === 0
+          ? quiet('No page was seen in this period.')
+          : h(Table, {
+              label: 'Top pages',
+              frame: 'none',
+              columns: [
+                { id: 'page', label: 'Page' },
+                { id: 'views', label: 'Views', align: 'end' },
+                { id: 'visitors', label: 'Visitors', align: 'end', isSecondary: true },
+              ],
+              rows: pages.slice(0, limit).map((page) => ({
+                id: page.path,
+                cells: {
+                  page: h(Stack, {
+                    gap: 0,
+                    children: [
+                      page.title !== '' && h(Text, { key: 'title', size: 'sm', weight: 'medium', truncate: true, children: page.title }),
+                      h(Text, { key: 'path', size: page.title !== '' ? 'xs' : 'sm', tone: page.title !== '' ? 'muted' : 'default', truncate: true, mono: true, children: page.path }),
+                    ],
+                  }),
+                  views: h(Text, { size: 'sm', weight: 'semibold', children: whole.format(page.views) }),
+                  visitors: h(Text, { size: 'sm', tone: 'muted', children: whole.format(page.visitors) }),
+                },
+              })),
+            }),
+    });
+
+  /** The few largest parts and the rest together, for a ring. */
+  const slicesOf = (ranked: readonly Ranked[], named: (name: string) => string = (name) => name) => {
+    const top = ranked.slice(0, 5);
+    const rest = ranked.slice(5).reduce((sum, one) => sum + one.value, 0);
+    return [
+      ...top.map((one) => ({ id: one.name, label: named(one.name), value: one.value, valueText: whole.format(one.value) })),
+      ...(rest > 0 ? [{ id: '(rest)', label: 'Other', value: rest, valueText: whole.format(rest), isRest: true }] : []),
+    ];
+  };
+  const barsOf = (ranked: readonly Ranked[]) => ranked.map((one) => ({ id: one.name, label: one.name, value: one.value, valueText: whole.format(one.value) }));
+
+  const channelsCard = (report: TrafficReport, withSources: boolean, action?: ReactNode) =>
+    h(Card, {
+      key: 'channels',
+      title: 'Where visitors come from',
+      description: withSources ? 'Visits by kind of source, then by the site or service that sent them.' : 'Visits by kind of source.',
+      ...(action !== undefined && { actions: action }),
+      children:
+        report.channels.length === 0
+          ? quiet('Nobody came in this period.')
+          : h(Stack, {
+              gap: 6,
+              children: [
+                h(DonutChart, { key: 'channels', label: 'Visits by kind of source', slices: slicesOf(report.channels), centre: { value: whole.format(report.totals.sessions), label: 'visits' } }),
+                withSources && report.sources.length > 0 && h(Heading, { key: 'heading', level: 3, children: 'Sources' }),
+                withSources && report.sources.length > 0 && h(BarChart, { key: 'sources', label: 'Visits by source', layout: 'rows', tone: 'brand', bars: barsOf(report.sources) }),
+              ],
+            }),
+    });
+
+  const countriesCard = (report: TrafficReport, limit?: number, action?: ReactNode) =>
+    h(Card, {
+      key: 'countries',
+      title: 'Countries',
+      description: 'Where visitors were, as Google Analytics places them.',
+      ...(action !== undefined && { actions: action }),
+      children: report.countries.length === 0 ? quiet('Nobody came in this period.') : h(BarChart, { label: 'Visitors by country', layout: 'rows', tone: 'brand', bars: barsOf(report.countries.slice(0, limit)) }),
+    });
+
+  const DEVICES: Readonly<Record<string, string>> = { desktop: 'Desktop', mobile: 'Mobile', tablet: 'Tablet', smart_tv: 'TV' };
+  const devicesCard = (report: TrafficReport) =>
+    h(Card, {
+      key: 'devices',
+      title: 'Devices',
+      description: 'What visitors used to see the site.',
+      children:
+        report.devices.length === 0
+          ? quiet('Nobody came in this period.')
+          : h(DonutChart, { label: 'Visitors by device', slices: slicesOf(report.devices, (name) => DEVICES[name] ?? name), centre: { value: whole.format(report.totals.visitors), label: 'visitors' } }),
+    });
+
   function TrafficPart({ report, days, onRetry, part }: { report?: TrafficReport; days: number; onRetry: () => void; part: ReportPart<TrafficReport> }): ReactNode {
     if (part.status === 'off') return null;
     if (part.status === 'failed' || report === undefined) return failedPart('Google Analytics could not be read', part.status === 'failed' ? part.message : '', onRetry);
     const { totals, before } = report;
-    const channels = report.channels.map((one: Ranked) => ({ id: one.name, label: one.name, value: one.value, valueText: whole.format(one.value) }));
-    const sources = report.sources.map((one: Ranked) => ({ id: one.name, label: one.name, value: one.value, valueText: whole.format(one.value) }));
     return h(Stack, {
       gap: 4,
       children: [
@@ -132,70 +245,36 @@ export function analyticsEditor({ React, ui, client, links, register }: PluginEd
             legend: { now: `Last ${days} days`, before: `The ${days} days before` },
           }),
         }),
-        h(Grid, {
-          key: 'lists',
-          columns: 2,
-          children: [
-            h(Card, {
-              key: 'pages',
-              title: 'Top pages',
-              description: 'The pages visitors saw most.',
-              isFlush: report.pages.length > 0,
-              children:
-                report.pages.length === 0
-                  ? h(Text, { size: 'sm', tone: 'muted', children: 'No page was seen in this period.' })
-                  : h(Table, {
-                      label: 'Top pages',
-                      frame: 'none',
-                      columns: [
-                        { id: 'page', label: 'Page' },
-                        { id: 'views', label: 'Views', align: 'end' },
-                        { id: 'visitors', label: 'Visitors', align: 'end', isSecondary: true },
-                      ],
-                      rows: report.pages.map((page) => ({
-                        id: page.path,
-                        cells: {
-                          page: h(Text, { size: 'sm', truncate: true, mono: true, children: page.path }),
-                          views: h(Text, { size: 'sm', weight: 'semibold', children: whole.format(page.views) }),
-                          visitors: h(Text, { size: 'sm', tone: 'muted', children: whole.format(page.visitors) }),
-                        },
-                      })),
-                    }),
-            }),
-            h(Card, {
-              key: 'sources',
-              title: 'Where visitors come from',
-              description: 'Visits by kind of source, then by the site or service that sent them.',
-              children:
-                channels.length === 0
-                  ? h(Text, { size: 'sm', tone: 'muted', children: 'Nobody came in this period.' })
-                  : h(Stack, {
-                      gap: 5,
-                      children: [
-                        h(BarChart, { key: 'channels', label: 'Visits by kind of source', layout: 'rows', bars: channels }),
-                        sources.length > 0 && h(Heading, { key: 'heading', level: 3, children: 'Sources' }),
-                        sources.length > 0 && h(BarChart, { key: 'sources', label: 'Visits by source', layout: 'rows', bars: sources }),
-                      ],
-                    }),
-            }),
-          ],
-        }),
+        h(Grid, { key: 'lists', columns: 2, children: [pagesCard(report.pages), channelsCard(report, true)] }),
+        h(Grid, { key: 'places', columns: 2, children: [countriesCard(report), devicesCard(report)] }),
       ],
     });
   }
 
-  const searchTable = (label: string, rows: readonly SearchRow[], first: string, asPath: boolean) =>
+  type SearchSort = { column: string; direction: 'ascending' | 'descending' };
+  /** A row's value in a column, to sort by. A lower position is a better place, so it sorts as the others do: best first. */
+  const sortValue = (row: SearchRow, column: string) =>
+    column === 'key' ? row.key.toLowerCase() : column === 'impressions' ? row.impressions : column === 'ctr' ? row.ctr : column === 'position' ? -row.position : row.clicks;
+  const sorted = (rows: readonly SearchRow[], sort: SearchSort) =>
+    [...rows].sort((a, b) => {
+      const [x, y] = [sortValue(a, sort.column), sortValue(b, sort.column)];
+      const order = x < y ? -1 : x > y ? 1 : 0;
+      return sort.direction === 'ascending' ? order : -order;
+    });
+
+  const searchTable = (label: string, rows: readonly SearchRow[], first: string, asPath: boolean, sort?: SearchSort, onSort?: (sort: SearchSort) => void) =>
     h(Table, {
       label,
       frame: 'none',
       columns: [
-        { id: 'key', label: first },
-        { id: 'clicks', label: 'Clicks', align: 'end' },
-        { id: 'impressions', label: 'Shown', align: 'end', isSecondary: true },
-        { id: 'ctr', label: 'CTR', align: 'end', isSecondary: true },
-        { id: 'position', label: 'Position', align: 'end' },
+        { id: 'key', label: first, isSortable: sort !== undefined },
+        { id: 'clicks', label: 'Clicks', align: 'end', isSortable: sort !== undefined },
+        { id: 'impressions', label: 'Shown', align: 'end', isSecondary: true, isSortable: sort !== undefined },
+        { id: 'ctr', label: 'CTR', align: 'end', isSecondary: true, isSortable: sort !== undefined },
+        { id: 'position', label: 'Position', align: 'end', isSortable: sort !== undefined },
       ],
-      rows: rows.map((row, index) => ({
+      ...(sort && onSort && { sort, onSortChange: onSort }),
+      rows: (sort ? sorted(rows, sort) : rows).map((row, index) => ({
         id: `${index}-${row.key}`,
         cells: {
           key: h(Text, { size: 'sm', truncate: true, ...(asPath && { mono: true }), children: asPath ? pathOf(row.key) : row.key }),
@@ -206,6 +285,24 @@ export function analyticsEditor({ React, ui, client, links, register }: PluginEd
         },
       })),
     });
+
+  /** What people searched for, sorted by any column on the screen; the first few, by clicks, on Home. */
+  function SearchesCard({ rows, limit, action }: { rows: readonly SearchRow[]; limit?: number; action?: ReactNode }): ReactNode {
+    const [sort, setSort] = React.useState<SearchSort>({ column: 'clicks', direction: 'descending' });
+    const isShort = limit !== undefined;
+    return h(Card, {
+      title: 'Top searches',
+      description: isShort ? 'What people searched for when they clicked through.' : 'What people searched for when they clicked through. Press a heading to sort.',
+      isFlush: rows.length > 0,
+      ...(action !== undefined && { actions: action }),
+      children:
+        rows.length === 0
+          ? quiet('No searches yet in this period.')
+          : isShort
+            ? searchTable('Top searches', rows.slice(0, limit), 'Search', false)
+            : searchTable('Top searches', rows, 'Search', false, sort, setSort),
+    });
+  }
 
   function SearchPart({ part, days, onRetry }: { part: ReportPart<SearchReport>; days: number; onRetry: () => void }): ReactNode {
     if (part.status === 'off') return null;
@@ -237,23 +334,17 @@ export function analyticsEditor({ React, ui, client, links, register }: PluginEd
           description: 'Google counts the last two days late, so they may rise.',
           children: h(TrendChart, {
             label: `Clicks from search a day, last ${days} days`,
-            tone: 'neutral',
             points: report.days.map((day) => ({ id: day.day, label: shortDay.format(dateOf(day.day)), value: day.clicks, valueText: `${longDay.format(dateOf(day.day))}: ${plural(day.clicks, 'click', 'clicks')}, shown ${whole.format(day.impressions)} times` })),
             before: report.daysBefore,
             legend: { now: `Last ${days} days`, before: `The ${days} days before` },
           }),
         }),
-        h(Grid, {
+        // Searches have five columns and up to 25 rows: the whole width, with the pages under them.
+        h(Stack, {
           key: 'lists',
-          columns: 2,
+          gap: 4,
           children: [
-            h(Card, {
-              key: 'queries',
-              title: 'Top searches',
-              description: 'What people searched for when they clicked through.',
-              isFlush: report.queries.length > 0,
-              children: report.queries.length === 0 ? h(Text, { size: 'sm', tone: 'muted', children: 'No searches yet in this period.' }) : searchTable('Top searches', report.queries, 'Search', false),
-            }),
+            h(SearchesCard, { key: 'queries', rows: report.queries }),
             h(Card, {
               key: 'pages',
               title: 'Top pages in search',
@@ -689,8 +780,6 @@ export function analyticsEditor({ React, ui, client, links, register }: PluginEd
           line.length > 0 &&
             h(TrendChart, {
               key: 'line',
-              // Home spends its one orange on the greeting.
-              tone: 'neutral',
               label: traffic.status === 'done' ? 'Visitors a day, last 28 days' : 'Clicks from search a day, last 28 days',
               points: line.map((day) => ({ id: day.id, label: shortDay.format(dateOf(day.id)), value: day.value, valueText: `${longDay.format(dateOf(day.id))}: ${day.word}` })),
               before,
@@ -701,6 +790,43 @@ export function analyticsEditor({ React, ui, client, links, register }: PluginEd
     });
   }
 
-  register.screen({ id: SCREEN, label: 'Analytics', description: 'Visitors from Google Analytics and searches from Google Search Console.', Component: AnalyticsScreen });
+  /**
+   * What the cards under it on Home are drawn from: the same last 28 days, asked once for all of
+   * them. Nothing while Google is not connected, or the report is on its way or failed: the card
+   * above says so, and these leave their place to the next.
+   */
+  function useHomeReport(): AnalyticsReport | null {
+    const [status] = useLoaded<AnalyticsStatus>('/status');
+    const current = status.status === 'done' ? status.value : null;
+    const isReady = current !== null && current.isConnected && (current.property !== undefined || current.site !== undefined);
+    const [report] = useLoaded<AnalyticsReport>(isReady ? '/report' : null, { days: '28' });
+    return report.status === 'done' ? report.value : null;
+  }
+  const seeAll = () => h(Link, { href: links.screen(SCREEN), children: 'See all' });
+  const HOME_ROWS = 5;
+
+  function TopPagesCard(): ReactNode {
+    const report = useHomeReport();
+    return report?.traffic.status === 'done' ? pagesCard(report.traffic.report.pages, HOME_ROWS, seeAll()) : null;
+  }
+  function SourcesCard(): ReactNode {
+    const report = useHomeReport();
+    return report?.traffic.status === 'done' ? channelsCard(report.traffic.report, false, seeAll()) : null;
+  }
+  function TopSearchesCard(): ReactNode {
+    const report = useHomeReport();
+    return report?.search.status === 'done' ? h(SearchesCard, { rows: report.search.report.queries, limit: HOME_ROWS, action: seeAll() }) : null;
+  }
+  function CountriesCard(): ReactNode {
+    const report = useHomeReport();
+    return report?.traffic.status === 'done' ? countriesCard(report.traffic.report, HOME_ROWS, seeAll()) : null;
+  }
+
+  // A screen people open every day: beside Home in the sidebar, not under Plugins.
+  register.screen({ id: SCREEN, label: 'Analytics', description: 'Visitors from Google Analytics and searches from Google Search Console.', place: 'main', icon: 'chart-line', Component: AnalyticsScreen });
   register.homeCard({ id: 'visitors', Component: HomeCard });
+  register.homeCard({ id: 'top-pages', size: 'half', Component: TopPagesCard });
+  register.homeCard({ id: 'sources', size: 'half', Component: SourcesCard });
+  register.homeCard({ id: 'top-searches', size: 'half', Component: TopSearchesCard });
+  register.homeCard({ id: 'countries', size: 'half', Component: CountriesCard });
 }

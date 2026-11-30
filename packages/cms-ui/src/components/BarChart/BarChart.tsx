@@ -34,6 +34,8 @@ export interface BarChartProps {
   readonly layout?: 'columns' | 'rows';
   /** The one bar to stand out, such as today. */
   readonly highlightId?: string;
+  /** `brand` draws every bar in the brand colour, for a chart that is the main thing on its card. Left out, bars are quiet and only `highlightId` stands out. */
+  readonly tone?: 'neutral' | 'brand';
 }
 
 /** How far along a bar is, in twentieths of the longest. A value above nothing always shows a sliver. */
@@ -46,7 +48,7 @@ const stepOf = (value: number, most: number): BarStep => {
  * Values side by side as bars, as columns or as rows. The bars are a picture: what they show is
  * also a list that screen readers read, each with its value in words.
  */
-export function BarChart({ label, bars, layout = 'columns', highlightId }: BarChartProps) {
+export function BarChart({ label, bars, layout = 'columns', highlightId, tone = 'neutral' }: BarChartProps) {
   const titleId = useId();
   const most = Math.max(0, ...bars.map((bar) => bar.value));
   return (
@@ -64,7 +66,7 @@ export function BarChart({ label, bars, layout = 'columns', highlightId }: BarCh
           {bars.map((bar) => (
             <div key={bar.id} className={barChartColumnClass}>
               <div className={barChartColumnTrackClass}>
-                <div className={barChartColumnBarVariants({ step: stepOf(bar.value, most), isHighlighted: bar.id === highlightId })} />
+                <div className={barChartColumnBarVariants({ step: stepOf(bar.value, most), isHighlighted: tone === 'brand' || bar.id === highlightId })} />
               </div>
               <span className={barChartColumnLabelClass}>{bar.label}</span>
             </div>
@@ -77,7 +79,7 @@ export function BarChart({ label, bars, layout = 'columns', highlightId }: BarCh
               <span className={barChartRowLabelClass}>{bar.label}</span>
               <span className={barChartRowTrackClass}>
                 <span className={barChartRowBarHolderClass}>
-                  <span className={barChartRowBarVariants({ step: stepOf(bar.value, most), isHighlighted: bar.id === highlightId })} />
+                  <span className={barChartRowBarVariants({ step: stepOf(bar.value, most), isHighlighted: tone === 'brand' || bar.id === highlightId })} />
                 </span>
                 <span className={barChartRowValueClass}>{bar.valueText}</span>
               </span>

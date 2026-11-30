@@ -24,3 +24,12 @@ it('has no accessibility violations', async () => {
   const { container } = render(<Stat label="Drafts" value="3" detail="Not on the site yet" change={{ direction: 'down', tone: 'bad', text: 'Down 2' }} />);
   await expectAccessible(container);
 });
+
+it('a change given as a badge shows the figure in a coloured pill, then the rest in words', async () => {
+  const { container } = render(<Stat label="Visitors" value="519" change={{ direction: 'up', tone: 'good', badge: '+38%', text: 'on the 28 days before' }} />);
+  const group = screen.getByRole('group', { name: 'Visitors' });
+  const badge = within(group).getByText('+38%');
+  expect(badge.getAttribute('class')).toContain('bg-success-light');
+  expect(within(group).getByText('on the 28 days before')).toBeTruthy();
+  await expectAccessible(container);
+});
