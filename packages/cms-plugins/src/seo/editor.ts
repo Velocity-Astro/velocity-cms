@@ -713,7 +713,7 @@ export function seoEditor({ React, ui, client, links, register }: PluginEditorAp
                       gap: 4,
                       children: found.actions.map((action) => {
                         const said = ACTIONS[action.kind](action);
-                        return h(Inline, { key: action.kind, justify: 'between', gap: 3, wrap: true, children: [h(Text, { key: 'text', size: 'sm', children: said.text }), said.button !== undefined && h(Box, { key: 'button', children: said.button as never })] });
+                        return h(Stack, { key: action.kind, gap: 2, align: 'start', children: [h(Text, { key: 'text', size: 'sm', children: said.text }), said.button !== undefined && h(Box, { key: 'button', children: said.button as never })] });
                       }),
                     }),
             }),
@@ -878,16 +878,13 @@ export function seoEditor({ React, ui, client, links, register }: PluginEditorAp
     return h(Stack, {
       gap: 4,
       children: [
-        h(Inline, {
+        h(Grid, {
           key: 'filters',
-          gap: 3,
-          wrap: true,
-          align: 'end',
+          columns: 3,
           children: [
-            h(Box, { key: 'search', children: h(SearchField, { label: 'Search pages', placeholder: 'Search by name or address', value: search, onChange: setSearch, clearLabel: 'Clear search' }) }),
-            h(Select, { key: 'show', label: 'Show', value: show, onChange: setShow, options: SHOWS }),
-            types.length > 1 && h(Select, { key: 'kind', label: 'Kind', value: kind, onChange: setKind, options: [{ id: 'all', label: 'Every kind' }, ...types.map((type) => ({ id: type, label: type }))] }),
-            h(Segmented, { key: 'range', label: 'Period', selected: days, onChange: setDays, options: RANGES }),
+            h(SearchField, { key: 'search', label: 'Search pages', placeholder: 'Search by name or address', value: search, onChange: setSearch, clearLabel: 'Clear search' }),
+            h(Select, { key: 'show', label: 'Show', isLabelHidden: true, value: show, onChange: setShow, options: SHOWS }),
+            h(Select, { key: 'kind', label: 'Kind', isLabelHidden: true, value: kind, onChange: setKind, options: [{ id: 'all', label: 'Every kind of page' }, ...types.map((type) => ({ id: type, label: type }))] }),
           ],
         }),
         google.status !== 'done' && h(Text, { key: 'google', size: 'sm', tone: 'muted', children: `${google.message ?? ''} Clicks and the index show here once it is.` }),
@@ -897,7 +894,7 @@ export function seoEditor({ React, ui, client, links, register }: PluginEditorAp
           gap: 3,
           wrap: true,
           children: [
-            h(Text, { key: 'count', size: 'sm', tone: 'muted', children: ticked.length > 0 ? `${whole.format(ticked.length)} ticked` : `${whole.format(shown.length)} of ${whole.format(pages.length)} pages` }),
+            h(Inline, { key: 'count', gap: 3, wrap: true, children: [h(Segmented, { key: 'range', label: 'Period', selected: days, onChange: setDays, options: RANGES }), h(Text, { key: 'count', size: 'sm', tone: 'muted', children: ticked.length > 0 ? `${whole.format(ticked.length)} ticked` : `${whole.format(shown.length)} of ${whole.format(pages.length)} pages` })] }),
             h(Inline, {
               key: 'actions',
               gap: 2,
