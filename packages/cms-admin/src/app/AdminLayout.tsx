@@ -7,6 +7,7 @@ import { useContentTypes, usePlugins, useSession, useSignOut } from '../client/q
 import { localized } from '../lib/content.js';
 import { hasCommandKey, useCommandKey } from '../lib/use-command-key.js';
 import { typeIcon } from '../lib/type-icon.js';
+import { blockIcon } from '../fields/block-icons.js';
 import { useLocale, useMessages } from '../messages/messages-context.js';
 import { holdBoot } from '../lib/boot.js';
 import { useLoadPluginEditors, usePluginExtensions } from '../plugins/plugin-editor.js';
@@ -123,6 +124,13 @@ export function AdminLayout({ siteName }: AdminLayoutProps) {
   // no screen of its own, and the way to manage them. With none of these, there is no section.
   const openSettings = location.pathname === paths.plugins ? new URLSearchParams(location.search).get('settings') : null;
   const withScreens = new Set(screens.map((screen) => screen.plugin));
+  // A screen a plugin gives a place of its own is listed beside Home, not under Plugins.
+  const screenItem = (screen: (typeof screens)[number]): AppShellNavItem => {
+    const href = paths.pluginScreen(screen.plugin, screen.id);
+    return { id: `plugin:${screen.plugin}:${screen.id}`, label: screen.label, href, icon: blockIcon(screen.icon), isCurrent: location.pathname === href };
+  };
+  const mainScreens = screens.filter((screen) => screen.place === 'main').map(screenItem);
+  const isAtMainScreen = mainScreens.some((item) => item.isCurrent);
   const settingsNav: AppShellNavItem[] =
     role === 'owner'
       ? (pluginList.data ?? [])
@@ -138,10 +146,7 @@ export function AdminLayout({ siteName }: AdminLayoutProps) {
   // The way to manage them comes first, and it is where the section opens for an owner.
   const pluginNav: AppShellNavItem[] = [
     ...(role === 'owner' ? [{ id: 'plugins', label: messages.app.plugins, href: paths.plugins, icon: Puzzle, isCurrent: location.pathname === paths.plugins && openSettings === null }] : []),
-    ...screens.map((screen) => {
-      const href = paths.pluginScreen(screen.plugin, screen.id);
-      return { id: `plugin:${screen.plugin}:${screen.id}`, label: screen.label, href, icon: Blocks, isCurrent: location.pathname === href };
-    }),
+    ...screens.filter((screen) => screen.place !== 'main').map(screenItem),
     ...settingsNav,
   ];
   const plugins: AppShellNavItem[] =
@@ -154,13 +159,13 @@ export function AdminLayout({ siteName }: AdminLayoutProps) {
             // An owner lands where plugins are managed; anyone else on the first screen a plugin added.
             href: role === 'owner' ? paths.plugins : (pluginNav[0]?.href ?? paths.plugins),
             icon: Puzzle,
-            isCurrent: location.pathname.startsWith('/plugins'),
+            isCurrent: location.pathname.startsWith('/plugins') && !isAtMainScreen,
             ...(pluginNav.length > 1 && { children: [{ id: 'plugins', items: pluginNav }] }),
           },
         ];
 
   const nav: AppShellNavGroup[] = [
-    { id: 'top', items: [{ id: 'home', label: messages.app.home, href: paths.home, icon: House, isCurrent: location.pathname === paths.home }] },
+    { id: 'top', items: [{ id: 'home', label: messages.app.home, href: paths.home, icon: House, isCurrent: location.pathname === paths.home }, ...mainScreens] },
     { id: 'site', label: messages.app.siteGroup, items: [content, { id: 'media', label: messages.app.media, href: paths.media, icon: Images, isCurrent: at(paths.media) }] },
     // What visitors send is read by owners and editors, so they are shown the way to it.
     ...(role === 'owner' || role === 'editor'

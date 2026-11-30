@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { catalogue } from '../index.js';
 import { ANALYTICS_ACCOUNTS, ANALYTICS_DATA, GOOGLE_AUTHORIZE, GOOGLE_REVOKE, GOOGLE_TOKEN, isRedirectAddress, SCOPE_ANALYTICS, SCOPE_SEARCH_CONSOLE, SEARCH_CONSOLE } from './google.js';
 import { analyticsFrom, type AnalyticsReport, type AnalyticsStatus } from './plugin.js';
-import { analyticsRequests, daysOf, periodsOf, searchFrom, trafficFrom } from './reports.js';
+import { analyticsRequests, pagePath, daysOf, periodsOf, searchFrom, trafficFrom } from './reports.js';
 
 const owner: Actor = { kind: 'user', id: 'maya', role: 'owner' };
 let cms: Cms;
@@ -58,9 +58,11 @@ describe('reports, from what Google answers', () => {
         reports: [
           { rows: [row(['now'], [120, 150, 400, 0.6, 7200]), row(['before'], [100, 140, 380, 0.5, 6000])] },
           { rows: [row(['20261123', 'now'], [20, 25]), row(['20261129', 'now'], [30, 31]), row(['20261116', 'before'], [12, 15])] },
-          { rows: [row(['/', ], [200, 90]), row(['/pricing/'], [80, 40])] },
+          { rows: [row(['/', 'Home'], [200, 90]), row(['/pricing/', 'Pricing'], [60, 30]), row(['/pricing', '(not set)'], [20, 10]), row(['/pricing/?plan=team', 'Pricing'], [5, 5])] },
           { rows: [row(['Organic Search'], [90]), row([''], [3])] },
           {},
+          { rows: [row(['United States'], [70]), row(['Germany'], [12])] },
+          { rows: [row(['desktop'], [80]), row(['mobile'], [40])] },
         ],
       },
       periods,
@@ -69,16 +71,27 @@ describe('reports, from what Google answers', () => {
     expect(report.before.visitors).toBe(100);
     expect(report.days.map((day) => day.visitors)).toEqual([20, 0, 0, 0, 0, 0, 30]);
     expect(report.daysBefore).toEqual([12, 0, 0, 0, 0, 0, 0]);
-    expect(report.pages[1]).toEqual({ path: '/pricing/', views: 80, visitors: 40 });
+    // `/pricing/` and `/pricing` are one page, under the title it was seen most by; a query makes another.
+    expect(report.pages).toEqual([
+      { path: '/', title: 'Home', views: 200, visitors: 90 },
+      { path: '/pricing', title: 'Pricing', views: 80, visitors: 40 },
+      { path: '/pricing?plan=team', title: 'Pricing', views: 5, visitors: 5 },
+    ]);
+    expect(report.countries).toEqual([{ name: 'United States', value: 70 }, { name: 'Germany', value: 12 }]);
+    expect(report.devices).toEqual([{ name: 'desktop', value: 80 }, { name: 'mobile', value: 40 }]);
     expect(report.channels).toEqual([{ name: 'Organic Search', value: 90 }, { name: '(not set)', value: 3 }]);
     expect(report.sources).toEqual([]);
     // Nothing at all from Google is a report of nothing, not a failure.
     expect(trafficFrom(null, periods).totals.visitors).toBe(0);
   });
 
-  it('asks for five reports at once, for both periods where it compares them', () => {
+  it('writes a page\'s path one way', () => {
+    expect(['/', '/premium', '/premium/', '/premium//', '/blog/?page=2', ''].map(pagePath)).toEqual(['/', '/premium', '/premium', '/premium', '/blog?page=2', '/']);
+  });
+
+  it('asks for seven reports, for both periods where it compares them', () => {
     const requests = analyticsRequests(periods) as { dateRanges: unknown[] }[];
-    expect(requests).toHaveLength(5);
+    expect(requests).toHaveLength(7);
     expect(requests[0]?.dateRanges).toEqual([
       { startDate: '2026-11-23', endDate: '2026-11-29', name: 'now' },
       { startDate: '2026-11-16', endDate: '2026-11-22', name: 'before' },
@@ -91,10 +104,20 @@ describe('reports, from what Google answers', () => {
         now: { rows: [{ keys: ['2026-11-23'], clicks: 10, impressions: 100, ctr: 0.1, position: 4 }, { keys: ['2026-11-24'], clicks: 0, impressions: 300, ctr: 0, position: 12 }] },
         before: { rows: [{ keys: ['2026-11-22'], clicks: 5, impressions: 50, ctr: 0.1, position: 9 }] },
         queries: { rows: [{ keys: ['velocity cms'], clicks: 8, impressions: 40, ctr: 0.2, position: 1.5 }] },
-        pages: {},
+        pages: {
+          rows: [
+            { keys: ['https://example.com/premium/'], clicks: 6, impressions: 60, ctr: 0.1, position: 2 },
+            { keys: ['https://example.com/premium'], clicks: 2, impressions: 20, ctr: 0.1, position: 6 },
+            { keys: ['https://example.com/'], clicks: 3, impressions: 10, ctr: 0.3, position: 1 },
+          ],
+        },
       },
       periods,
     );
+    expect(report.pages).toEqual([
+      { key: 'https://example.com/premium', clicks: 8, impressions: 80, ctr: 0.1, position: 3 },
+      { key: 'https://example.com/', clicks: 3, impressions: 10, ctr: 0.3, position: 1 },
+    ]);
     expect(report.totals).toEqual({ clicks: 10, impressions: 400, ctr: 10 / 400, position: 10 });
     expect(report.before).toEqual({ clicks: 5, impressions: 50, ctr: 0.1, position: 9 });
     expect(report.days.map((day) => day.clicks)).toEqual([10, 0, 0, 0, 0, 0, 0]);
@@ -227,6 +250,8 @@ describe('connecting Google', () => {
     expect(report.traffic.status).toBe('done');
     expect(report.search.status).toBe('done');
     expect(asked.find((one) => one.url.endsWith(':batchRunReports'))?.url).toBe(`${ANALYTICS_DATA}/properties/42:batchRunReports`);
+    // Seven reports, and Google takes five at a time: two batches.
+    expect(asked.filter((one) => one.url.endsWith(':batchRunReports')).map((one) => (JSON.parse(one.body) as { requests: unknown[] }).requests.length)).toEqual([5, 2]);
     expect(asked.filter((one) => one.url.includes('/searchAnalytics/query'))).toHaveLength(4);
     expect(asked.find((one) => one.url.endsWith(':batchRunReports'))?.headers['authorization']).toBe('Bearer ya29.access');
 

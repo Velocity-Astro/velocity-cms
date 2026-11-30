@@ -1,5 +1,6 @@
 import {
   BarChart,
+  DonutChart,
   Box,
   Button,
   Card,
@@ -45,6 +46,7 @@ import {
  */
 export const pluginUi = {
   BarChart,
+  DonutChart,
   Box,
   Button,
   Card,
