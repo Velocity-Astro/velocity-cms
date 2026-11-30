@@ -1,7 +1,8 @@
-import { ArrowDown, ArrowUp } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, Minus } from "lucide-react";
 import type { ReactNode } from "react";
 import {
   Cell,
+  Checkbox,
   Column,
   Row,
   Table as AriaTable,
@@ -10,7 +11,11 @@ import {
 } from "react-aria-components";
 import {
   tableCellVariants,
+  tableCheckboxBoxClass,
+  tableCheckboxClass,
+  tableCheckboxIconSize,
   tableClass,
+  tableSelectColumnClass,
   tableColumnLabelClass,
   tableColumnVariants,
   tableEmptyClass,
@@ -59,6 +64,26 @@ export interface TableProps {
   readonly empty?: ReactNode;
   /** `none` inside a `Card` with `isFlush`, which frames it already. */
   readonly frame?: 'card' | 'none';
+  /**
+   * The rows ticked, by id, for a screen that acts on many at once. Given with
+   * `onSelectionChange`, each row gets a box to tick, and the heading one that ticks them all.
+   * While none is ticked a press opens a row; once some are, a press ticks it.
+   */
+  readonly selected?: readonly string[];
+  readonly onSelectionChange?: (ids: string[]) => void;
+}
+
+/** The box that ticks a row, or every row from the heading. Its name comes from React Aria, in the reader's language. */
+function SelectBox() {
+  return (
+    <Checkbox slot="selection" className={tableCheckboxClass}>
+      {(state) => (
+        <span className={tableCheckboxBoxClass}>
+          {state.isIndeterminate ? <Minus aria-hidden size={tableCheckboxIconSize} /> : state.isSelected && <Check aria-hidden size={tableCheckboxIconSize} />}
+        </span>
+      )}
+    </Checkbox>
+  );
 }
 
 /** Rows of the same kind of thing, with a heading for each column. */
@@ -71,7 +96,10 @@ export function Table({
   onSortChange,
   empty,
   frame = 'card',
+  selected,
+  onSelectionChange,
 }: TableProps) {
+  const isSelecting = selected !== undefined && onSelectionChange !== undefined;
   return (
     <div className={tableFrameVariants({ frame })}>
       <AriaTable
@@ -86,8 +114,20 @@ export function Table({
             }),
         })}
         {...(onRowAction && { onRowAction: (key) => onRowAction(String(key)) })}
+        {...(isSelecting && {
+          selectionMode: "multiple" as const,
+          // With none ticked, pressing a row opens it; once some are, it ticks it.
+          selectionBehavior: "toggle" as const,
+          selectedKeys: new Set(selected),
+          onSelectionChange: (keys: "all" | Set<string | number>) => onSelectionChange(keys === "all" ? rows.map((row) => row.id) : [...keys].map(String)),
+        })}
       >
         <TableHeader>
+          {isSelecting && (
+            <Column className={tableSelectColumnClass}>
+              <SelectBox />
+            </Column>
+          )}
           {columns.map((column, index) => (
             <Column
               key={column.id}
@@ -118,6 +158,11 @@ export function Table({
         >
           {rows.map((row) => (
             <Row key={row.id} id={row.id} className={tableRowClass}>
+              {isSelecting && (
+                <Cell className={tableCellVariants({ isSelect: true })}>
+                  <SelectBox />
+                </Cell>
+              )}
               {columns.map((column, index) => (
                 <Cell
                   key={column.id}

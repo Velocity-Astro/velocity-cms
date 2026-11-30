@@ -28,6 +28,8 @@ export interface PageHead {
    * as it does any picture.
    */
   readonly image?: string;
+  /** What the share image shows, in words, for those who cannot see it (`og:image:alt`). */
+  readonly imageAlt?: string;
   /** The codes search engines ask a site to show to prove it is its owner's. */
   readonly verification?: PageVerification;
   /** How the site is measured, for the template to write the measuring tags it already has. */
@@ -100,6 +102,7 @@ function taken(change: unknown, demo: boolean): PageHead {
     ...text('title'),
     ...text('fullTitle'),
     ...text('description'),
+    ...text('imageAlt'),
     ...(typeof given['noindex'] === 'boolean' && { noindex: given['noindex'] }),
     // An image field's value is a name or a key with no spaces; an address must be one a page can hold.
     ...(image !== '' && image.length <= LONGEST && (isPageAddress(image) || /^[A-Za-z0-9._/-]+$/.test(image)) && { image }),

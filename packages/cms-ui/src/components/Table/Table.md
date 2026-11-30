@@ -19,6 +19,13 @@ Give a column `isSortable`, and pass `sort` and `onSortChange`. The table shows 
 tells screen readers; the screen sorts the rows, because the data usually comes from the server
 a page at a time.
 
+## Acting on many rows
+
+Pass `selected` and `onSelectionChange`, and each row gets a box to tick, with one in the heading
+that ticks every row. Put what can be done to the ticked rows in a bar above the table. While
+nothing is ticked a press still opens a row; once something is, a press ticks it, as in a mail
+app.
+
 ## On a phone
 
 A table wider than the window scrolls inside its frame, but a phone should rarely need it. Mark

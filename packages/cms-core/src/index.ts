@@ -199,6 +199,7 @@ export {
   type PluginToolCall,
   type PluginToolDef,
   type PluginToolInfo,
+  type PluginSettingNote,
   type PluginToolParam,
   TASK_RETRY_AFTER_MS,
 } from './plugin.js';

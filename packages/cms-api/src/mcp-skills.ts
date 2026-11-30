@@ -32,6 +32,8 @@ export interface ServedSkill {
 
 /** The skills about people: listed only to whoever may read contacts or what forms received. */
 const PERSONAL_SKILLS: ReadonlySet<string> = new Set(['cms-follow-up-leads']);
+/** The skills for one plugin's tools: listed only to whoever may call them, while it runs. */
+const PLUGIN_SKILLS: Readonly<Record<string, string>> = { 'cms-improve-search': 'seo' };
 /** The skills about content, which end with what this site has. A skill about the site's code does not. */
 const SITE_SKILLS: ReadonlySet<string> = new Set(['cms-build-page', 'cms-write-content', 'cms-bring-content-in']);
 
@@ -79,7 +81,8 @@ async function onThisSite(skill: ShippedSkill, cms: Cms, actor: Actor, locale: s
 /** Every skill the asker is offered, as it stands for this site now. */
 export async function skillsFor(cms: Cms, actor: Actor, locale: string): Promise<ServedSkill[]> {
   const personal = cms.access.can(actor, 'contact:read') || cms.access.can(actor, 'submission:read');
-  const offered = SHIPPED_SKILLS.filter((skill) => personal || !PERSONAL_SKILLS.has(skill.name));
+  const plugins = new Set((await cms.plugins.tools(actor)).map((tool) => tool.plugin));
+  const offered = SHIPPED_SKILLS.filter((skill) => (personal || !PERSONAL_SKILLS.has(skill.name)) && (PLUGIN_SKILLS[skill.name] === undefined || plugins.has(PLUGIN_SKILLS[skill.name] ?? '')));
   return Promise.all(
     offered.map(async (skill) => {
       const text = SITE_SKILLS.has(skill.name) ? await onThisSite(skill, cms, actor, locale) : skill.text;
