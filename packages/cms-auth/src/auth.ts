@@ -53,6 +53,13 @@ export interface CmsAuthOptions {
   readonly answerAfterMs?: number;
   /** Decides who may invite people. Defaults to the CMS's own rules; pass `cms.access` to share them. */
   readonly access?: AccessControl;
+  /**
+   * The email of the person a public demo shares, when the site is one. Signed in, they are an
+   * `Actor` marked `demo`: they see everything their role allows, but invite, change or remove
+   * nobody, make no access token, connect no app and keep their own name and address, since
+   * every visitor is them. Other people's addresses are hidden from them.
+   */
+  readonly demoPerson?: string;
 }
 
 /** The sign-in settings are wrong in a way that would leave the site unsafe or unreachable. */
@@ -101,6 +108,8 @@ function photoFrom(typed: string): string {
   return typed;
 }
 const isRole = (value: unknown): value is Role => ROLES.includes(value as Role);
+/** What the person a public demo shares is shown in place of anyone else's email address. */
+export const HIDDEN_IN_DEMO = 'hidden in the demo';
 const normalised = (email: string) => email.trim().toLowerCase();
 
 /** Whether everywhere a sign-in link can send the person afterwards is a path on this site. */
@@ -200,7 +209,8 @@ export class CmsAuth implements Authenticator, Tokens, Connections, Profiles {
     const { id, email, name, role, image } = session.user;
     // A role this version does not know grants nothing, rather than something by accident.
     if (!isRole(role)) return null;
-    return { user: { id, email, name, ...(typeof image === 'string' && image !== '' && { image }) }, actor: { kind: 'user', id, role } };
+    const demo = this.#isDemoPerson(email);
+    return { user: { id, email, name, ...(typeof image === 'string' && image !== '' && { image }), ...(demo && { demo: true }) }, actor: { kind: 'user', id, role, ...(demo && { demo: true }) } };
   }
 
   /**
@@ -258,8 +268,10 @@ export class CmsAuth implements Authenticator, Tokens, Connections, Profiles {
   async listUsers(actor: Actor): Promise<AuthUser[]> {
     this.#access.require(actor, 'user:manage');
     const rows = await this.#options.db.select().from(authUser);
+    // Everyone who opens a public demo is its shared person: they see who else is here by name, never by address.
+    const shownEmail = (id: string, email: string) => (actor.demo && !(actor.kind === 'user' && actor.id === id) ? HIDDEN_IN_DEMO : email);
     return rows
-      .map(({ id, email, name, role, emailVerified }) => ({ id, email, name, role: isRole(role) ? role : 'author', hasSignedIn: emailVerified }))
+      .map(({ id, email, name, role, emailVerified }) => ({ id, email: shownEmail(id, email), name, role: isRole(role) ? role : 'author', hasSignedIn: emailVerified }))
       .sort((a, b) => a.name.localeCompare(b.name) || a.email.localeCompare(b.email));
   }
 
@@ -270,6 +282,7 @@ export class CmsAuth implements Authenticator, Tokens, Connections, Profiles {
    */
   async invite(actor: Actor, invitation: Invitation): Promise<AuthUser> {
     this.#access.require(actor, 'user:manage');
+    this.#access.requireReal(actor, "inviting people, which sends email");
     const user = await this.#create(invitation);
     const invitedBy = actor.kind === 'user' ? await this.#get(actor.id).then((inviter) => inviter.name).catch(() => undefined) : undefined;
     try {
@@ -294,6 +307,7 @@ export class CmsAuth implements Authenticator, Tokens, Connections, Profiles {
    */
   async changeRole(actor: Actor, userId: string, role: Role): Promise<AuthUser> {
     this.#access.require(actor, 'user:manage');
+    this.#access.requireReal(actor, "changing what people may do");
     if (!isRole(role)) throw new ValidationError(`Choose a role: ${ROLES.join(', ')}.`, [{ path: ['role'], message: `Choose a role: ${ROLES.join(', ')}.` }]);
     const user = await this.#get(userId);
     if (user.role === 'owner' && role !== 'owner') await this.#requireAnotherOwner(userId, 'Make someone else an owner first.');
@@ -304,6 +318,7 @@ export class CmsAuth implements Authenticator, Tokens, Connections, Profiles {
   /** Changes what someone is called. Owners only: everyone else changes their own on their profile. */
   async rename(actor: Actor, userId: string, name: string): Promise<AuthUser> {
     this.#access.require(actor, 'user:manage');
+    this.#access.requireReal(actor, "renaming people");
     const user = await this.#get(userId);
     const kept = nameFrom(name);
     await this.#options.db.update(authUser).set({ name: kept, updatedAt: new Date() }).where(eq(authUser.id, userId));
@@ -317,6 +332,7 @@ export class CmsAuth implements Authenticator, Tokens, Connections, Profiles {
 
   /** Changes the signed-in person's own name or photo. */
   async updateProfile(actor: Actor, changes: ProfileChanges): Promise<Profile> {
+    this.#access.requireReal(actor, "changing the shared demo account's name and photo");
     const id = this.#self(actor);
     const name = changes.name === undefined ? undefined : nameFrom(changes.name);
     const image = changes.image === undefined ? undefined : changes.image === null ? null : photoFrom(changes.image);
@@ -335,6 +351,7 @@ export class CmsAuth implements Authenticator, Tokens, Connections, Profiles {
    * locks nobody out, and nobody takes an address they cannot read.
    */
   async askEmailChange(actor: Actor, email: string): Promise<void> {
+    this.#access.requireReal(actor, "changing the shared demo account's email address");
     const id = this.#self(actor);
     const address = normalised(email);
     if (!EMAIL.test(address)) throw new ValidationError('Enter an email address, such as name@example.com.', [{ path: ['email'], message: 'Enter an email address, such as name@example.com.' }]);
@@ -382,6 +399,11 @@ export class CmsAuth implements Authenticator, Tokens, Connections, Profiles {
   }
 
   /** The id of the person a request is from. An access token has no profile. */
+  #isDemoPerson(email: string): boolean {
+    const demo = this.#options.demoPerson?.trim();
+    return demo !== undefined && demo !== '' && normalised(demo) === normalised(email);
+  }
+
   #self(actor: Actor): string {
     if (actor.kind !== 'user') throw new ForbiddenError('Only a person signed in has a profile.');
     return actor.id;
@@ -410,6 +432,7 @@ export class CmsAuth implements Authenticator, Tokens, Connections, Profiles {
    */
   async remove(actor: Actor, userId: string): Promise<void> {
     this.#access.require(actor, 'user:manage');
+    this.#access.requireReal(actor, "removing people");
     const user = await this.#get(userId);
     if (actor.kind === 'user' && actor.id === userId) {
       throw new ConflictError('You cannot remove yourself. Ask another owner to do it.');

@@ -31,6 +31,8 @@ export const en = {
     notSignedOut: 'Not signed out',
     sessionEnded: 'You were signed out',
     sessionEndedDescription: 'Your session ended. Sign in again to continue.',
+    demoWelcome: 'You are trying the demo',
+    demoWelcomeDescription: 'Everything is open to try, as an owner. Sending email, saving keys and changing who can sign in are turned off, and the demo is put back every night.',
     siteGroup: 'Site',
     people: 'People',
     settings: 'Settings',

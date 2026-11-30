@@ -1,9 +1,9 @@
 import { CmsApi } from '@velocity-astro/cms-api';
-import { createCms, type Actor } from '@velocity-astro/cms-core';
+import { DemoRefusedError, createCms, type Actor } from '@velocity-astro/cms-core';
 import { InMemoryEntryRepository, InMemorySchemaRepository } from '@velocity-astro/cms-core/in-memory';
 import { authSession, authUser, authVerification, openDatabase, type Database } from '@velocity-astro/cms-db';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AuthSetupError, CmsAuth } from './auth.js';
+import { AuthSetupError, CmsAuth, HIDDEN_IN_DEMO } from './auth.js';
 import { MemoryMailer } from './mailer.js';
 import { AuthTeam } from './team.js';
 
@@ -386,5 +386,43 @@ describe('setting up', () => {
     const { link } = await auth.createFirstOwner({ email: 'maya@example.com', name: 'Maya' });
     expect(link.startsWith(`${ORIGIN}/cms/auth/magic-link/verify?token=`)).toBe(true);
     expect((await open(link)).location).toBe(`${ORIGIN}/studio`);
+  });
+});
+
+describe('a public demo', () => {
+  it('signs its shared person in as themselves, marked, and keeps people, tokens and the account out of their reach', async () => {
+    const demo = make({ demoPerson: ' Visitor@Demo.invalid ' });
+    await demo.invite(owner, { email: 'maya@example.com', name: 'Maya', role: 'owner' });
+    await demo.invite(owner, { email: 'visitor@demo.invalid', name: 'Demo', role: 'owner' });
+    const link = await demo.createSignInLink('visitor@demo.invalid');
+    const response = await demo.handle(new Request(link, { redirect: 'manual' }));
+    const cookie = response.headers.getSetCookie().map((set) => set.split(';')[0]).join('; ');
+    const session = await demo.authenticate(withCookie(cookie));
+    expect(session).toMatchObject({ user: { email: 'visitor@demo.invalid', demo: true }, actor: { role: 'owner', demo: true } });
+    const visitor = session?.actor as Actor;
+
+    // They see who is here, by name, but only their own address.
+    expect((await demo.listUsers(visitor)).map(({ email, name }) => ({ email, name }))).toEqual([
+      { email: 'visitor@demo.invalid', name: 'Demo' },
+      { email: HIDDEN_IN_DEMO, name: 'Maya' },
+    ]);
+    const maya = (await demo.listUsers(owner)).find((person) => person.name === 'Maya');
+    for (const refused of [
+      demo.invite(visitor, { email: 'friend@example.com', name: 'Friend', role: 'editor' }),
+      demo.changeRole(visitor, maya?.id ?? '', 'author'),
+      demo.rename(visitor, maya?.id ?? '', 'Someone'),
+      demo.remove(visitor, maya?.id ?? ''),
+      demo.updateProfile(visitor, { name: 'Renamed' }),
+      demo.askEmailChange(visitor, 'mine@example.com'),
+      demo.createToken(visitor, { name: 'Agent', role: 'editor', publish: true, personalData: false, days: 30 }),
+    ]) {
+      await expect(refused).rejects.toBeInstanceOf(DemoRefusedError);
+    }
+    expect(mailer.invitations.map((sent) => sent.email)).not.toContain('friend@example.com');
+    expect((await demo.listUsers(owner)).find((person) => person.name === 'Maya')?.role).toBe('owner');
+
+    // Anyone else on the demo is not marked.
+    const other = await demo.authenticate(withCookie((await open(await demo.createSignInLink('maya@example.com'))).cookie));
+    expect(other?.actor.demo).toBeUndefined();
   });
 });

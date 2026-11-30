@@ -22,6 +22,19 @@ export interface AdminLayoutProps {
 }
 
 /** The frame around every signed-in screen. Sends anyone who is not signed in to the sign-in screen. */
+const DEMO_TOLD = 'velocity-cms:demo-told';
+
+/** Whether this tab was already told about the demo, noting that it now has been. Storage may be refused; then it is told again. */
+function toldOfDemo(): boolean {
+  try {
+    if (sessionStorage.getItem(DEMO_TOLD) === '1') return true;
+    sessionStorage.setItem(DEMO_TOLD, '1');
+  } catch {
+    // Nothing to remember it in: telling again is harmless.
+  }
+  return false;
+}
+
 export function AdminLayout({ siteName }: AdminLayoutProps) {
   const messages = useMessages();
   const locale = useLocale();
@@ -45,6 +58,12 @@ export function AdminLayout({ siteName }: AdminLayoutProps) {
     }
     wasSignedIn.current = isSignedIn;
   }, [isSignedIn, session.data, messages]);
+
+  // Whoever opens a public demo is told once what it leaves out, so a refusal later is no surprise.
+  const isDemo = session.data?.demo === true;
+  useEffect(() => {
+    if (isDemo && !toldOfDemo()) toast({ title: messages.app.demoWelcome, description: messages.app.demoWelcomeDescription });
+  }, [isDemo, messages]);
 
   // What plugins add is fetched once someone is signed in, and the frame waits for it, so no
   // screen is drawn before a plugin's control for one of its fields is there.

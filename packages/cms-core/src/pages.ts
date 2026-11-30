@@ -88,7 +88,7 @@ const LONGEST = 1000;
  * Only what a head may hold is taken from a rule: plain text, without line breaks, and a yes or
  * no. The template writes these as text, so nothing a rule answers can become markup.
  */
-function taken(change: unknown): PageHead {
+function taken(change: unknown, demo: boolean): PageHead {
   if (typeof change !== 'object' || change === null) return {};
   const given = change as Record<string, unknown>;
   const text = (name: string) => {
@@ -103,8 +103,10 @@ function taken(change: unknown): PageHead {
     ...(typeof given['noindex'] === 'boolean' && { noindex: given['noindex'] }),
     // An image field's value is a name or a key with no spaces; an address must be one a page can hold.
     ...(image !== '' && image.length <= LONGEST && (isPageAddress(image) || /^[A-Za-z0-9._/-]+$/.test(image)) && { image }),
-    ...verificationOf(given['verification']),
-    ...analyticsOf(given['analytics']),
+    // On a public demo anyone may fill a plugin's settings in, so no code proves who owns the
+    // site and no id measures its visitors.
+    ...(!demo && verificationOf(given['verification'])),
+    ...(!demo && analyticsOf(given['analytics'])),
   };
 }
 
@@ -148,10 +150,12 @@ export interface PageRedirect {
 export type PageRedirectRule = (path: string) => PageRedirect | undefined | Promise<PageRedirect | undefined>;
 
 /** Only a redirect to a page's own kind of address, never to the address it came from. */
-function redirectTaken(change: unknown, from: string): PageRedirect | undefined {
+function redirectTaken(change: unknown, from: string, demo: boolean): PageRedirect | undefined {
   const given = recordOf(change);
   const to = typeof given?.['to'] === 'string' ? given['to'].trim() : '';
   if (to === '' || to.length > LONGEST || !isPageAddress(to)) return undefined;
+  // A public demo, where anyone may list a redirect, sends nobody off the site.
+  if (demo && !to.startsWith('/')) return undefined;
   if (to.replace(/\/+$/, '') === from.replace(/\/+$/, '')) return undefined;
   return { to, permanent: given?.['permanent'] !== false };
 }
@@ -160,6 +164,15 @@ function redirectTaken(change: unknown, from: string): PageRedirect | undefined 
 export class PageHeads {
   readonly #rules = new Set<PageHeadRule>();
   readonly #redirects = new Set<PageRedirectRule>();
+  readonly #demo: boolean;
+
+  /**
+   * `demo`: the site is a public demo, where anyone may change a plugin's settings. Its pages
+   * then carry no verification codes or analytics ids, and its redirects stay on the site.
+   */
+  constructor(options: { readonly demo?: boolean } = {}) {
+    this.#demo = options.demo === true;
+  }
 
   /** Adds a rule. Returns a function that takes it away again. */
   add(rule: PageHeadRule): () => void {
@@ -170,7 +183,7 @@ export class PageHeads {
   /** The head after every rule has had its say. Each rule sees what the ones before it left. */
   async run(page: PageInfo, head: PageHead): Promise<PageHead> {
     let current = head;
-    for (const rule of this.#rules) current = { ...current, ...taken(await rule(page, current)) };
+    for (const rule of this.#rules) current = { ...current, ...taken(await rule(page, current), this.#demo) };
     return current;
   }
 
@@ -183,7 +196,7 @@ export class PageHeads {
   /** Where a visitor to `path`, which has no page, should be sent: the first rule's answer that is a fit address. */
   async redirect(path: string): Promise<PageRedirect | undefined> {
     for (const rule of this.#redirects) {
-      const found = redirectTaken(await rule(path), path);
+      const found = redirectTaken(await rule(path), path, this.#demo);
       if (found) return found;
     }
     return undefined;
