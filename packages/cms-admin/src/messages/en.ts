@@ -996,6 +996,8 @@ export const en = {
     settingsSave: 'Save settings',
     settingsSaved: (name: string) => `${name} settings saved`,
     settingsNotSaved: 'The settings were not saved',
+    settingsFolded: (count: number) => (count === 1 ? 'Show 1 setting that is not needed now' : `Show ${String(count)} settings that are not needed now`),
+    settingsUnfold: 'Hide the settings that are not needed now',
     secretsTitle: 'Keys and passwords',
     secretsHelp: 'Each is saved by itself, sealed, and never shown again.',
     secretSaved: 'Saved. It is not shown again.',

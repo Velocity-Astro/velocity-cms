@@ -119,7 +119,8 @@ export type PluginTaskRunner = (payload: unknown, task: { readonly id: string; r
 /** How long after each failed try the next one waits. After the last, the work is given up on. */
 /** One value a plugin's tool takes, described so an agent knows what to send. */
 export interface PluginToolParam {
-  readonly type: 'string' | 'number' | 'boolean';
+  /** A `list` is a list of objects, each holding the values named in `items`. */
+  readonly type: 'string' | 'number' | 'boolean' | 'list';
   /** What it is, for the agent: what to send and where it comes from. */
   readonly description: string;
   readonly required?: boolean;
@@ -130,6 +131,10 @@ export interface PluginToolParam {
   readonly max?: number;
   /** For text: the longest it may be. */
   readonly maxLength?: number;
+  /** For a list: the values each of its objects holds, each a string, a number or a boolean. */
+  readonly items?: Readonly<Record<string, PluginToolParam>>;
+  /** For a list: how many objects it may hold at most. */
+  readonly maxItems?: number;
 }
 
 /** What a tool is handed when an agent calls it. */
@@ -199,7 +204,16 @@ export interface PluginContext {
    */
   readonly checks: { add(when: 'publish', check: PublishCheck): () => void };
   /** What the owner set, by field key. Read it when it is needed, not once in `setup`: it can change. */
-  readonly settings: { get(): Promise<Record<string, unknown>> };
+  readonly settings: {
+    get(): Promise<Record<string, unknown>>;
+    /**
+     * Says, when an owner opens the plugin's settings, what the plugin knows about them now: a
+     * note under a field ("Google already lists this site as verified"), and fields that are not
+     * needed today, which the editor folds away unless they hold a value. Asked as the owner who
+     * opened them. One that fails leaves the settings as they are.
+     */
+    explain(explain: (actor: Actor) => Promise<Readonly<Record<string, PluginSettingNote>>>): void;
+  };
   /**
    * Small values of the plugin's own, kept in the site's database. No other plugin can read them.
    * `list` gives every value whose key starts with `prefix`, by key.
@@ -303,10 +317,20 @@ export class PluginFailedError extends CmsError {
  */
 export type PluginStatus = 'on' | 'off' | 'failed' | 'unsupported' | 'invalid';
 
+/** What a plugin says about one of its settings now, by the field's key. */
+export interface PluginSettingNote {
+  /** Shown under the field, as text. */
+  readonly note?: string;
+  /** Not needed now: folded away while it holds nothing. */
+  readonly folded?: boolean;
+}
+
 /** A plugin's settings: the fields the editor draws, and what is set, by field id as entry data is. */
 export interface PluginSettings {
   readonly fields: readonly FieldDef[];
   readonly values: EntryData;
+  /** What the plugin says about its settings now, by field key. */
+  readonly notes?: Readonly<Record<string, PluginSettingNote>>;
   /** The keys and passwords it asks for, and whether each is saved. */
   readonly secrets: readonly PluginSecretInfo[];
 }
@@ -434,6 +458,8 @@ interface Held {
   readonly runners: Map<string, PluginTaskRunner>;
   /** The tools it gave agents, by their own name. */
   readonly tools: Map<string, PluginToolDef>;
+  /** What it says about its settings when they are opened. */
+  explain?: (actor: Actor) => Promise<Readonly<Record<string, PluginSettingNote>>>;
 }
 
 /**
@@ -515,7 +541,27 @@ export class PluginHost {
   async settings(actor: Actor, name: string): Promise<PluginSettings> {
     this.#parts.access.require(actor, 'plugin:manage');
     const held = this.#held(name);
-    return { fields: liveFields(held.fields), values: await this.#stored(name), secrets: await this.#secrets(held) };
+    const notes = await this.#notesOf(actor, held);
+    return { fields: liveFields(held.fields), values: await this.#stored(name), secrets: await this.#secrets(held), ...(notes && { notes }) };
+  }
+
+  /** What a running plugin says about its settings now, kept to text of a sensible length. A fault is counted and leaves none. */
+  async #notesOf(actor: Actor, held: Held): Promise<Record<string, PluginSettingNote> | undefined> {
+    if (held.info.status !== 'on' || !held.explain) return undefined;
+    try {
+      const said = await held.explain(actor);
+      const keys = new Set(held.fields.map((field) => field.key));
+      const notes: Record<string, PluginSettingNote> = {};
+      for (const [key, value] of Object.entries(isRecord(said) ? said : {})) {
+        if (!keys.has(key) || !isRecord(value)) continue;
+        const note = typeof value['note'] === 'string' ? value['note'].trim().slice(0, 500) : '';
+        notes[key] = { ...(note !== '' && { note }), ...(value['folded'] === true && { folded: true }) };
+      }
+      return notes;
+    } catch (error) {
+      this.#fault(held.info.name, 'settings', error);
+      return undefined;
+    }
   }
 
   /**
@@ -922,6 +968,12 @@ export class PluginHost {
       },
       settings: {
         get: async () => toPublicData(liveFields(held.fields), await this.#stored(name), { fields, mode: 'publish' }),
+        explain: (explain) => {
+          held.explain = explain;
+          held.stops.push(() => {
+            if (held.explain === explain) delete held.explain;
+          });
+        },
       },
       store: {
         get: (key) => store.get(name, `${OWN}${key}`),
@@ -1049,28 +1101,43 @@ function toolProblem(tool: PluginToolDef): string | null {
   if (typeof tool.title !== 'string' || tool.title.trim() === '') return 'it needs a title.';
   if (typeof tool.description !== 'string' || tool.description.trim() === '') return 'it needs a description that says what it does.';
   if (typeof tool.run !== 'function') return 'it has no `run` function.';
-  for (const [key, param] of Object.entries(tool.input ?? {})) {
+  return paramsProblem(tool.input ?? {}, true);
+}
+
+function paramsProblem(params: Readonly<Record<string, PluginToolParam>>, listsAllowed: boolean): string | null {
+  for (const [key, param] of Object.entries(params)) {
     if (!/^[a-z][a-zA-Z0-9_]{0,39}$/.test(key)) return `the value "${key}" needs a name of letters, digits and underscores.`;
-    if (!isRecord(param) || !['string', 'number', 'boolean'].includes(param.type)) return `the value "${key}" must be a string, a number or a boolean.`;
+    if (!isRecord(param) || !['string', 'number', 'boolean', ...(listsAllowed ? ['list'] : [])].includes(param.type)) return `the value "${key}" must be a string, a number or a boolean${listsAllowed ? ', or a list of them' : ''}.`;
     if (typeof param.description !== 'string' || param.description.trim() === '') return `the value "${key}" needs a description.`;
+    if (param.type === 'list') {
+      if (!isRecord(param.items) || Object.keys(param.items).length === 0) return `the list "${key}" needs the values each of its objects holds, in \`items\`.`;
+      const inner = paramsProblem(param.items, false);
+      if (inner !== null) return `in the list "${key}", ${inner}`;
+    }
   }
   return null;
 }
 
 /** A tool's input as JSON Schema, for an agent. */
 function inputSchemaOf(tool: PluginToolDef): Record<string, unknown> {
-  const params = Object.entries(tool.input ?? {});
+  return objectSchemaOf(tool.input ?? {});
+}
+
+function objectSchemaOf(input: Readonly<Record<string, PluginToolParam>>): Record<string, unknown> {
+  const params = Object.entries(input);
   const properties = Object.fromEntries(
     params.map(([key, param]) => [
       key,
-      {
-        type: param.type === 'number' ? 'number' : param.type,
-        description: param.description,
-        ...(param.choices !== undefined && { enum: [...param.choices] }),
-        ...(param.min !== undefined && { minimum: param.min }),
-        ...(param.max !== undefined && { maximum: param.max }),
-        ...(param.maxLength !== undefined && { maxLength: param.maxLength }),
-      },
+      param.type === 'list'
+        ? { type: 'array', description: param.description, items: objectSchemaOf(param.items ?? {}), ...(param.maxItems !== undefined && { maxItems: param.maxItems }) }
+        : {
+            type: param.type,
+            description: param.description,
+            ...(param.choices !== undefined && { enum: [...param.choices] }),
+            ...(param.min !== undefined && { minimum: param.min }),
+            ...(param.max !== undefined && { maximum: param.max }),
+            ...(param.maxLength !== undefined && { maxLength: param.maxLength }),
+          },
     ]),
   );
   const required = params.filter(([, param]) => param.required === true).map(([key]) => key);
@@ -1081,28 +1148,50 @@ function inputSchemaOf(tool: PluginToolDef): Record<string, unknown> {
 function checkedInput(tool: PluginToolDef, args: unknown): Record<string, unknown> {
   const given = args === undefined || args === null ? {} : args;
   if (!isRecord(given) || Array.isArray(given)) throw new ValidationError(`${tool.name} takes an object of named values.`, [{ path: [], message: 'Send an object.' }]);
-  const params = tool.input ?? {};
-  const issues: { path: string[]; message: string }[] = [];
-  for (const key of Object.keys(given)) if (!(key in params)) issues.push({ path: [key], message: `${tool.name} takes no "${key}". It takes: ${Object.keys(params).join(', ') || 'nothing'}.` });
+  const issues: { path: (string | number)[]; message: string }[] = [];
+  const input = checkedObject(tool.name, tool.input ?? {}, given, [], issues);
+  if (issues.length > 0) throw new ValidationError(`The arguments are not in the shape ${tool.name} takes. ${issues[0]?.message ?? ''}`, issues);
+  return input;
+}
+
+/** How many objects a list takes when the tool names no limit. */
+const LONGEST_TOOL_LIST = 100;
+
+function checkedObject(name: string, params: Readonly<Record<string, PluginToolParam>>, given: Record<string, unknown>, at: (string | number)[], issues: { path: (string | number)[]; message: string }[]): Record<string, unknown> {
+  const where = (key: string) => [...at, key].join('.');
+  for (const key of Object.keys(given)) if (!(key in params)) issues.push({ path: [...at, key], message: `${name} takes no "${where(key)}". It takes: ${Object.keys(params).join(', ') || 'nothing'}.` });
   const input: Record<string, unknown> = {};
   for (const [key, param] of Object.entries(params)) {
     const value = given[key];
+    const path = [...at, key];
+    const label = where(key);
     if (value === undefined || value === null) {
-      if (param.required === true) issues.push({ path: [key], message: `Send "${key}": ${param.description}` });
+      if (param.required === true) issues.push({ path, message: `Send "${label}": ${param.description}` });
       continue;
     }
-    if (param.type === 'string') {
-      if (typeof value !== 'string') issues.push({ path: [key], message: `"${key}" must be text.` });
-      else if (value.length > (param.maxLength ?? LONGEST_TOOL_TEXT)) issues.push({ path: [key], message: `"${key}" can be at most ${param.maxLength ?? LONGEST_TOOL_TEXT} characters.` });
-      else if (param.choices !== undefined && !param.choices.includes(value)) issues.push({ path: [key], message: `"${key}" must be one of: ${param.choices.join(', ')}.` });
+    if (param.type === 'list') {
+      const most = param.maxItems ?? LONGEST_TOOL_LIST;
+      if (!Array.isArray(value)) issues.push({ path, message: `"${label}" must be a list.` });
+      else if (value.length > most) issues.push({ path, message: `"${label}" can hold at most ${most}.` });
+      else {
+        const items: Record<string, unknown>[] = [];
+        value.forEach((item, index) => {
+          if (!isRecord(item) || Array.isArray(item)) issues.push({ path: [...path, index], message: `Each of "${label}" must be an object.` });
+          else items.push(checkedObject(name, param.items ?? {}, item, [...path, index], issues));
+        });
+        input[key] = items;
+      }
+    } else if (param.type === 'string') {
+      if (typeof value !== 'string') issues.push({ path, message: `"${label}" must be text.` });
+      else if (value.length > (param.maxLength ?? LONGEST_TOOL_TEXT)) issues.push({ path, message: `"${label}" can be at most ${param.maxLength ?? LONGEST_TOOL_TEXT} characters.` });
+      else if (param.choices !== undefined && !param.choices.includes(value)) issues.push({ path, message: `"${label}" must be one of: ${param.choices.join(', ')}.` });
       else input[key] = value;
     } else if (param.type === 'number') {
-      if (typeof value !== 'number' || !Number.isFinite(value)) issues.push({ path: [key], message: `"${key}" must be a number.` });
-      else if ((param.min !== undefined && value < param.min) || (param.max !== undefined && value > param.max)) issues.push({ path: [key], message: `"${key}" must be between ${param.min ?? '…'} and ${param.max ?? '…'}.` });
+      if (typeof value !== 'number' || !Number.isFinite(value)) issues.push({ path, message: `"${label}" must be a number.` });
+      else if ((param.min !== undefined && value < param.min) || (param.max !== undefined && value > param.max)) issues.push({ path, message: `"${label}" must be between ${param.min ?? '…'} and ${param.max ?? '…'}.` });
       else input[key] = value;
-    } else if (typeof value !== 'boolean') issues.push({ path: [key], message: `"${key}" must be true or false.` });
+    } else if (typeof value !== 'boolean') issues.push({ path, message: `"${label}" must be true or false.` });
     else input[key] = value;
   }
-  if (issues.length > 0) throw new ValidationError(`The arguments are not in the shape ${tool.name} takes. ${issues[0]?.message ?? ''}`, issues);
   return input;
 }

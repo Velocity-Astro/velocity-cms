@@ -409,6 +409,25 @@ describe('tools for agents', () => {
     expect((await cms.plugins.list(owner))[0]).toMatchObject({ faults: 1, lastFault: { where: 'tool broken' } });
   });
 
+  it('takes a list of objects, each checked against what its items hold, up to its limit', async () => {
+    const many = {
+      name: 'tag_many',
+      title: 'Tag many',
+      description: 'Tags many entries.',
+      input: { items: { type: 'list', description: 'One for each.', required: true, maxItems: 2, items: { id: { type: 'string', description: 'The id.', required: true }, tag: { type: 'string', description: 'The tag.', maxLength: 5 } } } },
+      run: (input: Readonly<Record<string, unknown>>) => ({ count: (input['items'] as unknown[]).length }),
+    } as const;
+    await cms.plugins.load([ranked([many])]);
+    expect((await cms.plugins.tools(editor))[0]?.inputSchema).toMatchObject({
+      properties: { items: { type: 'array', maxItems: 2, items: { type: 'object', required: ['id'], additionalProperties: false, properties: { id: { type: 'string' }, tag: { type: 'string', maxLength: 5 } } } } },
+    });
+    expect(await cms.plugins.callTool(editor, 'site_notes_tag_many', { items: [{ id: 'a' }, { id: 'b', tag: 'new' }] })).toEqual({ result: { count: 2 } });
+    await expect(cms.plugins.callTool(editor, 'site_notes_tag_many', { items: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] })).rejects.toThrow('at most 2');
+    await expect(cms.plugins.callTool(editor, 'site_notes_tag_many', { items: [{ tag: 'x' }] })).rejects.toThrow('Send "items.0.id"');
+    await expect(cms.plugins.callTool(editor, 'site_notes_tag_many', { items: [{ id: 'a', tag: 'too long' }] })).rejects.toThrow('"items.0.tag" can be at most 5 characters');
+    await expect(cms.plugins.callTool(editor, 'site_notes_tag_many', { items: 'a' })).rejects.toThrow('"items"');
+  });
+
   it('has no tools while it is switched off, and refuses a tool it cannot describe', async () => {
     await cms.plugins.load([ranked([count]), definePlugin({ name: 'bad', apiVersion: 1, label: { en: 'Bad' }, setup: (plugin) => plugin.tools.add({ ...count, name: 'Bad Name' }) })]);
     expect((await cms.plugins.list(owner)).find((one) => one.name === 'bad')?.status).toBe('failed');
@@ -480,9 +499,9 @@ describe('what a plugin adds to the site\'s pages', () => {
   });
 
   it('takes only plain text and a yes or no from a rule, so nothing it answers becomes markup or breaks a line', async () => {
-    const answer = { title: ' Two\nlines ', description: 42, noindex: 'yes', fullTitle: '', script: '<script>' };
+    const answer = { title: ' Two\nlines ', description: 42, noindex: 'yes', fullTitle: '', script: '<script>', imageAlt: ' A porch\nat dusk ' };
     await cms.plugins.load([definePlugin({ name: 'odd', apiVersion: 1, label: { en: 'Odd' }, setup: (plugin) => void plugin.pages.head(() => answer as never) })]);
-    expect(await cms.pages.run(page, { description: 'Kept.' })).toEqual({ title: 'Two lines', description: 'Kept.' });
+    expect(await cms.pages.run(page, { description: 'Kept.' })).toEqual({ title: 'Two lines', description: 'Kept.', imageAlt: 'A porch at dusk' });
   });
 
   it('draws the page without a rule that fails, or one whose plugin is switched off', async () => {
@@ -689,5 +708,37 @@ describe('work that is tried again', () => {
       ['crm', 'on'],
       ['nosy', 'failed'],
     ]);
+  });
+});
+
+describe('what a plugin says about its settings', () => {
+  const explained = (explain: () => Promise<Record<string, { note?: string; folded?: boolean }>>) =>
+    definePlugin({
+      name: 'explained',
+      apiVersion: 1,
+      label: { en: 'Explained' },
+      enabledByDefault: false,
+      settings: [
+        { key: 'code', type: 'text', label: { en: 'Code' } },
+        { key: 'name', type: 'text', label: { en: 'Name' } },
+      ],
+      setup: (plugin) => plugin.settings.explain(explain),
+    });
+
+  it('hands the editor a note and a fold for known settings only, cut short, while the plugin runs', async () => {
+    await cms.plugins.load([explained(async () => ({ code: { note: 'Not needed: verified.', folded: true }, nothing: { note: 'Ignored.' }, name: { note: 'x'.repeat(900) } }))]);
+    expect((await cms.plugins.settings(owner, 'explained')).notes).toBeUndefined();
+    await cms.plugins.setEnabled(owner, 'explained', true);
+    const { notes } = await cms.plugins.settings(owner, 'explained');
+    expect(notes?.['code']).toEqual({ note: 'Not needed: verified.', folded: true });
+    expect(notes?.['nothing']).toBeUndefined();
+    expect(notes?.['name']?.note).toHaveLength(500);
+  });
+
+  it('leaves the settings as they are when the plugin cannot say, and notes the fault', async () => {
+    await cms.plugins.load([explained(() => Promise.reject(new Error('Out of memory.')))]);
+    await cms.plugins.setEnabled(owner, 'explained', true);
+    expect((await cms.plugins.settings(owner, 'explained')).notes).toBeUndefined();
+    expect((await cms.plugins.list(owner))[0]).toMatchObject({ faults: 1, lastFault: { where: 'settings' } });
   });
 });

@@ -37,8 +37,22 @@ export const tableRowClass = [
 
 export const tableCellVariants = cva(
   'border-b border-border px-4 py-3 align-middle text-foreground outline-none group-last:border-b-0 data-focus-visible:ring-2 data-focus-visible:ring-ring data-focus-visible:ring-inset',
-  { variants: { align, isSecondary }, defaultVariants: { align: 'start', isSecondary: false } },
+  { variants: { align, isSecondary, isSelect: { true: 'w-10 pr-0', false: '' } }, defaultVariants: { align: 'start', isSecondary: false, isSelect: false } },
 );
+
+/** The heading of the column of boxes that tick rows. */
+export const tableSelectColumnClass = 'w-10 border-b border-border py-2.5 pr-0 pl-4 outline-none data-focus-visible:ring-2 data-focus-visible:ring-ring data-focus-visible:ring-inset';
+export const tableCheckboxClass = 'group/box inline-flex cursor-default items-center';
+export const tableCheckboxBoxClass = [
+  'flex size-4 shrink-0 items-center justify-center rounded-sm border border-input-border bg-input text-primary-foreground',
+  'transition-colors motion-fast',
+  'group-data-hovered/box:border-border-strong',
+  'group-data-selected/box:border-primary group-data-selected/box:bg-primary',
+  'group-data-indeterminate/box:border-primary group-data-indeterminate/box:bg-primary',
+  'group-data-focus-visible/box:ring-2 group-data-focus-visible/box:ring-ring group-data-focus-visible/box:ring-offset-2 group-data-focus-visible/box:ring-offset-background',
+].join(' ');
+/** The tick's size in pixels. */
+export const tableCheckboxIconSize = 12;
 
 export const tableEmptyClass = 'px-4 py-12 text-center text-foreground-muted';
 

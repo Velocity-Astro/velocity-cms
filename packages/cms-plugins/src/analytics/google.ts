@@ -325,3 +325,117 @@ export async function querySearchConsole(token: string, site: string, query: Rec
     body: JSON.stringify(query),
   });
 }
+
+/** Where Search Console answers what Google knows of one page. */
+export const URL_INSPECTION = 'https://searchconsole.googleapis.com/v1/urlInspection/index:inspect';
+
+/** Google's word on one page: whether it is in the index, and why not. */
+export interface PageInspection {
+  /** The page as it was asked about. */
+  readonly page: string;
+  /** PASS: in the index. PARTIAL and FAIL: in with problems, or out. NEUTRAL: out, as it was told to be or not yet seen. */
+  readonly verdict: 'PASS' | 'PARTIAL' | 'FAIL' | 'NEUTRAL' | 'UNKNOWN';
+  /** Google's own sentence, such as "Submitted and indexed" or "Discovered - currently not indexed". */
+  readonly coverage: string;
+  readonly lastCrawl?: string;
+  /** The address Google chose as the page's own, when it is not the page. */
+  readonly googleCanonical?: string;
+  /** Rich results Google found on the page, by kind, such as "FAQ" or "Breadcrumbs". */
+  readonly richResults: readonly string[];
+  readonly at: string;
+}
+
+const VERDICTS = ['PASS', 'PARTIAL', 'FAIL', 'NEUTRAL'] as const;
+/** Text from Google, kept short: it is shown as text, never trusted. */
+const short = (value: unknown, most = 300) => (typeof value === 'string' ? value.slice(0, most) : '');
+
+/** What Search Console's URL Inspection answered, read with nothing taken on trust. */
+export function inspectionFrom(page: string, body: unknown, at: string): PageInspection {
+  const result = isRecord(body) && isRecord(body['inspectionResult']) ? body['inspectionResult'] : {};
+  const index = isRecord(result['indexStatusResult']) ? result['indexStatusResult'] : {};
+  const rich = isRecord(result['richResultsResult']) ? result['richResultsResult'] : {};
+  const verdict = VERDICTS.find((one) => one === index['verdict']) ?? 'UNKNOWN';
+  const canonical = short(index['googleCanonical'], 2000);
+  const crawled = short(index['lastCrawlTime'], 40);
+  const kinds = (Array.isArray(rich['detectedItems']) ? rich['detectedItems'] : []).flatMap((item) => (isRecord(item) && typeof item['richResultType'] === 'string' ? [short(item['richResultType'], 80)] : []));
+  return {
+    page,
+    verdict,
+    coverage: short(index['coverageState']) || (verdict === 'PASS' ? 'Indexed' : 'Not known to Google yet'),
+    ...(crawled !== '' && !crawled.startsWith('1970') && { lastCrawl: crawled }),
+    ...(canonical !== '' && canonical !== page && { googleCanonical: canonical }),
+    richResults: [...new Set(kinds)],
+    at,
+  };
+}
+
+/** Asks Search Console what Google knows of one page of the site. Read only; 2,000 a day for each site. */
+export async function inspectPage(token: string, site: string, page: string): Promise<PageInspection> {
+  if (!isSearchConsoleSite(site)) throw new GoogleError('No Search Console site is chosen. Choose one under Analytics, Connection.');
+  const body = await ask('search-console', URL_INSPECTION, {
+    method: 'POST',
+    headers: { ...bearer(token), 'content-type': 'application/json' },
+    body: JSON.stringify({ inspectionUrl: page, siteUrl: site, languageCode: 'en' }),
+  });
+  return inspectionFrom(page, body, new Date().toISOString());
+}
+
+/** One sitemap Google has for the site, and how it last went. */
+export interface SitemapState {
+  readonly path: string;
+  readonly lastSubmitted?: string;
+  readonly lastRead?: string;
+  readonly isPending: boolean;
+  readonly errors: number;
+  readonly warnings: number;
+  /** How many addresses it lists, as Google counted them. */
+  readonly addresses: number;
+}
+
+/** The sitemaps Google has for a site, read with nothing taken on trust. */
+export function sitemapsFrom(body: unknown): SitemapState[] {
+  const list = isRecord(body) && Array.isArray(body['sitemap']) ? body['sitemap'] : [];
+  const count = (value: unknown) => {
+    const number = typeof value === 'string' ? Number(value) : typeof value === 'number' ? value : 0;
+    return Number.isFinite(number) && number > 0 ? Math.round(number) : 0;
+  };
+  return list.flatMap((item) => {
+    if (!isRecord(item) || typeof item['path'] !== 'string') return [];
+    const submitted = short(item['lastSubmitted'], 40);
+    const read = short(item['lastDownloaded'], 40);
+    const contents = Array.isArray(item['contents']) ? item['contents'] : [];
+    return [
+      {
+        path: short(item['path'], 2000),
+        ...(submitted !== '' && { lastSubmitted: submitted }),
+        ...(read !== '' && { lastRead: read }),
+        isPending: item['isPending'] === true,
+        errors: count(item['errors']),
+        warnings: count(item['warnings']),
+        addresses: contents.reduce((sum: number, one) => sum + (isRecord(one) ? count(one['submitted']) : 0), 0),
+      },
+    ];
+  });
+}
+
+/** The sitemaps Google has for a site. Read only. */
+export async function listSitemaps(token: string, site: string): Promise<SitemapState[]> {
+  if (!isSearchConsoleSite(site)) throw new GoogleError('No Search Console site is chosen. Choose one under Analytics, Connection.');
+  return sitemapsFrom(await ask('search-console', `${SEARCH_CONSOLE}/sites/${encodeURIComponent(site)}/sitemaps`, { headers: bearer(token) }));
+}
+
+/** Whether a page belongs to a Search Console site: under its address, or on its domain. */
+export function isPageOfSite(page: string, site: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(page);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return false;
+  if (site.startsWith('sc-domain:')) {
+    const domain = site.slice('sc-domain:'.length).toLowerCase();
+    return url.hostname === domain || url.hostname.endsWith(`.${domain}`);
+  }
+  return page.startsWith(site);
+}

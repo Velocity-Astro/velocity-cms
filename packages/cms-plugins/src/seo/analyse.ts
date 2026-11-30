@@ -17,6 +17,8 @@ export interface SeoOverrides {
   readonly description?: string;
   /** Asks search engines to leave the page out. */
   readonly hidden?: boolean;
+  /** What the share image shows, in words, for those who cannot see it. */
+  readonly imageAlt?: string;
 }
 
 export type SeoProblem = 'no-title' | 'long-title' | 'no-description' | 'long-description';
