@@ -43,3 +43,14 @@ describe('moves for an address with no page', () => {
     expect(await heads.redirect('/nothing/')).toBeUndefined();
   });
 });
+
+describe('a public demo', () => {
+  it('writes no codes or ids anyone typed into its pages, and sends nobody off the site', async () => {
+    const heads = new PageHeads({ demo: true });
+    heads.add(() => ({ title: 'Kept', verification: { google: 'abc' }, analytics: { googleAnalytics: 'G-ABC123' } }));
+    expect(await heads.run(page, {})).toEqual({ title: 'Kept' });
+    heads.addRedirect((path) => (path === '/away' ? { to: 'https://example.com/', permanent: true } : { to: '/here/', permanent: true }));
+    expect(await heads.redirect('/away')).toBeUndefined();
+    expect(await heads.redirect('/old')).toEqual({ to: '/here/', permanent: true });
+  });
+});

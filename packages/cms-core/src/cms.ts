@@ -65,6 +65,12 @@ export interface CmsOptions {
   readonly pluginStore?: PluginStore;
   /** How the site looks a host's name up, so plugins can refuse a name that leads to a private machine. */
   readonly lookup?: NameLookup;
+  /**
+   * The site is a public demo, where anyone may sign in as the person it shares. Its pages carry
+   * no verification codes or analytics ids, its redirects stay on the site, and plugins send
+   * nothing to an address someone typed. What that person may not do is `Actor.demo`'s.
+   */
+  readonly demo?: boolean;
   /** Told of every plugin failure, for the server's log. */
   readonly onPluginFault?: (plugin: string, error: unknown) => void;
 }
@@ -115,7 +121,7 @@ export function createCms(options: CmsOptions): Cms {
   const events = new EventBus();
   const schema = new SchemaService(options.types, fields, access, events, clock, ids);
   const checks = new PublishChecks();
-  const pages = new PageHeads();
+  const pages = new PageHeads({ demo: options.demo === true });
   const content = new ContentService(options.entries, schema, fields, access, events, clock, ids, checks);
   const presence = new PresenceService(options.presence ?? new InMemoryPresenceStore(), content, access, clock);
   const likes = new LikeService(options.likes ?? new InMemoryLikeStore(), options.types, options.entries, access, events, clock);
@@ -132,7 +138,7 @@ export function createCms(options: CmsOptions): Cms {
   const submissions = new SubmissionService(submissionStore, formStore, fields, access, events, clock, ids, contacts, deals);
   const previews = new PreviewService(content, schema, clock, options.previews);
   const sealWith = options.secret ?? options.previews?.secret;
-  const plugins = new PluginHost({ fields, events, checks, pages, store: options.pluginStore ?? new InMemoryPluginStore(), ids, schema, content, access, clock, ...(sealWith !== undefined && { secret: sealWith }), ...(options.lookup && { lookup: options.lookup }), ...(options.onPluginFault && { onFault: options.onPluginFault }) });
+  const plugins = new PluginHost({ fields, events, checks, pages, store: options.pluginStore ?? new InMemoryPluginStore(), ids, schema, content, access, clock, ...(sealWith !== undefined && { secret: sealWith }), ...(options.lookup && { lookup: options.lookup }), ...(options.demo === true && { demo: true }), ...(options.onPluginFault && { onFault: options.onPluginFault }) });
   const settings = new SettingsService(options.settings ?? new InMemorySettingsStore(), new SecretSeal(sealWith, 'velocity-cms site settings'), access, events);
   return { settings, schema, content, presence, likes, media, forms, submissions, contacts, pipeline, customFields, deals, previews, fields, events, access, plugins, pages };
 }

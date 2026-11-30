@@ -21,6 +21,8 @@ export interface EditorHostOptions {
   readonly mailer: Mailer;
   /** The site's images, for image fields to choose from. */
   readonly images?: ImageLibrary;
+  /** The email of the person a public demo shares, when the site is one. See `CmsAuthOptions.demoPerson`. */
+  readonly demoPerson?: string;
   /** Where the editor is served. Defaults to `/admin`. */
   readonly adminPath?: string;
   /** Where the API is served. Defaults to `/api/cms`; sign-in sits under it at `/auth`. */
@@ -91,6 +93,7 @@ export class EditorHost {
       adminPath,
       apiPath,
       access: cms.access,
+      ...(options.demoPerson !== undefined && { demoPerson: options.demoPerson }),
       ...(options.onFault && { onFault: options.onFault }),
     });
     if (options.images) cms.media.include(options.images);
