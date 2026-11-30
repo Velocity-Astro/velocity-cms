@@ -64,7 +64,8 @@ export function seoEditor({ React, ui, client, links, register }: PluginEditorAp
     if (Math.abs(moved) < 0.005) return { direction: 'flat', text: `About the same as ${period}` };
     return moved > 0 ? { direction: 'up', tone: 'good', text: `Up ${share.format(moved)} on ${period}` } : { direction: 'down', tone: 'bad', text: `Down ${share.format(-moved)} on ${period}` };
   };
-  const withChange = (change: Change | undefined) => (change === undefined ? {} : { change });
+  /** A change in few words, for a narrow column: the period it is measured against is said once, below. */
+  const withChange = (change: Change | undefined) => (change === undefined ? {} : { change: { ...change, text: change.text.replace(/ (on|in|as) the \d+ days before$/, '').replace(/^The same as$/, 'The same').replace(/^About the same as$/, 'About the same') } });
 
   /** The plugin's settings, asked for once and again whenever a panel or the screen is opened. */
   function useConfig(): SeoConfig | null {
@@ -253,21 +254,21 @@ export function seoEditor({ React, ui, client, links, register }: PluginEditorAp
   /* --- Google Search ------------------------------------------------------------------ */
 
   /** Asks the server again whenever `path` changes, and says how it went. */
-  function useAnswer<T>(path: string | null): { state: { status: 'loading' } | { status: 'failed'; message: string } | { status: 'done'; answer: T }; again: () => void } {
+  function useAnswer<T>(path: string | null, days: string): { state: { status: 'loading' } | { status: 'failed'; message: string } | { status: 'done'; answer: T }; again: () => void } {
     const [state, setState] = React.useState<{ status: 'loading' } | { status: 'failed'; message: string } | { status: 'done'; answer: T }>({ status: 'loading' });
     const [round, setRound] = React.useState(0);
     React.useEffect(() => {
       if (path === null) return undefined;
       let isCurrent = true;
       setState({ status: 'loading' });
-      client.get(path).then(
+      client.get(path, { days }).then(
         (answer) => isCurrent && setState({ status: 'done', answer: answer as T }),
         (error: unknown) => isCurrent && setState({ status: 'failed', message: messageOf(error) }),
       );
       return () => {
         isCurrent = false;
       };
-    }, [path, round]);
+    }, [path, days, round]);
     return { state, again: () => setRound((count) => count + 1) };
   }
 
@@ -289,7 +290,7 @@ export function seoEditor({ React, ui, client, links, register }: PluginEditorAp
   const SearchPanel: Parameters<typeof register.entryPanel>[0]['Component'] = ({ entry }) => {
     const [days, setDays] = React.useState('28');
     const entryId = entry?.id ?? null;
-    const { state, again } = useAnswer<EntrySearch>(entryId === null ? null : `/entries/${encodeURIComponent(entryId)}/search?days=${days}`);
+    const { state, again } = useAnswer<EntrySearch>(entryId === null ? null : `/entries/${encodeURIComponent(entryId)}/search`, days);
     if (entryId === null) return h(Text, { size: 'sm', tone: 'muted', children: 'Save and publish the entry, then see how its page does in Google Search.' });
     if (state.status === 'loading') return h(Stack, { gap: 3, children: [h(Skeleton, { key: 'a', width: '1/3' }), h(Skeleton, { key: 'b', width: '3/4' }), h(Skeleton, { key: 'c', width: '1/2' })] });
     if (state.status === 'failed') {
@@ -317,8 +318,8 @@ export function seoEditor({ React, ui, client, links, register }: PluginEditorAp
           found.totals.clicks + found.totals.impressions > 0 &&
           h(TrendChart, {
             key: 'chart',
-            label: `Clicks from Google a day, last ${range} days`,
-            points: found.daily.map((day) => ({ id: day.day, label: shortDay.format(dateOf(day.day)), value: day.clicks, valueText: `${longDay.format(dateOf(day.day))}: ${whole.format(day.clicks)} clicks, shown ${whole.format(day.impressions)} times` })),
+            label: `Times shown in Google a day, last ${range} days`,
+            points: found.daily.map((day) => ({ id: day.day, label: shortDay.format(dateOf(day.day)), value: day.impressions, valueText: `${longDay.format(dateOf(day.day))}: ${whole.format(day.clicks)} clicks, shown ${whole.format(day.impressions)} times` })),
           }),
         found.tips.length > 0 && h(TipList, { key: 'tips', tips: found.tips }),
         found.queries.length > 0 &&
@@ -340,7 +341,7 @@ export function seoEditor({ React, ui, client, links, register }: PluginEditorAp
               ),
             ],
           }),
-        h(Text, { key: 'note', size: 'sm', tone: 'muted', children: `From Google Search Console, ${shortDay.format(dateOf(found.periods.now.start))} to ${shortDay.format(dateOf(found.periods.now.end))}. Google counts the last two days late.` }),
+        h(Text, { key: 'note', size: 'sm', tone: 'muted', children: `Changes are against the ${range} days before. From Google Search Console, ${shortDay.format(dateOf(found.periods.now.start))} to ${shortDay.format(dateOf(found.periods.now.end))}. Google counts the last two days late.` }),
       ],
     });
   };
@@ -369,7 +370,7 @@ export function seoEditor({ React, ui, client, links, register }: PluginEditorAp
 
   function OpportunitiesView() {
     const [days, setDays] = React.useState('28');
-    const { state, again } = useAnswer<SiteSearch>(`/search?days=${days}`);
+    const { state, again } = useAnswer<SiteSearch>('/search', days);
     const top = h(Inline, {
       key: 'top',
       justify: 'between',
