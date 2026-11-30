@@ -62,6 +62,14 @@ describe('the plugins that come with the CMS', () => {
     registerSitePlugins([]);
     expect(allPlugins()[0]).toMatchObject({ name: 'seo', enabledByDefault: false });
   });
+
+  it('start on where the site names them, and only those', () => {
+    registerSitePlugins([], ['seo']);
+    expect(allPlugins()[0]).toMatchObject({ name: 'seo', enabledByDefault: true });
+    expect(allPlugins()[1]).toMatchObject({ name: 'analytics', enabledByDefault: false });
+    registerSitePlugins([]);
+    expect(allPlugins()[0]).toMatchObject({ name: 'seo', enabledByDefault: false });
+  });
 });
 
 describe('a plugin\'s editor file', () => {

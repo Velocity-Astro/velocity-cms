@@ -2,8 +2,9 @@ import { definePlugin } from '@velocity-astro/cms-core';
 
 /**
  * With `?search`, a stand-in for the Analytics plugin's Google connection: it answers
- * `GET /search` as the real one does, with figures made up for the sample listings, so the SEO
- * plugin's Google Search panel and tab can be worked on without Google.
+ * `GET /search`, `/status`, `/inspect`, `/inspected` and `/sitemaps` as the real one does, with
+ * figures made up for the sample listings, so the SEO plugin's panels and screen can be worked on
+ * without Google.
  */
 const SITE = 'https://lakeshore.example';
 const DAY = 86_400_000;
@@ -44,6 +45,25 @@ export const searchStandIn = definePlugin({
       const periods = { days, now: { start: dayOf(end - (days - 1) * DAY), end: dayOf(end) }, before: { start: dayOf(end - (2 * days - 1) * DAY), end: dayOf(end - days * DAY) } };
       const at = new Date().toISOString();
       const site = 'sc-domain:lakeshore.example';
+      if (query['view'] === 'site') {
+        const total = PAGES.reduce((sum, [, clicks, impressions]) => ({ clicks: sum.clicks + clicks, impressions: sum.impressions + impressions }), { clicks: 0, impressions: 0 });
+        const before = PAGES.reduce((sum, [, , impressions, , clicks]) => ({ clicks: sum.clicks + clicks, impressions: sum.impressions + Math.round(impressions * 0.92) }), { clicks: 0, impressions: 0 });
+        const run = (clicks: number, impressions: number, from: number, shift: number) =>
+          Array.from({ length: days }, (_, index) => {
+            const wave = 1 + 0.3 * Math.sin((index + shift) / 2.2) + 0.12 * Math.cos((index + shift) / 5);
+            return { day: dayOf(from - (days - 1 - index) * DAY), clicks: Math.max(0, Math.round(((clicks * scale) / days) * wave)), impressions: Math.round(((impressions * scale) / days) * wave) };
+          });
+        return {
+          view: 'site',
+          site,
+          periods,
+          at,
+          totals: figures(Math.round(total.clicks * scale), Math.round(total.impressions * scale), 5.4),
+          before: figures(Math.round(before.clicks * scale), Math.round(before.impressions * scale), 5.9),
+          days: run(total.clicks, total.impressions, end, 0),
+          daysBefore: run(before.clicks, before.impressions, end - days * DAY, 3),
+        };
+      }
       if (query['view'] === 'queries') {
         return { view: 'queries', site, periods, at, lines: QUERIES.map(([key, clicks, impressions, position]) => ({ key, ...figures(Math.round(clicks * scale), Math.round(impressions * scale), position), before: figures(0, 0, 0) })) };
       }
@@ -84,5 +104,25 @@ export const searchStandIn = definePlugin({
         })),
       };
     });
+
+    // What Google says of each page's place in its index: one page is left out, as Google does.
+    const inspected = new Map<string, unknown>();
+    const inspection = (page: string) => {
+      const out = page.includes('1800-main-street');
+      return { page, verdict: out ? 'NEUTRAL' : 'PASS', coverage: out ? 'Discovered - currently not indexed' : 'Submitted and indexed', ...(!out && { lastCrawl: new Date(Date.now() - 3 * DAY).toISOString() }), richResults: [], at: new Date().toISOString() };
+    };
+    cms.routes.add('GET', '/inspect', ({ query }) => {
+      const page = query['page'] ?? '';
+      if (query['kept'] === '1' && !inspected.has(page)) return { inspection: null };
+      const answer = inspection(page);
+      inspected.set(page, answer);
+      return { inspection: answer };
+    });
+    cms.routes.add('GET', '/inspected', () => ({ inspections: [...inspected.values()] }));
+    cms.routes.add('GET', '/sitemaps', () => ({
+      at: new Date().toISOString(),
+      sitemaps: [{ path: `${SITE}/sitemap-index.xml`, lastRead: new Date(Date.now() - DAY).toISOString(), isPending: false, errors: 0, warnings: 0, addresses: 24 }],
+    }));
+    cms.routes.add('GET', '/status', () => ({ canManage: true, hasClient: true, isConnected: true, email: 'owner@lakeshore.example', site: { url: 'sc-domain:lakeshore.example', permission: 'siteOwner' }, missing: [] }));
   },
 });

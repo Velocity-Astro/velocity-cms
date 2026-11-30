@@ -1,5 +1,5 @@
 import type { EntryData, PluginInfo } from '@velocity-astro/cms-core';
-import { Button, Dialog, Form, Text, toast } from '@velocity-astro/cms-ui';
+import { Button, Dialog, Form, Stack, Text, toast } from '@velocity-astro/cms-ui';
 import { Puzzle } from 'lucide-react';
 import { useState } from 'react';
 import { ErrorState, LoadingState } from '../../app/RequestState.js';
@@ -13,6 +13,9 @@ import { PluginSecrets } from './PluginSecrets.js';
 
 const NO_PROBLEMS: ReadonlyMap<string, string> = new Map();
 
+/** A setting that holds nothing, which a plugin may fold away. */
+const isEmpty = (value: unknown) => value === undefined || value === null || value === '' || (Array.isArray(value) && value.length === 0);
+
 /** A plugin's settings, drawn from the fields the plugin described, with the controls entries use. */
 export function PluginSettingsDialog({ plugin, onClose }: { readonly plugin: PluginInfo; readonly onClose: () => void }) {
   const { close, dialog } = useClosing(onClose);
@@ -25,7 +28,12 @@ export function PluginSettingsDialog({ plugin, onClose }: { readonly plugin: Plu
   const [typed, setTyped] = useState<EntryData>({});
   const [problems, setProblems] = useState(NO_PROBLEMS);
   const [failure, setFailure] = useState<string | null>(null);
+  const [isUnfolded, setUnfolded] = useState(false);
   const values = { ...settings.data?.values, ...typed };
+  const notes = settings.data?.notes ?? {};
+  // What the plugin says is not needed now is folded away while it holds nothing, so a value is never hidden.
+  const isFolded = (key: string, id: string) => notes[key]?.folded === true && isEmpty(settings.data?.values[id]);
+  const folded = (settings.data?.fields ?? []).filter((field) => isFolded(field.key, field.id));
 
   const send = () => {
     setProblems(NO_PROBLEMS);
@@ -71,9 +79,29 @@ export function PluginSettingsDialog({ plugin, onClose }: { readonly plugin: Plu
       {settings.isSuccess && (
         <Form label={messages.plugins.settingsTitle(name)} gap={4} onSubmit={send}>
           {failure !== null && <Text tone="danger">{`${messages.plugins.settingsNotSaved}. ${failure}`}</Text>}
-          {settings.data.fields.map((field) => (
-            <FieldEditor key={field.id} field={field} value={values[field.id]} onChange={(value) => setTyped((before) => ({ ...before, [field.id]: value }))} path={field.key} problems={problems} />
-          ))}
+          {settings.data.fields
+            .filter((field) => isUnfolded || !isFolded(field.key, field.id))
+            .map((field) => {
+              const note = notes[field.key]?.note;
+              const editor = <FieldEditor field={field} value={values[field.id]} onChange={(value) => setTyped((before) => ({ ...before, [field.id]: value }))} path={field.key} problems={problems} />;
+              return note === undefined ? (
+                <Stack key={field.id} gap={0}>
+                  {editor}
+                </Stack>
+              ) : (
+                <Stack key={field.id} gap={1}>
+                  {editor}
+                  <Text size="sm" tone="muted">
+                    {note}
+                  </Text>
+                </Stack>
+              );
+            })}
+          {folded.length > 0 && (
+            <Button variant="ghost" size="sm" onPress={() => setUnfolded((before) => !before)}>
+              {isUnfolded ? messages.plugins.settingsUnfold : messages.plugins.settingsFolded(folded.length)}
+            </Button>
+          )}
           {settings.data.secrets.length > 0 && <PluginSecrets plugin={plugin.name} secrets={settings.data.secrets} />}
         </Form>
       )}

@@ -7,7 +7,7 @@ import type { Period, Periods } from './reports.js';
  * data, like `reports.ts`: what is asked, and what the answers become.
  */
 
-export const SEARCH_VIEWS = ['pages', 'queries', 'page'] as const;
+export const SEARCH_VIEWS = ['pages', 'queries', 'page', 'site'] as const;
 export type SearchView = (typeof SEARCH_VIEWS)[number];
 export const isSearchView = (value: unknown): value is SearchView => SEARCH_VIEWS.some((view) => view === value);
 
@@ -41,6 +41,16 @@ export interface SearchDayClicks {
 }
 
 export type SearchAnswer =
+  | {
+      readonly view: 'site';
+      readonly site: string;
+      readonly periods: Periods;
+      readonly at: string;
+      readonly totals: SearchFigures;
+      readonly before: SearchFigures;
+      readonly days: readonly SearchDayClicks[];
+      readonly daysBefore: readonly SearchDayClicks[];
+    }
   | { readonly view: 'pages' | 'queries'; readonly site: string; readonly periods: Periods; readonly at: string; readonly lines: readonly SearchLine[] }
   | {
       readonly view: 'page';
@@ -100,6 +110,7 @@ const of = (period: Period) => ({ startDate: period.start, endDate: period.end, 
 
 /** The questions one view takes, by name. */
 export function searchViewQueries(view: SearchView, periods: Periods, page?: string): Record<string, Record<string, unknown>> {
+  if (view === 'site') return { days: { ...of(periods.now), dimensions: ['date'], rowLimit: 500 }, before: { ...of(periods.before), dimensions: ['date'], rowLimit: 500 } };
   if (view === 'page') {
     const only = { dimensionFilterGroups: [{ filters: [{ dimension: 'page', operator: 'equals', expression: page ?? '' }] }] };
     return {
@@ -116,6 +127,11 @@ export function searchViewQueries(view: SearchView, periods: Periods, page?: str
 /** What Search Console answered to `searchViewQueries`, as one view. */
 export function searchViewFrom(view: SearchView, answers: Readonly<Record<string, unknown>>, context: { readonly site: string; readonly periods: Periods; readonly at: string; readonly page?: string }): SearchAnswer {
   const { site, periods, at } = context;
+  if (view === 'site') {
+    const now = rowsOf(answers['days']);
+    const before = rowsOf(answers['before']);
+    return { view, site, periods, at, totals: summed(now), before: summed(before), days: everyDay(periods.now, now), daysBefore: everyDay(periods.before, before) };
+  }
   if (view !== 'page') return { view, site, periods, at, lines: lined(rowsOf(answers['now']), rowsOf(answers['before'])) };
   const days = rowsOf(answers['days']);
   const byDay = new Map(days.map((row) => [row.keys[0] ?? '', row]));
@@ -135,6 +151,14 @@ export function searchViewFrom(view: SearchView, answers: Readonly<Record<string
     days: all.map((day) => ({ day, clicks: byDay.get(day)?.clicks ?? 0, impressions: byDay.get(day)?.impressions ?? 0 })),
     queries: now.map((row) => ({ key: row.keys[0] ?? '', ...figures(row), before: figures(earlier.get(row.keys[0] ?? '')) })),
   };
+}
+
+/** Each day of a period with what was found for it, nothing where nothing was. */
+function everyDay(period: Period, rows: readonly Row[]): SearchDayClicks[] {
+  const byDay = new Map(rows.map((row) => [row.keys[0] ?? '', row]));
+  const all: SearchDayClicks[] = [];
+  for (let day = period.start; day <= period.end; day = new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10)) all.push({ day, clicks: byDay.get(day)?.clicks ?? 0, impressions: byDay.get(day)?.impressions ?? 0 });
+  return all;
 }
 
 /** A short, steady name for a page address, for the key a view is kept under. */
