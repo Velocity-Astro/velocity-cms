@@ -11,6 +11,8 @@ import { openSite } from '../../lib/open-site.js';
 import { relativeTime } from '../../lib/relative-time.js';
 import { useMoney, useStageName } from '../Contacts/pipeline.js';
 import { FollowUps } from './FollowUps.js';
+import { PluginBoundary } from '../../plugins/PluginBoundary.js';
+import { usePluginExtensions } from '../../plugins/plugin-editor.js';
 import { useLocale, useMessages } from '../../messages/messages-context.js';
 
 /** How each state is coloured. The words come from the messages. */
@@ -44,6 +46,7 @@ export function HomeScreen({ siteName }: HomeScreenProps) {
   const locale = useLocale();
   const go = useGo();
   const session = useSession();
+  const { homeCards } = usePluginExtensions();
   const types = useContentTypes();
   const lists = useEntriesOfTypes((types.data ?? []).map((type) => ({ type: type.key, limit: PAGE })));
   // What visitors send, and the deals made of it, are for owners and editors.
@@ -157,6 +160,12 @@ export function HomeScreen({ siteName }: HomeScreenProps) {
                 <Stat label={messages.home.drafts} value={number(count((state) => state === 'draft'))} detail={messages.home.draftsDetail} />
                 <Stat label={messages.home.changed} value={number(count((state) => state === 'unpublishedChanges'))} detail={messages.home.changedDetail} />
               </Grid>
+              {/* What plugins put on Home, such as the site's visitors. Each keeps its own fault to itself. */}
+              {homeCards.map((card) => (
+                <PluginBoundary key={`${card.plugin}/${card.id}`}>
+                  <card.Component />
+                </PluginBoundary>
+              ))}
               <Grid columns={readsContacts ? 2 : 1} gap={4}>
                 <Card title={messages.home.byTypeTitle} description={messages.home.byTypeHelp}>
                   {collections.length === 0 ? (

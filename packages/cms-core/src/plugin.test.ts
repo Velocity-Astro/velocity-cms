@@ -280,6 +280,7 @@ describe('a plugin\'s own addresses and store', () => {
       setup(plugin) {
         plugin.routes.add('GET', '/items/:id', async ({ params, query }) => ({ id: params['id'], shout: query['shout'] === 'yes', value: await plugin.store.get(params['id'] ?? '') }));
         plugin.routes.add('PUT', '/items/:id', async ({ params, body }) => plugin.store.set(params['id'] ?? '', body), { requires: 'entry:publish' });
+        plugin.routes.add('GET', '/may', ({ can }) => ({ manage: can('plugin:manage'), read: can('entry:read') }));
         plugin.routes.add('GET', '/broken', () => {
           throw new Error('Out of memory.');
         });
@@ -297,6 +298,12 @@ describe('a plugin\'s own addresses and store', () => {
     expect(await cms.plugins.call(author, 'notes', 'GET', '/items/a', { query: { shout: 'yes' }, body: undefined })).toEqual({ id: 'a', shout: true, value: { text: 'hello' } });
     // What a plugin keeps is its own: the host's notes about it are out of its reach.
     expect(await store.get('notes', 'data:a')).toEqual({ text: 'hello' });
+  });
+
+  it('tells the plugin what the person who asked may do', async () => {
+    await cms.plugins.load([notes()]);
+    expect(await cms.plugins.call(owner, 'notes', 'GET', '/may', none)).toEqual({ manage: true, read: true });
+    expect(await cms.plugins.call(editor, 'notes', 'GET', '/may', none)).toEqual({ manage: false, read: true });
   });
 
   it('asks the person for what the address requires, and has nothing at an address nobody added', async () => {
@@ -460,6 +467,20 @@ describe('secrets', () => {
     await cms.plugins.setSecret(owner, 'mail', 'apiKey', null);
     expect(await context?.secrets.get('apiKey')).toBeUndefined();
     expect((await cms.plugins.settings(owner, 'mail')).secrets[0]?.isSet).toBe(false);
+  });
+
+  it('lets the plugin keep one of its own, sealed and never listed for the editor', async () => {
+    let context: PluginContext | undefined;
+    await cms.plugins.load([mail((plugin) => void (context = plugin))]);
+    await context?.secrets.set('refreshToken', 'rt-secret-1');
+    expect(await context?.secrets.get('refreshToken')).toBe('rt-secret-1');
+    expect(JSON.stringify(await store.list('mail', ''))).not.toContain('rt-secret-1');
+    expect((await cms.plugins.settings(owner, 'mail')).secrets.map((secret) => secret.key)).toEqual(['apiKey']);
+    // An owner cannot write over it from the editor: it is not one the plugin asks them for.
+    await expect(cms.plugins.setSecret(owner, 'mail', 'refreshToken', 'x')).rejects.toBeInstanceOf(NotFoundError);
+    await expect(context?.secrets.set('refreshToken', '')).rejects.toBeInstanceOf(ValidationError);
+    await context?.secrets.remove('refreshToken');
+    expect(await context?.secrets.get('refreshToken')).toBeUndefined();
   });
 
   it('refuses an empty one, one the plugin did not name, and anyone but an owner', async () => {

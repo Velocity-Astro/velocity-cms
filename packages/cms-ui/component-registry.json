@@ -194,6 +194,15 @@
       "uses": []
     },
     {
+      "name": "TrendChart",
+      "layer": "component",
+      "group": "Data",
+      "description": "A run of values over time as a line, with the period before as a dashed line under it.",
+      "example": "<TrendChart label=\"Visitors a day, last 28 days\" points={days} before={previous} legend={{ now: 'Last 28 days', before: 'The 28 days before' }} />",
+      "useInstead": "BarChart for a handful of values or named things; Stat or Table for exact figures.",
+      "uses": []
+    },
+    {
       "name": "Meter",
       "layer": "component",
       "group": "Data",
@@ -206,7 +215,7 @@
       "name": "Stat",
       "layer": "component",
       "group": "Data",
-      "description": "One figure with what it counts, for the top of a dashboard.",
+      "description": "One figure with what it counts, for the top of a dashboard, and how it moved since the period before.",
       "example": "<Stat label=\"Drafts\" value=\"3\" />",
       "useInstead": "Tag for a state; Table past four figures.",
       "uses": []

@@ -49,6 +49,16 @@ export interface PluginEntryPanel {
 }
 
 /**
+ * A part of a plugin's own on the editor's Home, under the figures at the top: what a person
+ * should see first thing, such as how many visitors the site had. It draws its own `ui.Card`,
+ * and draws nothing (`null`) when it has nothing to show the person signed in.
+ */
+export interface PluginHomeCard {
+  readonly id: string;
+  readonly Component: ComponentType;
+}
+
+/**
  * What a plugin's editor file is handed. This is the whole of what a plugin may use in the
  * editor, and every addition is a promise to plugin authors, so add to it deliberately.
  */
@@ -59,13 +69,14 @@ export interface PluginEditorApi {
   /** The editor's design system, so a plugin's screens look and behave like the rest. */
   readonly ui: PluginUi;
   readonly client: PluginEditorClient;
-  /** Addresses in the editor, for a `ui.Link`. */
-  readonly links: { entry(typeKey: string, entryId: string): string };
+  /** Addresses in the editor, for a `ui.Link`. `screen` is one of the plugin's own screens, by its id. */
+  readonly links: { entry(typeKey: string, entryId: string): string; screen(id: string): string };
   readonly register: {
     /** The control for a kind of field the plugin brought, under the name its field type gives as `editor`. */
     control(control: FieldControl): void;
     screen(screen: PluginScreen): void;
     entryPanel(panel: PluginEntryPanel): void;
+    homeCard(card: PluginHomeCard): void;
   };
 }
 
@@ -91,10 +102,14 @@ export interface PlacedScreen extends PluginScreen {
 export interface PlacedPanel extends PluginEntryPanel {
   readonly plugin: string;
 }
+export interface PlacedHomeCard extends PluginHomeCard {
+  readonly plugin: string;
+}
 
 interface Extensions {
   readonly screens: readonly PlacedScreen[];
   readonly panels: readonly PlacedPanel[];
+  readonly homeCards: readonly PlacedHomeCard[];
   /** Why a plugin's editor file added nothing, by plugin. */
   readonly problems: ReadonlyMap<string, string>;
   /** The plugins whose file has been run, or has failed. */
@@ -105,7 +120,7 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
 
 /** Everything plugins have added to this editor. One per app. */
 export class PluginExtensions {
-  #state: Extensions = { screens: [], panels: [], problems: new Map(), settled: new Set() };
+  #state: Extensions = { screens: [], panels: [], homeCards: [], problems: new Map(), settled: new Set() };
   readonly #started = new Set<string>();
   readonly #listeners = new Set<() => void>();
 
@@ -130,6 +145,7 @@ export class PluginExtensions {
       this.#set({
         screens: this.#state.screens.filter((screen) => wanted.has(screen.plugin)),
         panels: this.#state.panels.filter((panel) => wanted.has(panel.plugin)),
+        homeCards: this.#state.homeCards.filter((card) => wanted.has(card.plugin)),
         problems: new Map([...this.#state.problems].filter(([name]) => wanted.has(name))),
         settled: new Set([...this.#state.settled].filter((name) => wanted.has(name))),
       });
@@ -144,6 +160,7 @@ export class PluginExtensions {
   async #run(name: string, { loader, client, controls }: { loader: PluginEditorLoader; client: AdminClient; controls: FieldControls }): Promise<void> {
     const screens: PlacedScreen[] = [];
     const panels: PlacedPanel[] = [];
+    const homeCards: PlacedHomeCard[] = [];
     const named = (what: string, id: unknown) => {
       if (typeof id !== 'string' || !PART.test(id)) throw new Error(`A ${what} needs an id of lower-case letters, digits and dashes, and "${String(id)}" is not one.`);
     };
@@ -157,7 +174,7 @@ export class PluginExtensions {
         put: (path, body) => client.callPlugin(name, 'PUT', path, { body }),
         delete: (path, body) => client.callPlugin(name, 'DELETE', path, { body }),
       },
-      links: { entry: (typeKey, entryId) => paths.entry(typeKey, entryId) },
+      links: { entry: (typeKey, entryId) => paths.entry(typeKey, entryId), screen: (id) => paths.pluginScreen(name, id) },
       register: {
         // A control registered before, when the plugin was last active, is still there.
         control: (control) => void (controls.has(control.type) || controls.register(control)),
@@ -168,6 +185,10 @@ export class PluginExtensions {
         entryPanel: (panel) => {
           named('panel', panel.id);
           panels.push({ ...panel, plugin: name });
+        },
+        homeCard: (card) => {
+          named('card', card.id);
+          homeCards.push({ ...card, plugin: name });
         },
       },
     };
@@ -183,7 +204,7 @@ export class PluginExtensions {
     if (!this.#started.has(name)) return;
     this.#set({
       // A file that failed part of the way adds nothing, so a plugin is never half there.
-      ...(problem === null && { screens: [...this.#state.screens, ...screens], panels: [...this.#state.panels, ...panels] }),
+      ...(problem === null && { screens: [...this.#state.screens, ...screens], panels: [...this.#state.panels, ...panels], homeCards: [...this.#state.homeCards, ...homeCards] }),
       ...(problem !== null && { problems: new Map([...this.#state.problems, [name, problem]]) }),
       settled: new Set([...this.#state.settled, name]),
     });

@@ -17,6 +17,7 @@ export type {
   PluginEditorModule,
   PluginEntryPanel,
   PluginEntryPanelProps,
+  PluginHomeCard,
   PluginScreen,
 } from './plugins/plugin-editor.js';
 export { en, type Messages } from './messages/en.js';
