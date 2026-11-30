@@ -20,7 +20,7 @@ on:
       demo:
         description: Which demo to deploy
         type: choice
-        options: [all, real-estate, restaurant, law-firm, construction, auto-detail, medical-practice, travel, agency, saas, ecommerce-store]
+        options: [all, real-estate, restaurant, law-firm, wedding-planner, construction, auto-detail, medical-practice, travel, agency, saas, ecommerce-store]
         default: all
       reset:
         description: Erase the demo first (everything but its owners) and bring the sample content back
@@ -59,7 +59,7 @@ jobs:
       fail-fast: false
       matrix:
         # Every demo, or the one a run by hand asked for.
-        demo: ${{ fromJSON((github.event_name != 'workflow_dispatch' || inputs.demo == 'all') && '["real-estate", "restaurant", "law-firm", "construction", "auto-detail", "medical-practice", "travel", "agency", "saas", "ecommerce-store"]' || format('["{0}"]', inputs.demo)) }}
+        demo: ${{ fromJSON((github.event_name != 'workflow_dispatch' || inputs.demo == 'all') && '["real-estate", "restaurant", "law-firm", "wedding-planner", "construction", "auto-detail", "medical-practice", "travel", "agency", "saas", "ecommerce-store"]' || format('["{0}"]', inputs.demo)) }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
