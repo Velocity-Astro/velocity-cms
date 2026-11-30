@@ -29,3 +29,4 @@ export const Default: Story = {};
 export const Sorted: Story = { args: { sort: { column: 'title', direction: 'ascending' } } };
 export const RowsThatOpen: Story = { args: { onRowAction: () => undefined } };
 export const Empty: Story = { args: { rows: [], empty: 'No listings yet.' } };
+export const RowsToTick: Story = { args: { selected: ['2'], onSelectionChange: () => undefined, onRowAction: () => undefined } };

@@ -70,3 +70,26 @@ it('has no accessibility violations', async () => {
   const { container } = render(<Table label="Listings" columns={columns} rows={rows} />);
   await expectAccessible(container);
 });
+
+it('ticks rows with their boxes, and every row from the heading, while a press opens a row when none is ticked', async () => {
+  const onSelectionChange = vi.fn();
+  const onRowAction = vi.fn();
+  const user = userEvent.setup();
+  const { rerender } = render(<Table label="Listings" columns={columns} rows={rows} selected={[]} onSelectionChange={onSelectionChange} onRowAction={onRowAction} />);
+  const boxes = screen.getAllByRole('checkbox');
+  expect(boxes).toHaveLength(3);
+  await user.click(boxes[2] as HTMLElement);
+  expect(onSelectionChange).toHaveBeenLastCalledWith(['b']);
+  rerender(<Table label="Listings" columns={columns} rows={rows} selected={['b']} onSelectionChange={onSelectionChange} onRowAction={onRowAction} />);
+  await user.click(screen.getAllByRole('checkbox')[0] as HTMLElement);
+  expect(onSelectionChange).toHaveBeenLastCalledWith(['a', 'b']);
+  // With nothing ticked, a press opens the row; once some are ticked, it ticks it, as in a mail app.
+  rerender(<Table label="Listings" columns={columns} rows={rows} selected={[]} onSelectionChange={onSelectionChange} onRowAction={onRowAction} />);
+  await user.click(screen.getByText('Alder Court'));
+  expect(onRowAction).toHaveBeenLastCalledWith('a');
+});
+
+it('has no accessibility violations with rows to tick', async () => {
+  const { container } = render(<Table label="Listings" columns={columns} rows={rows} selected={['a']} onSelectionChange={() => undefined} />);
+  await expectAccessible(container);
+});

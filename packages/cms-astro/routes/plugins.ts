@@ -3,8 +3,8 @@
  * site's bundler reads the plugin files; it runs when the server starts, before any request.
  */
 import { registerSitePlugins } from '@velocity-astro/cms-astro';
-import plugins from 'virtual:velocity-cms/plugins';
+import plugins, { on } from 'virtual:velocity-cms/plugins';
 
-registerSitePlugins(plugins);
+registerSitePlugins(plugins, on);
 
 export const onRequest = (_context: unknown, next: () => Promise<Response>) => next();

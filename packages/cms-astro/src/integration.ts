@@ -44,6 +44,11 @@ export interface VelocityCmsOptions {
    */
   readonly plugins?: readonly string[];
   /**
+   * Plugins that come with the CMS which this site starts switched on, by name: `['seo']`. An
+   * owner can still switch one off under Plugins, and what they chose stays.
+   */
+  readonly pluginsOn?: readonly string[];
+  /**
    * The content types whose entries are pages one route of the site draws, such as the pages
    * people build in the editor: `['pages']`. Their addresses join the sitemap, search and share
    * images, which otherwise know only the pages the site has files for.
@@ -111,7 +116,7 @@ export default function velocityCms(options: VelocityCmsOptions = {}): AstroInte
         // Entries set to go out at a time are looked for as pages are asked for.
         addMiddleware({ entrypoint: route('due.ts'), order: 'pre' });
         // Loaded with the server, so the plugins are known before the first request.
-        if ((options.plugins ?? []).length > 0) addMiddleware({ entrypoint: route('plugins.ts'), order: 'pre' });
+        if ((options.plugins ?? []).length > 0 || (options.pluginsOn ?? []).length > 0) addMiddleware({ entrypoint: route('plugins.ts'), order: 'pre' });
         injectRoute({ pattern: '/sitemap-live.xml', entrypoint: route('sitemap-live.xml.ts') });
         // Share images are drawn by Velocity's own card drawing. A site without it keeps its own.
         if (fs.existsSync(path.join(root, 'integrations', 'og-images.mjs'))) injectRoute({ pattern: '/og/[...live].png', entrypoint: route('share-image.png.ts') });
@@ -196,7 +201,7 @@ export default function velocityCms(options: VelocityCmsOptions = {}): AstroInte
                     // A path is the project's own file; anything else is a package the site installed.
                     const from = (plugin: string) => (/^\.{0,2}\//.test(plugin) ? path.resolve(root, plugin) : plugin);
                     const names = (options.plugins ?? []).map((plugin, index) => `import plugin${index} from ${JSON.stringify(from(plugin))};`);
-                    return [...names, `export default [${names.map((_, index) => `plugin${index}`).join(', ')}];`].join('\n');
+                    return [...names, `export default [${names.map((_, index) => `plugin${index}`).join(', ')}];`, `export const on = ${JSON.stringify(options.pluginsOn ?? [])};`].join('\n');
                   }
                   if (id === `\0${IMAGES}`) {
                     if (!options.images) return 'export default undefined;';

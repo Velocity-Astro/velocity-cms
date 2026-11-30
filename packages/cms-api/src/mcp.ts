@@ -74,7 +74,7 @@ An idea the blocks cannot show is welcome: a new kind of section is a block in t
 What you write is a draft until it is published. Publishing needs a token that allows it; otherwise tell the person the draft is ready for them to publish in the editor.
 Contacts, deals and what visitors sent are personal data: they are there only when the token allows it, and never belong on a page.
 Plugins an owner activated may add tools of their own, named after the plugin, such as seo_search_opportunities.
-This server publishes skills: the playbook for building a page (cms-build-page), writing and publishing content (cms-write-content), following up on leads (cms-follow-up-leads) and bringing content in (cms-bring-content-in). If your app has not loaded them, read the one for the job before starting it, as a resource: resources/list names them, such as skill://cms-build-page/SKILL.md.`;
+This server publishes skills: the playbook for building a page (cms-build-page), writing and publishing content (cms-write-content), following up on leads (cms-follow-up-leads), bringing content in (cms-bring-content-in) and, while the SEO plugin runs, improving search (cms-improve-search). If your app has not loaded them, read the one for the job before starting it, as a resource: resources/list names them, such as skill://cms-build-page/SKILL.md.`;
 
 export interface McpEndpointOptions {
   readonly cms: Cms;

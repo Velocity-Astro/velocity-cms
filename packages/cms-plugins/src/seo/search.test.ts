@@ -2,10 +2,11 @@ import { createCms, type Actor, type Cms, type ContentTypeDef } from '@velocity-
 import { FakeClock, InMemoryEntryRepository, InMemoryPluginStore, InMemorySchemaRepository, SequentialIds } from '@velocity-astro/cms-core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { catalogue } from '../index.js';
-import { GOOGLE_REVOKE, GOOGLE_TOKEN, SCOPE_ANALYTICS, SCOPE_SEARCH_CONSOLE, SEARCH_CONSOLE } from '../analytics/google.js';
+import { GOOGLE_REVOKE, GOOGLE_TOKEN, SCOPE_ANALYTICS, SCOPE_SEARCH_CONSOLE, SEARCH_CONSOLE, URL_INSPECTION } from '../analytics/google.js';
 import { periodsOf } from '../analytics/reports.js';
 import { searchViewFrom, searchViewQueries } from '../analytics/search.js';
-import type { EntrySearch, SiteSearch } from './plugin.js';
+import type { EntrySearch, Overview, PageRow, SiteSearch } from './plugin.js';
+import { ANTHROPIC_MESSAGES, OPENAI_CHAT } from './writer.js';
 import { byPath, candidateSearches, expectedCtr, missingWords, opportunitiesIn, pathOf, rangeOf, tipsFor, type Line } from './search.js';
 
 const owner: Actor = { kind: 'user', id: 'maya', role: 'owner' };
@@ -96,6 +97,9 @@ describe('the SEO plugin with Google connected under Analytics', () => {
   let cms: Cms;
   let listings: ContentTypeDef;
   let googleCalls: number;
+  /** What was sent to an AI service, and what it answers. */
+  let aiAsked: { url: string; headers: Record<string, string>; body: Record<string, unknown> }[];
+  let aiAnswer: (ids: string[]) => unknown;
   const ids: Record<string, string> = {};
   const call = (plugin: string, actor: Actor, method: string, path: string, input: { query?: Record<string, string>; body?: unknown } = {}) => cms.plugins.call(actor, plugin, method, path, { query: input.query ?? {}, body: input.body });
 
@@ -110,6 +114,7 @@ describe('the SEO plugin with Google connected under Analytics', () => {
       if (dimension === 'date') return { rows: isNow ? [row(periods.now.end, 4, 1200, 4.2)] : [] };
       return { rows: isNow ? [row('farmhouse for sale lakeshore', 2, 600, 3.9)] : [] };
     }
+    if (dimension === 'date') return { rows: isNow ? [row(periods.now.end, 64, 2400, 5)] : [row(periods.before.end, 70, 2300, 4.8)] };
     if (dimension === 'page') {
       return {
         rows: isNow
@@ -122,13 +127,28 @@ describe('the SEO plugin with Google connected under Analytics', () => {
 
   beforeEach(async () => {
     googleCalls = 0;
-    vi.stubGlobal('fetch', async (url: string, init: { body?: string }) => {
+    aiAsked = [];
+    aiAnswer = (asked) => ({ items: asked.map((id) => ({ id, title: 'Written title', description: 'Written description.', reason: 'Says what it is.' })) });
+    vi.stubGlobal('fetch', async (url: string, init: { body?: string; headers?: Record<string, string> }) => {
       const json = (answer: unknown) => new Response(JSON.stringify(answer), { status: 200 });
       if (url === GOOGLE_TOKEN) {
         const form = new URLSearchParams(init.body ?? '');
         return form.get('grant_type') === 'authorization_code' ? json({ access_token: 'ya29.first', refresh_token: '1//refresh', scope: `openid email ${SCOPE_ANALYTICS} ${SCOPE_SEARCH_CONSOLE}` }) : json({ access_token: 'ya29.access' });
       }
       if (url === GOOGLE_REVOKE) return json({});
+      if (url === URL_INSPECTION) {
+        const page = String((JSON.parse(init.body ?? '{}') as { inspectionUrl?: string }).inspectionUrl);
+        return json({ inspectionResult: { indexStatusResult: page.includes('pine') ? { verdict: 'NEUTRAL', coverageState: 'Discovered - currently not indexed' } : { verdict: 'PASS', coverageState: 'Submitted and indexed', lastCrawlTime: '2026-11-20T10:00:00Z' } } });
+      }
+      if (String(url).endsWith('/sitemaps')) return json({ sitemap: [{ path: 'https://example.com/sitemap-index.xml', lastDownloaded: '2026-11-29T00:00:00Z', isPending: false, errors: '0', warnings: '1', contents: [{ type: 'web', submitted: '12' }] }] });
+      if (url === ANTHROPIC_MESSAGES || url === OPENAI_CHAT) {
+        const body = JSON.parse(init.body ?? '{}') as Record<string, unknown>;
+        aiAsked.push({ url, headers: init.headers ?? {}, body });
+        const messages = body['messages'] as { content: string }[];
+        const asked = (JSON.parse(messages[messages.length - 1]?.content ?? '{}') as { pages: { id: string }[] }).pages.map((page) => page.id);
+        const text = JSON.stringify(aiAnswer(asked));
+        return json(url === ANTHROPIC_MESSAGES ? { content: [{ type: 'text', text }], stop_reason: 'end_turn' } : { choices: [{ message: { content: text } }] });
+      }
       if (url === `${SEARCH_CONSOLE}/sites`) return json({ siteEntry: [{ siteUrl: 'sc-domain:example.com', permissionLevel: 'siteOwner' }] });
       if (String(url).includes('/searchAnalytics/query')) {
         googleCalls += 1;
@@ -199,16 +219,105 @@ describe('the SEO plugin with Google connected under Analytics', () => {
   it('gives agents the same, and keeps what they suggest for a person to use', async () => {
     await connectGoogle();
     const agent: Actor = { kind: 'agent', id: 't1', role: 'author', permissions: ['entry:read', 'entry:write'] };
-    expect((await cms.plugins.tools(agent)).map((one) => one.name)).toEqual(['seo_entry_search', 'seo_search_opportunities', 'seo_suggest_search_text']);
+    expect((await cms.plugins.tools(agent)).map((one) => one.name)).toEqual(['seo_audit', 'seo_entry_search', 'seo_search_opportunities', 'seo_suggest_many', 'seo_suggest_search_text']);
     const opportunities = (await cms.plugins.callTool(agent, 'seo_search_opportunities', { days: 30 }))?.result as SiteSearch;
     expect(opportunities.status === 'done' && opportunities.lowCtr[0]?.entry).toMatchObject({ name: 'Oak Lane farmhouse', searchTitle: 'Oak Lane farmhouse' });
     const id = ids['oak-lane'] ?? '';
     await cms.plugins.callTool(agent, 'seo_suggest_search_text', { id, title: 'Oak Lane farmhouse for sale in Lakeshore', reason: 'Answers the search people use most.' });
-    expect(await call('seo', editor, 'GET', `/entries/${id}/suggestion`)).toEqual({ suggestion: { title: 'Oak Lane farmhouse for sale in Lakeshore', reason: 'Answers the search people use most.', at: expect.any(String) } });
+    expect(await call('seo', editor, 'GET', `/entries/${id}/suggestion`)).toEqual({ suggestion: { title: 'Oak Lane farmhouse for sale in Lakeshore', reason: 'Answers the search people use most.', by: 'agent', at: expect.any(String) } });
     // A suggestion changes nothing on the site until a person uses it.
     expect(await call('seo', editor, 'GET', `/entries/${id}`)).toEqual({});
     await expect(cms.plugins.callTool(agent, 'seo_suggest_search_text', { id, reason: 'Nothing else.' })).rejects.toThrow('Suggest a title, a description or both.');
     await call('seo', editor, 'DELETE', `/entries/${id}/suggestion`);
     expect(await call('seo', editor, 'GET', `/entries/${id}/suggestion`)).toEqual({ suggestion: null });
+  });
+  const descriptionOf = () => listings.fields.find((field) => field.key === 'description')?.id ?? '';
+  const LONG = 'A stone farmhouse on four acres by the lake, with a barn and an orchard. Three bedrooms, two baths and a wide porch that faces the water at sunset. Ten minutes from town.';
+
+  it('sums the site up on the Overview: a score, figures, the index, the sitemap and what to do next', async () => {
+    await connectGoogle();
+    let overview = (await call('seo', editor, 'GET', '/overview', { query: { days: '28' } })) as Overview;
+    expect(overview.search.status).toBe('done');
+    if (overview.search.status !== 'done') return;
+    expect(overview.search.totals.clicks).toBe(64);
+    expect(overview.search.points.find((point) => point.name === 'Oak Lane farmhouse')).toMatchObject({ isLow: true, id: ids['oak-lane'] });
+    expect(overview.index).toMatchObject({ status: 'done', pages: 3, checked: 0 });
+    expect(overview.sitemaps).toMatchObject({ status: 'done', sitemaps: [{ path: 'https://example.com/sitemap-index.xml', warnings: 1, addresses: 12 }] });
+    expect(overview.actions.map((action) => action.kind)).toEqual(['write-descriptions', 'rewrite-low-ctr', 'check-index', 'missing-pages']);
+    expect(overview.health.score).toEqual(expect.any(Number));
+    expect(overview.writer).toBe('agent');
+
+    // Google is asked about each published page once, and the answers are kept.
+    expect(await call('seo', editor, 'POST', '/index/check', { body: {} })).toEqual({ checked: 3, waiting: 0 });
+    overview = (await call('seo', editor, 'GET', '/overview', { query: { days: '28' } })) as Overview;
+    expect(overview.index).toMatchObject({ status: 'done', checked: 3, indexed: 2, notIndexed: [{ name: 'Pine cottage', coverage: 'Discovered - currently not indexed' }] });
+    expect(overview.health.parts.map((part) => part.key)).toEqual(['text', 'index', 'clicks', 'trend', 'gaps']);
+    const pages = (await call('seo', editor, 'GET', '/pages')) as { pages: PageRow[] };
+    expect(pages.pages.find((page) => page.id === ids['pine'])).toMatchObject({ path: '/listings/pine/', index: { verdict: 'NEUTRAL' }, search: { clicks: 30 } });
+  });
+
+  it('shortens a long description by rule and leaves the rest for the connected agent, with no AI key', async () => {
+    const elm = ids['elm'] ?? '';
+    const pine = ids['pine'] ?? '';
+    const before = await cms.content.get(owner, elm);
+    await cms.content.update(owner, elm, { data: { ...before.data, [descriptionOf()]: LONG }, expectedRevision: before.revision });
+    expect(await call('seo', editor, 'POST', '/suggest', { body: { ids: [elm, pine], what: 'description' } })).toEqual({ by: 'agent', written: 0, shortened: 1, asked: 1 });
+    const waiting = (await call('seo', editor, 'GET', '/suggestions')) as { suggestions: { id: string; suggestion: { description: string; by: string } }[]; asked: { id: string; what: string }[] };
+    expect(waiting.suggestions).toEqual([expect.objectContaining({ id: elm, suggestion: expect.objectContaining({ by: 'rules', description: 'A stone farmhouse on four acres by the lake, with a barn and an orchard. Three bedrooms, two baths and a wide porch that faces the water at sunset.' }) })]);
+    expect(waiting.asked).toEqual([expect.objectContaining({ id: pine, what: 'description' })]);
+
+    // The agent sees what waits for it, and answers many at once.
+    const agent: Actor = { kind: 'agent', id: 't1', role: 'author', permissions: ['entry:read', 'entry:write'] };
+    const audit = (await cms.plugins.callTool(agent, 'seo_audit', {}))?.result as { asked: { id: string }[]; problems: { id: string }[] };
+    expect(audit.asked.map((one) => one.id)).toEqual([pine]);
+    const answered = (await cms.plugins.callTool(agent, 'seo_suggest_many', { items: [{ id: pine, description: 'A pine cottage in the woods.', reason: 'Plain.' }, { id: 'nope', title: 'x' }] }))?.result as { suggested: number; refused: { id: string }[] };
+    expect(answered).toMatchObject({ suggested: 1, refused: [{ id: 'nope' }] });
+    expect(((await call('seo', editor, 'GET', '/suggestions')) as { asked: unknown[] }).asked).toEqual([]);
+
+    // Nothing is on the site until a person uses it; what they changed wins.
+    await expect(call('seo', agent, 'POST', '/suggestions/use', { body: { items: [{ id: pine }] } })).rejects.toThrow();
+    expect(await call('seo', owner, 'POST', '/suggestions/use', { body: { items: [{ id: pine, description: 'A small pine cottage in the woods.' }, { id: elm }] } })).toEqual({ used: 2 });
+    expect(await call('seo', editor, 'GET', `/entries/${pine}`)).toEqual({ description: 'A small pine cottage in the woods.' });
+    expect(await call('seo', editor, 'GET', `/entries/${elm}`)).toEqual({ description: 'A stone farmhouse on four acres by the lake, with a barn and an orchard. Three bedrooms, two baths and a wide porch that faces the water at sunset.' });
+    expect(((await call('seo', editor, 'GET', '/suggestions')) as { suggestions: unknown[] }).suggestions).toEqual([]);
+  });
+
+  it('writes suggestions with the owner\'s Anthropic or OpenAI key, at one fixed address, and keeps only what was asked about', async () => {
+    const seoField = async (key: string) => (await cms.plugins.settings(owner, 'seo')).fields.find((field) => field.key === key)?.id ?? key;
+    await cms.plugins.setSecret(owner, 'seo', 'aiKey', 'sk-ant-test');
+    const oak = ids['oak-lane'] ?? '';
+    aiAnswer = () => ({ items: [{ id: oak, title: 'Oak Lane farmhouse by the lake', description: 'Four acres.', reason: 'Names the lake.' }, { id: 'someone-else', title: 'x', description: 'y' }] });
+    expect(await call('seo', editor, 'POST', '/suggest', { body: { ids: [oak] } })).toEqual({ by: 'anthropic', written: 1, shortened: 0, asked: 0 });
+    expect(aiAsked[0]).toMatchObject({ url: ANTHROPIC_MESSAGES, headers: { 'x-api-key': 'sk-ant-test', 'anthropic-version': '2023-06-01' }, body: { model: 'claude-opus-5-5', output_config: { format: { type: 'json_schema' } } } });
+    // The page lacks only a description, so only that is asked for and kept.
+    expect(aiAsked[0]?.body['system']).toContain('a search description');
+    expect(await call('seo', editor, 'GET', `/entries/${oak}/suggestion`)).toEqual({ suggestion: { description: 'Four acres.', reason: 'Names the lake.', by: 'anthropic', at: expect.any(String) } });
+
+    await cms.plugins.saveSettings(owner, 'seo', { [await seoField('aiProvider')]: 'openai' });
+    await call('seo', editor, 'POST', '/suggest', { body: { ids: [oak], what: 'title' } });
+    expect(aiAsked[1]).toMatchObject({ url: OPENAI_CHAT, headers: { authorization: 'Bearer sk-ant-test' }, body: { model: 'gpt-5-mini', response_format: { type: 'json_schema' } } });
+
+    // A refusal is said in words an owner can act on, never in the service's own.
+    vi.stubGlobal('fetch', async () => new Response('{"error":"secret detail"}', { status: 401 }));
+    await expect(call('seo', editor, 'POST', '/suggest', { body: { ids: [oak] } })).rejects.toThrow('OpenAI did not accept the API key saved in the SEO plugin.');
+  });
+
+  it('tells the owner in the settings that Google already verified the site, and folds the code away', async () => {
+    let settings = await cms.plugins.settings(owner, 'seo');
+    expect(settings.notes?.['googleVerification']).toBeUndefined();
+    expect(settings.notes?.['descriptionField']?.note).toContain('Listings: "Description" (description)');
+    expect(settings.notes?.['aiModel']).toMatchObject({ folded: true, note: expect.stringContaining('claude-opus-5-5') });
+    await connectGoogle();
+    settings = await cms.plugins.settings(owner, 'seo');
+    expect(settings.notes?.['googleVerification']).toEqual({ note: expect.stringContaining('Search Console lists sc-domain:example.com as verified'), folded: true });
+    expect(settings.notes?.['bingVerification']).toMatchObject({ folded: true, note: expect.stringContaining('Import from Google Search Console') });
+  });
+
+  it('keeps what the share image shows for each page, and puts it in the page\'s head', async () => {
+    const oak = ids['oak-lane'] ?? '';
+    await call('seo', owner, 'PUT', `/entries/${oak}`, { body: { imageAlt: 'The farmhouse from the lake' } });
+    const entry = await cms.content.get(owner, oak);
+    const head = await cms.pages.run({ path: '/listings/oak-lane/', locale: 'en', entry: cms.content.toPublic(listings, entry), type: listings }, { title: 'Oak Lane farmhouse' });
+    expect(head).toMatchObject({ imageAlt: 'The farmhouse from the lake' });
   });
 });

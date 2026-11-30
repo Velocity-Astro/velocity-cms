@@ -73,7 +73,10 @@ Rules:
   reads Search Console with the Google connection an owner made under Analytics; never ask for it twice.
 - **Give agents tools** with `cms.tools.add({ name, title, description, input, run })`: listed over MCP
   as `<plugin>_<name>`, checked against `input`, run as the agent. A tool that would change the site
-  for visitors should leave a suggestion for a person instead.
+  for visitors should leave a suggestion for a person instead. An input can take a list of
+  objects (`{ type: 'list', items: { … }, maxItems }`), so one call can act on many entries.
+- **Explain a setting** with `cms.settings.explain((settings) => ({ key: { note, folded } }))`:
+  a note under a field (what was found, what to keep) and `folded` to tuck an empty one away.
 - A plugin's failure never stops a save or a publish; don't catch and hide errors to "help".
 - To change a page's head, use `pages.head` rules and call `pages.changed()`; nothing else of a
   page is a plugin's.

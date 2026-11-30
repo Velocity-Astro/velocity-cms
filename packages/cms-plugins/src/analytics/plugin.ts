@@ -8,8 +8,11 @@ import {
   GoogleError,
   isAnalyticsProperty,
   isRedirectAddress,
+  inspectPage,
+  isPageOfSite,
   isSearchConsoleSite,
   listProperties,
+  listSitemaps,
   listSites,
   querySearchConsole,
   randomToken,
@@ -19,7 +22,9 @@ import {
   SCOPE_SEARCH_CONSOLE,
   type AnalyticsProperty,
   type GoogleClient,
+  type PageInspection,
   type SearchConsoleSite,
+  type SitemapState,
 } from './google.js';
 import { isSearchView, keyOf, LONGEST_PAGE, searchViewFrom, searchViewQueries, type SearchAnswer } from './search.js';
 import { analyticsRequests, isRange, periodsOf, searchFrom, searchQueries, trafficFrom, type Periods, type RangeDays, type SearchReport, type TrafficReport } from './reports.js';
@@ -93,6 +98,12 @@ const REPORT = 'report2:';
 const OLD_REPORT = 'report:';
 /** Search Console views other plugins read, kept as reports are. */
 const SEARCH = 'search:';
+/** What Google said of one page's place in its index, and the site's sitemaps. */
+const INSPECTED = 'inspected:';
+const SITEMAPS = 'sitemaps';
+/** A page's place in the index changes slowly, and Google answers few of these a day. */
+const INSPECTION_KEPT_MS = 24 * 60 * 60_000;
+const SITEMAPS_KEPT_MS = 60 * 60_000;
 /** How long the owner has on Google's page before the site forgets it asked. */
 const SIGN_IN_FOR_MS = 15 * 60_000;
 /** How long a report is kept before Google is asked again. Google's own figures move slowly. */
@@ -339,7 +350,7 @@ function google(cms: PluginContext) {
         if (!chosenSite) throw new ValidationError('The connected Google account cannot read that Search Console site.', [{ path: ['site'], message: 'Choose one from the list.' }]);
       }
       const { property: _property, site: _site, ...kept } = await connection();
-      await save({ ...kept, ...(chosenProperty && { property: { id: chosenProperty.id, name: chosenProperty.name } }), ...(chosenSite && { site: { url: chosenSite.url } }) });
+      await save({ ...kept, ...(chosenProperty && { property: { id: chosenProperty.id, name: chosenProperty.name } }), ...(chosenSite && { site: { url: chosenSite.url, ...(chosenSite.permission !== '' && { permission: chosenSite.permission }) } }) });
       await clearReports();
       return status(true);
     },
@@ -374,6 +385,55 @@ function google(cms: PluginContext) {
     }
     await cms.store.set(cacheKey, { for: forWhat, at: answer.at, answer });
     return answer;
+  });
+
+  /** The chosen Search Console site, or why there is none. */
+  const chosenSite = async () => {
+    const kept = await connection();
+    const site = kept.site?.url;
+    if (site === undefined) throw new ConflictError('No Search Console site is chosen yet. An owner connects Google and chooses the site under Analytics.');
+    return { site, forWhat: `${site}|${kept.connectedAt ?? ''}` };
+  };
+
+  // What Google knows of one page: whether it is in the index, and why not. Google answers 2,000
+  // of these a day for a site, so each is kept a day. With `kept=1` only what is kept is answered
+  // (`null` when nothing is), so a list of many pages can be shown at once and asked about a few at a time.
+  cms.routes.add('GET', '/inspect', async ({ query }) => {
+    const page = (query['page'] ?? '').trim();
+    if (page === '' || page.length > LONGEST_PAGE || !/^https?:\/\//.test(page)) throw new ValidationError('Name the page by its whole address, starting with https://.', [{ path: ['page'], message: 'A whole address.' }]);
+    const { site, forWhat } = await chosenSite();
+    if (!isPageOfSite(page, site)) throw new ValidationError(`That page is not part of the Search Console site ${site}.`, [{ path: ['page'], message: 'A page of the chosen site.' }]);
+    const cacheKey = `${INSPECTED}${keyOf(page)}`;
+    const cached = await cms.store.get(cacheKey);
+    const fresh = isRecord(cached) && cached['for'] === `${forWhat}|${page}` && typeof cached['at'] === 'string' && Date.now() - Date.parse(cached['at']) < INSPECTION_KEPT_MS;
+    if (fresh && !(query['fresh'] === '1' && Date.now() - Date.parse(String(cached['at'])) > REFRESH_AFTER_MS)) return { inspection: cached['answer'] as PageInspection };
+    if (query['kept'] === '1') return { inspection: null };
+    const inspection = await inspectPage(await token(), site, page);
+    await cms.store.set(cacheKey, { for: `${forWhat}|${page}`, at: inspection.at, answer: inspection });
+    return { inspection };
+  });
+
+  // Every page asked about in the last day, at once, so a list of many pages reads them in one go.
+  cms.routes.add('GET', '/inspected', async () => {
+    const { forWhat } = await chosenSite();
+    const kept = await cms.store.list(INSPECTED);
+    const inspections = Object.values(kept).flatMap((one) =>
+      isRecord(one) && typeof one['for'] === 'string' && one['for'].startsWith(`${forWhat}|`) && typeof one['at'] === 'string' && Date.now() - Date.parse(one['at']) < INSPECTION_KEPT_MS ? [one['answer'] as PageInspection] : [],
+    );
+    return { inspections };
+  });
+
+  // The sitemaps Google has for the site, kept an hour.
+  cms.routes.add('GET', '/sitemaps', async ({ query }) => {
+    const { site, forWhat } = await chosenSite();
+    const cached = await cms.store.get(SITEMAPS);
+    if (isRecord(cached) && cached['for'] === forWhat && typeof cached['at'] === 'string' && Date.now() - Date.parse(cached['at']) < SITEMAPS_KEPT_MS && query['fresh'] !== '1') {
+      return { sitemaps: cached['answer'] as SitemapState[], at: cached['at'] };
+    }
+    const sitemaps = await listSitemaps(await token(), site);
+    const at = new Date().toISOString();
+    await cms.store.set(SITEMAPS, { for: forWhat, at, answer: sitemaps });
+    return { sitemaps, at };
   });
 }
 
