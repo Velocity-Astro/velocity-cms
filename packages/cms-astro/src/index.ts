@@ -52,6 +52,7 @@ export { LIKES_PATH, LikePosts, MAX_LIKE_POST_BYTES, visitorHash, type LikePosts
 export { LIKES_SCRIPT, shareLinks, siteLikePosts, siteLikes, typeLikes, type ShareLinks, type SiteLikes } from './site-likes.js';
 export { menuLinks, type MenuColumn, type MenuLink, type MenuOptions } from './menu.js';
 export { single } from './single.js';
+export { allowEmbeds, resolvedImage, withRichText } from './rich-text.js';
 export type { PageHead } from '@velocity-astro/cms-core';
 export { cmsLoader, type CmsLoaderOptions } from './loader.js';
 export {
