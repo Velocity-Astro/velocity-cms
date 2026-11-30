@@ -283,3 +283,20 @@
     --motion-loop: 0ms;
   }
 }
+
+/*
+ * A site's look in formatted text (RichTextEditor): its sample (`--look`, the template's own colour)
+ * is drawn as it is, but kept readable on the editor's background. Text colours are held dark
+ * enough on light and light enough on dark; words on a highlight are black or white, whichever
+ * the highlight is not. Outside the cascade layers, so they come after `rich-text`.
+ */
+.rich-text [data-colour] {
+  color: oklch(from var(--look, currentColor) min(l, 0.5) c h);
+}
+.dark .rich-text [data-colour] {
+  color: oklch(from var(--look, currentColor) max(l, 0.8) c h);
+}
+.rich-text mark[data-highlight] {
+  background-color: var(--look, var(--background-tertiary));
+  color: oklch(from var(--look, var(--background-tertiary)) calc((0.62 - l) * 100) 0 0);
+}
