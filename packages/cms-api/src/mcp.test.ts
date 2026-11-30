@@ -1,4 +1,4 @@
-import { createCms, toStoredData, tokenPermissions, type Actor, type Cms } from '@velocity-astro/cms-core';
+import { createCms, definePlugin, toStoredData, tokenPermissions, type Actor, type Cms } from '@velocity-astro/cms-core';
 import { FakeClock, InMemoryEntryRepository, InMemorySchemaRepository, SequentialIds } from '@velocity-astro/cms-core/in-memory';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { CmsApi } from './api.js';
@@ -75,6 +75,29 @@ describe('the MCP endpoint', () => {
     authenticator.session = null;
     const response = await api.handle(new Request(`${SITE}/api/cms/mcp`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }));
     expect(response.status).toBe(401);
+  });
+
+  it('serves the tools of a running plugin beside its own, and checks what they are sent', async () => {
+    await cms.plugins.load([
+      definePlugin({
+        name: 'word-count',
+        apiVersion: 1,
+        label: { en: 'Word count' },
+        setup(plugin) {
+          plugin.tools.add({ name: 'count', title: 'Count words', description: 'Counts words.', input: { text: { type: 'string', description: 'The text.', required: true } }, readOnly: true, run: (input) => ({ words: String(input['text']).split(' ').length }) });
+          plugin.tools.add({ name: 'publish', title: 'Publish', description: 'Publishes.', requires: 'entry:publish', run: () => ({ done: true }) });
+        },
+      }),
+    ]);
+    const listed = (await rpc('tools/list')).result?.['tools'] as { name: string; inputSchema: Record<string, unknown>; annotations: { readOnlyHint: boolean } }[];
+    const count = listed.find((one) => one.name === 'word_count_count');
+    expect(count).toMatchObject({ inputSchema: { type: 'object', required: ['text'] }, annotations: { readOnlyHint: true } });
+    // The token may not publish, so it is not offered what needs it.
+    expect(listed.map((one) => one.name)).not.toContain('word_count_publish');
+    expect(await tool('word_count_count', { text: 'one two' })).toEqual({ words: 2 });
+    expect(await tool('word_count_count', {})).toEqual({ refused: expect.stringContaining('Send "text"') });
+    expect(await tool('word_count_publish')).toHaveProperty('refused');
+    expect(await tool('word_count_nothing')).toEqual({ refused: 'There is no tool "word_count_nothing". tools/list names them.' });
   });
 
   it('describes the site and what the token may do', async () => {

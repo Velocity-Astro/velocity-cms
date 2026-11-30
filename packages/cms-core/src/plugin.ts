@@ -117,6 +117,58 @@ export interface PluginTask {
 export type PluginTaskRunner = (payload: unknown, task: { readonly id: string; readonly attempt: number }) => void | Promise<void>;
 
 /** How long after each failed try the next one waits. After the last, the work is given up on. */
+/** One value a plugin's tool takes, described so an agent knows what to send. */
+export interface PluginToolParam {
+  readonly type: 'string' | 'number' | 'boolean';
+  /** What it is, for the agent: what to send and where it comes from. */
+  readonly description: string;
+  readonly required?: boolean;
+  /** For text: the only values it takes. */
+  readonly choices?: readonly string[];
+  /** For a number: the least and the most it takes. */
+  readonly min?: number;
+  readonly max?: number;
+  /** For text: the longest it may be. */
+  readonly maxLength?: number;
+}
+
+/** What a tool is handed when an agent calls it. */
+export interface PluginToolCall {
+  /** Who called it: an agent's token, acting as the person who made it. Pass it to a service to act as them. */
+  readonly actor: Actor;
+  can(permission: Permission): boolean;
+}
+
+/**
+ * A tool an AI agent can call over the site's MCP server, beside the CMS's own. It is listed as
+ * `<plugin>_<name>`, and only while the plugin runs. What it is sent is checked against `input`
+ * before `run` sees it, and whatever `run` returns is handed to the agent as JSON.
+ */
+export interface PluginToolDef {
+  /** Lower-case letters, digits and underscores, starting with a letter. */
+  readonly name: string;
+  readonly title: string;
+  /** What it does and when to use it, for the agent. */
+  readonly description: string;
+  readonly input?: Readonly<Record<string, PluginToolParam>>;
+  /** True for a tool that changes nothing. */
+  readonly readOnly?: boolean;
+  /** What the caller must hold. Reading content, unless it says otherwise. */
+  readonly requires?: Permission;
+  run(input: Readonly<Record<string, unknown>>, call: PluginToolCall): unknown;
+}
+
+/** A plugin's tool as the MCP server lists it. */
+export interface PluginToolInfo {
+  readonly name: string;
+  readonly plugin: string;
+  readonly title: string;
+  readonly description: string;
+  /** What it takes, as JSON Schema. */
+  readonly inputSchema: Record<string, unknown>;
+  readonly readOnly: boolean;
+}
+
 export const TASK_RETRY_AFTER_MS: readonly number[] = [60_000, 5 * 60_000, 30 * 60_000, 2 * 3_600_000, 12 * 3_600_000];
 /** How long a failed piece of work keeps what it carried, so an owner can have it tried again. */
 export const TASK_KEPT_MS = 7 * 24 * 3_600_000;
@@ -202,6 +254,23 @@ export interface PluginContext {
    * it says otherwise). Whatever the handler returns is sent as JSON.
    */
   readonly routes: { add(method: PluginRouteMethod, path: string, handler: PluginRouteHandler, options?: { readonly requires?: Permission }): void };
+  /**
+   * The site's other plugins. `read` asks one of another plugin's own `GET` addresses, as
+   * `actor` (whoever asked this plugin, or its own `actor`), keeping every rule that address
+   * keeps: a plugin builds on what another offers, such as a connection an owner made there,
+   * and never sees its secrets. A plugin that is off or missing is answered as not there
+   * (`NotFoundError`); `isOn` says so beforehand.
+   */
+  readonly plugins: {
+    read(actor: Actor, plugin: string, path: string, query?: Readonly<Record<string, string>>): Promise<unknown>;
+    isOn(plugin: string): Promise<boolean>;
+  };
+  /**
+   * Tools for AI agents, served beside the CMS's own by the site's MCP server (`/api/cms/mcp`),
+   * as `<plugin>_<name>`. A tool holds no rule of its own: it calls the services, or the
+   * plugin's own code, as the agent's actor. See `PluginToolDef`.
+   */
+  readonly tools: { add(tool: PluginToolDef): void };
   readonly schema: SchemaService;
   readonly content: ContentService;
 }
@@ -361,6 +430,8 @@ interface Held {
   readonly registered: Set<string>;
   /** What does each kind of work it defined. */
   readonly runners: Map<string, PluginTaskRunner>;
+  /** The tools it gave agents, by their own name. */
+  readonly tools: Map<string, PluginToolDef>;
 }
 
 /**
@@ -555,6 +626,45 @@ export class PluginHost {
     throw new NotFoundError('Plugin address', `${method} /${name}/${segments.join('/')}`);
   }
 
+  /** The tools of every running plugin that `actor` may call, for the MCP server to list. */
+  async tools(actor: Actor): Promise<PluginToolInfo[]> {
+    await this.#sync();
+    const listed: PluginToolInfo[] = [];
+    for (const held of this.#plugins.values()) {
+      if (held.info.status !== 'on') continue;
+      for (const tool of held.tools.values()) {
+        if (!this.#parts.access.can(actor, tool.requires ?? 'entry:read')) continue;
+        listed.push({ name: toolName(held.info.name, tool.name), plugin: held.info.name, title: tool.title, description: tool.description, inputSchema: inputSchemaOf(tool), readOnly: tool.readOnly === true });
+      }
+    }
+    return listed.sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  /**
+   * Calls a running plugin's tool by the name it is listed under, as `actor`. What is sent is
+   * checked against the tool's `input` first. `null` when no running plugin has a tool of that
+   * name. A refusal the plugin raises on purpose keeps its words; anything else is its fault.
+   */
+  async callTool(actor: Actor, listedName: string, args: unknown): Promise<{ readonly result: unknown } | null> {
+    await this.#sync();
+    for (const held of this.#plugins.values()) {
+      if (held.info.status !== 'on') continue;
+      for (const tool of held.tools.values()) {
+        if (toolName(held.info.name, tool.name) !== listedName) continue;
+        this.#parts.access.require(actor, tool.requires ?? 'entry:read');
+        const input = checkedInput(tool, args);
+        try {
+          return { result: await tool.run(input, { actor, can: (permission) => this.#parts.access.can(actor, permission) }) };
+        } catch (error) {
+          if (error instanceof CmsError) throw error;
+          this.#fault(held.info.name, `tool ${tool.name}`, error);
+          throw new PluginFailedError(`The plugin "${held.info.name}" could not answer. An owner can see what went wrong under Plugins.`);
+        }
+      }
+    }
+    return null;
+  }
+
   /** A plugin's work as it is kept, oldest first. */
   async #tasksOf(name: string): Promise<StoredTask[]> {
     return (await this.#parts.store.list(name, TASK)).map(([, value]) => value).filter(isTask);
@@ -623,7 +733,7 @@ export class PluginHost {
     const fallback = `plugin-${index + 1}`;
     const label = isRecord(given['label']) ? (given['label'] as LocalizedText) : { en: name ?? fallback };
     const refuse = (status: PluginStatus, problem: string, as = name ?? fallback) => {
-      this.#plugins.set(as, { info: { name: as, label, permissions: [], status, hasSettings: false, hasEditor: false, adds: NOTHING_ADDED, problem, faults: 0 }, stops: [], routes: [], fields: [], registered: new Set(), runners: new Map() });
+      this.#plugins.set(as, { info: { name: as, label, permissions: [], status, hasSettings: false, hasEditor: false, adds: NOTHING_ADDED, problem, faults: 0 }, stops: [], routes: [], fields: [], registered: new Set(), runners: new Map(), tools: new Map() });
       this.#parts.onFault?.(as, new Error(problem));
       return null;
     };
@@ -669,6 +779,7 @@ export class PluginHost {
       fields: [],
       registered: new Set(),
       runners: new Map(),
+      tools: new Map(),
     };
     this.#plugins.set(name, held);
     return held;
@@ -695,6 +806,7 @@ export class PluginHost {
     held.stops = [];
     held.routes = [];
     held.runners.clear();
+    held.tools.clear();
     held.info = { ...held.info, adds: NOTHING_ADDED };
   }
 
@@ -880,6 +992,20 @@ export class PluginHost {
       routes: {
         add: (method, path, handler, options) => void held.routes.push({ method, segments: segmentsOf(path), handler, requires: options?.requires ?? 'entry:read' }),
       },
+      plugins: {
+        read: (actor, plugin, path, query = {}) => this.call(actor, plugin, 'GET', path, { query, body: undefined }),
+        isOn: async (plugin) => {
+          await this.#sync();
+          return this.#plugins.get(plugin)?.info.status === 'on';
+        },
+      },
+      tools: {
+        add: (tool) => {
+          const problem = toolProblem(tool);
+          if (problem !== null) throw new ValidationError(`The plugin "${name}" cannot add the tool "${String(tool.name)}": ${problem}`, [{ path: ['tools', String(tool.name)], message: problem }]);
+          held.tools.set(tool.name, tool);
+        },
+      },
       schema,
       content,
     };
@@ -903,4 +1029,74 @@ function capture(pattern: readonly string[], segments: readonly string[]): Recor
     else if (expected !== actual) return null;
   }
   return params;
+}
+
+const TOOL_NAME = /^[a-z][a-z0-9_]{0,47}$/;
+const LONGEST_TOOL_TEXT = 2000;
+
+/** The name a plugin's tool is listed under: the plugin's name first, so no two plugins' tools meet. */
+const toolName = (plugin: string, tool: string) => `${plugin.replace(/-/g, '_')}_${tool}`;
+
+/** What is wrong with a tool a plugin describes, or `null`. */
+function toolProblem(tool: PluginToolDef): string | null {
+  if (!isRecord(tool) || typeof tool.name !== 'string' || !TOOL_NAME.test(tool.name)) return 'its name may hold lower-case letters, digits and underscores, starting with a letter.';
+  if (typeof tool.title !== 'string' || tool.title.trim() === '') return 'it needs a title.';
+  if (typeof tool.description !== 'string' || tool.description.trim() === '') return 'it needs a description that says what it does.';
+  if (typeof tool.run !== 'function') return 'it has no `run` function.';
+  for (const [key, param] of Object.entries(tool.input ?? {})) {
+    if (!/^[a-z][a-zA-Z0-9_]{0,39}$/.test(key)) return `the value "${key}" needs a name of letters, digits and underscores.`;
+    if (!isRecord(param) || !['string', 'number', 'boolean'].includes(param.type)) return `the value "${key}" must be a string, a number or a boolean.`;
+    if (typeof param.description !== 'string' || param.description.trim() === '') return `the value "${key}" needs a description.`;
+  }
+  return null;
+}
+
+/** A tool's input as JSON Schema, for an agent. */
+function inputSchemaOf(tool: PluginToolDef): Record<string, unknown> {
+  const params = Object.entries(tool.input ?? {});
+  const properties = Object.fromEntries(
+    params.map(([key, param]) => [
+      key,
+      {
+        type: param.type === 'number' ? 'number' : param.type,
+        description: param.description,
+        ...(param.choices !== undefined && { enum: [...param.choices] }),
+        ...(param.min !== undefined && { minimum: param.min }),
+        ...(param.max !== undefined && { maximum: param.max }),
+        ...(param.maxLength !== undefined && { maxLength: param.maxLength }),
+      },
+    ]),
+  );
+  const required = params.filter(([, param]) => param.required === true).map(([key]) => key);
+  return { type: 'object', properties, ...(required.length > 0 && { required }), additionalProperties: false };
+}
+
+/** What an agent sent, checked against what the tool takes. Anything else is refused by name. */
+function checkedInput(tool: PluginToolDef, args: unknown): Record<string, unknown> {
+  const given = args === undefined || args === null ? {} : args;
+  if (!isRecord(given) || Array.isArray(given)) throw new ValidationError(`${tool.name} takes an object of named values.`, [{ path: [], message: 'Send an object.' }]);
+  const params = tool.input ?? {};
+  const issues: { path: string[]; message: string }[] = [];
+  for (const key of Object.keys(given)) if (!(key in params)) issues.push({ path: [key], message: `${tool.name} takes no "${key}". It takes: ${Object.keys(params).join(', ') || 'nothing'}.` });
+  const input: Record<string, unknown> = {};
+  for (const [key, param] of Object.entries(params)) {
+    const value = given[key];
+    if (value === undefined || value === null) {
+      if (param.required === true) issues.push({ path: [key], message: `Send "${key}": ${param.description}` });
+      continue;
+    }
+    if (param.type === 'string') {
+      if (typeof value !== 'string') issues.push({ path: [key], message: `"${key}" must be text.` });
+      else if (value.length > (param.maxLength ?? LONGEST_TOOL_TEXT)) issues.push({ path: [key], message: `"${key}" can be at most ${param.maxLength ?? LONGEST_TOOL_TEXT} characters.` });
+      else if (param.choices !== undefined && !param.choices.includes(value)) issues.push({ path: [key], message: `"${key}" must be one of: ${param.choices.join(', ')}.` });
+      else input[key] = value;
+    } else if (param.type === 'number') {
+      if (typeof value !== 'number' || !Number.isFinite(value)) issues.push({ path: [key], message: `"${key}" must be a number.` });
+      else if ((param.min !== undefined && value < param.min) || (param.max !== undefined && value > param.max)) issues.push({ path: [key], message: `"${key}" must be between ${param.min ?? '…'} and ${param.max ?? '…'}.` });
+      else input[key] = value;
+    } else if (typeof value !== 'boolean') issues.push({ path: [key], message: `"${key}" must be true or false.` });
+    else input[key] = value;
+  }
+  if (issues.length > 0) throw new ValidationError(`The arguments are not in the shape ${tool.name} takes. ${issues[0]?.message ?? ''}`, issues);
+  return input;
 }
