@@ -158,8 +158,15 @@ export interface PluginContext {
     remove(key: string): Promise<void>;
     list(prefix: string): Promise<Record<string, unknown>>;
   };
-  /** What the owner saved under one of the plugin's `secrets`, or `undefined` when nothing is. Read it when it is needed. */
-  readonly secrets: { get(key: string): Promise<string | undefined> };
+  /**
+   * Keys and passwords, kept sealed with the site's secret. `get` reads what an owner saved under
+   * one of the plugin's `secrets`, or what the plugin kept itself, and answers `undefined` when
+   * nothing is. `set` and `remove` are for what the plugin is handed by another service, such as
+   * a token it is given when an owner connects an account: one it did not declare in `secrets` is
+   * never listed in the editor, so an owner cannot overwrite it there either. Nothing ever sends
+   * one back to the editor.
+   */
+  readonly secrets: { get(key: string): Promise<string | undefined>; set(key: string, value: string): Promise<void>; remove(key: string): Promise<void> };
   /**
    * The world outside the site. `isPublic` says whether a host's name leads only to public
    * addresses: ask before sending anything to an address a person typed, since a public name can
@@ -205,6 +212,8 @@ export type PluginRouteMethod = 'GET' | 'POST' | 'PUT' | 'DELETE';
 export interface PluginRequest {
   /** The person who asked. Pass it to a service to act as them, with what they may do. */
   readonly actor: Actor;
+  /** Whether the person who asked may do this, such as `plugin:manage`, which only an owner may: to show them what they can change. */
+  can(permission: Permission): boolean;
   /** The parts of the address the path named, such as `id` for `/items/:id`. */
   readonly params: Readonly<Record<string, string>>;
   readonly query: Readonly<Record<string, string>>;
@@ -536,7 +545,7 @@ export class PluginHost {
       if (!params) continue;
       this.#parts.access.require(actor, route.requires);
       try {
-        return await route.handler({ actor, params, query: input.query, body: input.body });
+        return await route.handler({ actor, can: (permission) => this.#parts.access.can(actor, permission), params, query: input.query, body: input.body });
       } catch (error) {
         if (error instanceof CmsError) throw error;
         this.#fault(name, `${method} ${path}`, error);
@@ -807,6 +816,11 @@ export class PluginHost {
       },
       secrets: {
         get: async (key) => this.#seal.open(await store.get(name, `${SECRET}${key}`)),
+        set: async (key, value) => {
+          if (value === '' || value.length > LONGEST_SECRET) throw new ValidationError(`The plugin "${name}" cannot keep "${key}": ${value === '' ? 'it is empty' : `it is longer than ${LONGEST_SECRET} characters`}.`, [{ path: [key], message: value === '' ? 'Fill this in.' : 'This is too long.' }]);
+          await store.set(name, `${SECRET}${key}`, await this.#seal.seal(value));
+        },
+        remove: (key) => store.remove(name, `${SECRET}${key}`),
       },
       net: {
         isPublic: async (host) => {

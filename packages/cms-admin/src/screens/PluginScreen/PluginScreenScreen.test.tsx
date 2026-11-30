@@ -26,7 +26,7 @@ const counter = () =>
   });
 
 /** What that plugin's editor file would do, written as its author would: with what it is handed and nothing else. */
-function counterEditor({ React, ui, client, register }: PluginEditorApi) {
+function counterEditor({ React, ui, client, links, register }: PluginEditorApi) {
   const h = React.createElement;
   function CounterScreen() {
     const [count, setCount] = React.useState<number | null>(null);
@@ -50,6 +50,7 @@ function counterEditor({ React, ui, client, register }: PluginEditorApi) {
     Component: ({ data, type }) => h(ui.Text, null, `${Object.keys(data).length} of ${type.fields.length} fields filled in`),
   });
   register.entryPanel({ id: 'address', title: 'Where it is', pagesOnly: true, Component: ({ type }) => h(ui.Text, null, type.urlPattern ?? '') });
+  register.homeCard({ id: 'today', Component: () => h(ui.Card, { title: 'Counted today', children: h(ui.Link, { href: links.screen('count'), children: 'Open the counter' }) }) });
 }
 
 const editors: PluginEditorLoader = async (name) => {
@@ -136,4 +137,11 @@ it('carries on without a plugin whose editor file cannot be loaded, and tells th
   const row = within(await screen.findByRole('region', { name: /Counter/ }));
   expect(row.getByText('Its part of the editor could not be loaded: The file was not found.')).toBeTruthy();
   expect(screen.queryByRole('link', { name: 'Counter' })).toBeNull();
+});
+
+it('puts a plugin\'s card on Home, with a link to one of its screens', async () => {
+  renderApp('/', site({ plugins: [counter()] }), editors);
+  const link = await screen.findByRole('link', { name: 'Open the counter' });
+  expect(link.getAttribute('href')).toContain('/plugins/counter/count');
+  expect(screen.getByText('Counted today')).toBeTruthy();
 });

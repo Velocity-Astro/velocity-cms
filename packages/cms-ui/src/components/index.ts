@@ -41,3 +41,4 @@ export * from './Tooltip/index.js';
 export type { Space } from './scales.js';
 export * from './Meter/index.js';
 export * from './BarChart/index.js';
+export * from './TrendChart/index.js';
