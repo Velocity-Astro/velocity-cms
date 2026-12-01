@@ -944,6 +944,7 @@ export function RichTextEditor({
   dropped.current = onPasteDropped;
   const embeds = useRef(embedFrom);
   embeds.current = embedFrom;
+  const offersBlocks = useRef(false);
   const [slash, setSlash] = useState<{
     at: number;
     left: number;
@@ -1032,7 +1033,8 @@ export function RichTextEditor({
         changed.current(next);
         // A / typed on an empty line opens the menu of what can be added there.
         const { $from, empty } = current.state.selection;
-        if (empty && $from.parent.type.name === 'paragraph' && $from.parent.textContent === '/' && $from.parentOffset === 1) {
+        // A field that takes no blocks has no menu: its / stays a /.
+        if (offersBlocks.current && empty && $from.parent.type.name === 'paragraph' && $from.parent.textContent === '/' && $from.parentOffset === 1) {
           const box = boxRef.current?.getBoundingClientRect();
           const caret = current.view.coordsAtPos($from.pos);
           if (box)
@@ -1199,6 +1201,8 @@ export function RichTextEditor({
     icon: tool.icon,
     isBlockStyle: true,
   }));
+
+  offersBlocks.current = additions.length + blockStyles.length > 0;
 
   /** Adds what was chosen at the cursor. */
   const add = (id: string) => {

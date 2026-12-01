@@ -4,6 +4,8 @@ Every package is released together under one version. While versions are `0.x`, 
 
 ## Unreleased
 
+- **No empty block menu in a field that takes no blocks.** Typing / in a formatted text field that allows only text formatting (bold, italic, a link) now just types a /, instead of opening a menu of blocks with nothing in it.
+
 ## 0.1.0-beta.34
 
 - **Side panels redesigned.** Every panel that slides in from the side shares one layout: a header that says what it is about (an icon, or the person's initials, a line over the title saying where it belongs, a state such as New or Spam, and a line under it), a body split into titled groups, and a bar of buttons that stays in view, with Delete or Remove set apart at its start. From a tablet up the panel floats inside the window's edge with rounded corners. A submission shows when and where it came and a link to reply above what was sent, each answer keeping its own line breaks; an image shows its details in a framed list; History is a timeline with where the entry stands now marked in orange; a form's settings, a field, a content type's settings and a plugin's settings are grouped under small headings, with each switch's help beside it. Deals, editing a contact, a pipeline's stages and a plugin's activity open as side panels too.
