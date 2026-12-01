@@ -352,6 +352,15 @@ it('opens a menu of blocks when / starts an empty line, and finds one by name', 
   expect(JSON.stringify(last(onChange))).not.toContain('/');
 });
 
+it('opens no menu of blocks in a field that takes none, and keeps the / as typed', async () => {
+  const onChange = vi.fn();
+  render(<Example formats={['bold', 'italic', 'code', 'link']} onChange={onChange} />);
+  await userEvent.click(box());
+  await userEvent.keyboard('/');
+  await waitFor(() => expect(JSON.stringify(last(onChange))).toContain('/'));
+  expect(screen.queryByRole('searchbox', { name: 'Find a block' })).toBeNull();
+});
+
 it('adds a picture of the site chosen in the picker, kept by its name', async () => {
   const onChange = vi.fn();
   const onPickImage = vi.fn(async () => ({
