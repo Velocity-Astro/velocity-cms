@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { inspectionFrom, isPageOfSite, sitemapsFrom } from '../analytics/google.js';
 import { healthOf, trendScore } from './health.js';
 import { actionsFor, plainWords, pointsOf } from './overview.js';
-import { byPath, type Line } from './search.js';
+import { byPath, hostOf, ownHost, type Line } from './search.js';
 import { shortenDescription } from './shorten.js';
 import { answerSchema, instructionsFor, pagesFor, write, writtenFrom, type WritingAsk } from './writer.js';
 
@@ -20,6 +20,25 @@ describe('shortening a description with no AI', () => {
     // A first sentence too short to say much is passed over for whole words.
     expect(shortenDescription('Hi. This is a long description of a page that goes past what search engines show to people.', 60)).toBe('Hi. This is a long description of a page that goes past what');
     expect(shortenDescription('x'.repeat(300), 160)).toBeNull();
+  });
+});
+
+describe('pages of the site\'s own host', () => {
+  it('leaves out the pages of other hosts a domain property covers, whose paths are not this site\'s', () => {
+    const lines = [
+      line('https://example.com/blog/', 10, 400, 3),
+      line('https://www.example.com/cms/', 5, 200, 4),
+      line('https://example.com/about/', 1, 50, 9),
+      line('https://demo.example.com/blog/', 40, 900, 2),
+      line('https://docs.example.com/cms/', 30, 800, 2),
+    ];
+    const entries = new Set(['/blog/', '/cms/', '/about/']);
+    expect(hostOf('https://WWW.Example.com/a/')).toBe('example.com');
+    expect(ownHost(lines, entries)).toBe('example.com');
+    const pages = byPath(lines, ownHost(lines, entries));
+    expect(pages.map((page) => [page.path, page.clicks])).toEqual([['/blog/', 10], ['/cms/', 5], ['/about/', 1]]);
+    expect(ownHost(lines, new Set())).toBeNull();
+    expect(byPath(lines, null)).toHaveLength(3);
   });
 });
 

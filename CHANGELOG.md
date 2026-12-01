@@ -4,6 +4,7 @@ Every package is released together under one version. While versions are `0.x`, 
 
 ## Unreleased
 
+- **The SEO plugin counts only the site's own pages from Search Console.** A domain property holds every subdomain (a demo, the docs), and their pages were matched to this site's entries by path alone, so a demo's /blog/ added its clicks to the real Blog page. Now only the host where the site's entries are found counts.
 - **No empty block menu in a field that takes no blocks.** Typing / in a formatted text field that allows only text formatting (bold, italic, a link) now just types a /, instead of opening a menu of blocks with nothing in it.
 
 ## 0.1.0-beta.34
