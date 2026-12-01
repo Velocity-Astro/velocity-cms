@@ -77,10 +77,44 @@ export interface PageLine extends Figures {
   readonly before: Figures;
 }
 
-/** Google's lines by page, joined where several addresses (http and https, www or not, a #part) lead to one path. */
-export function byPath(lines: readonly Line[]): PageLine[] {
+/** A page's host as the site is known by it: lower case, without a leading "www.". */
+export function hostOf(address: string): string | null {
+  try {
+    return new URL(address).hostname.toLowerCase().replace(/^www\./, '');
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The host the site's own pages are shown at. A Search Console site may cover other hosts too (a
+ * domain property holds every subdomain: a demo, the docs), whose paths are not this site's: the
+ * host at whose paths the most entries have a page is taken, and pages of any other host are left out.
+ */
+export function ownHost(lines: readonly Line[], paths: { has(path: string): boolean }): string | null {
+  const matched = new Map<string, Set<string>>();
+  for (const line of lines) {
+    const host = hostOf(line.key);
+    const path = pathOf(line.key);
+    if (host === null || path === null || !paths.has(path)) continue;
+    matched.set(host, (matched.get(host) ?? new Set()).add(path));
+  }
+  let best: string | null = null;
+  let most = 0;
+  for (const [host, found] of matched) {
+    if (found.size > most) {
+      best = host;
+      most = found.size;
+    }
+  }
+  return best;
+}
+
+/** Google's lines by page, joined where several addresses (http and https, www or not, a #part) lead to one path; with a host, only that host's pages. */
+export function byPath(lines: readonly Line[], host?: string | null): PageLine[] {
   const groups = new Map<string, Line[]>();
   for (const line of lines) {
+    if (host && hostOf(line.key) !== host) continue;
     const path = pathOf(line.key);
     if (path === null) continue;
     groups.set(path, [...(groups.get(path) ?? []), line]);

@@ -3,7 +3,7 @@ import { analyse, type SeoAnalysis, type SeoConfig, type SeoOverrides } from './
 import { seoEditor, type SeoFinding } from './editor.js';
 import { healthOf, type Health } from './health.js';
 import { actionsFor, plainWords, pointsOf, type SeoAction, type SeoPoint } from './overview.js';
-import { byPath, candidateSearches, expectedCtr, LISTED, opportunitiesIn, pathOf, rangeOf, shownEnough, tipsFor, wordsOf, type Figures, type Line, type MissingPage, type Opportunities, type Opportunity, type PageLine, type SearchRange, type Tip } from './search.js';
+import { byPath, candidateSearches, ownHost, expectedCtr, LISTED, opportunitiesIn, pathOf, rangeOf, shownEnough, tipsFor, wordsOf, type Figures, type Line, type MissingPage, type Opportunities, type Opportunity, type PageLine, type SearchRange, type Tip } from './search.js';
 import { shortenDescription } from './shorten.js';
 import { DEFAULT_MODELS, isModelName, isWriter, PAGES_PER_REQUEST, write, WRITER_NAMES, WriterError, WRITERS, type Writer, type WritingPage } from './writer.js';
 
@@ -487,7 +487,7 @@ export const seo = definePlugin({
       if (path === null) return { status: 'no-page' };
       const pages = await searchOf<ViewOfPages>(actor, { view: 'pages', days: String(days) });
       if (!pages.ok) return { status: 'off', message: pages.message };
-      const line = byPath(pages.answer.lines).find((one) => one.path === path);
+      const line = byPath(pages.answer.lines, ownHost(pages.answer.lines, await entriesByPath(actor))).find((one) => one.path === path);
       const page = line && line.address !== '' ? await searchOf<ViewOfPage>(actor, { view: 'page', days: String(days), page: line.address }) : null;
       if (page && !page.ok) return { status: 'off', message: page.message };
       const found = analyse(type, entry.published?.data ?? entry.data, await configOf(cms), writtenOf(await cms.store.get(`${WRITTEN}${entry.id}`)));
@@ -515,7 +515,7 @@ export const seo = definePlugin({
       const pages = await searchOf<ViewOfPages>(actor, { view: 'pages', days: String(days) });
       if (!pages.ok) return pages;
       const entries = await entriesByPath(actor);
-      const lines = byPath(pages.answer.lines).map((line) => {
+      const lines = byPath(pages.answer.lines, ownHost(pages.answer.lines, entries)).map((line) => {
         const own = entries.get(line.path);
         return own ? { ...line, entry: { id: own.entry.id, typeKey: own.type.key, name: nameOf(own.type, own.entry) } } : line;
       });
