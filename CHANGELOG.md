@@ -4,6 +4,8 @@ Every package is released together under one version. While versions are `0.x`, 
 
 ## Unreleased
 
+## 0.1.0-beta.35
+
 - **Runs on Astro 7.5.** The CMS and the starter are built and tested on Astro 7.5 (and `@astrojs/node` 11.2). A site on 7.0 or later still works; upgrading brings Astro's faster rendering of pages made of many components (every page built from sections), a server build that can be moved to another folder or machine after it is made, and the fixes since 7.4.5 (HTML escaping of objects, `allowedDomains` behind a proxy that says `HTTPS`, Cloudflare requests after a cancelled one, `/_image` answering 404 or 502 instead of 500).
 - **Collections say they come from the CMS.** `cmsLoader` and `cmsLiveLoader` describe each collection they feed (`{ velocityCms: { type, read } }`), so a site that turns on Astro 7.5's `experimental.collectionMetadata` finds them with `getCollectionsMetadata()` and `isCmsCollection`, without knowing their names. Without the flag nothing changes.
 - **The SEO plugin counts only the site's own pages from Search Console.** A domain property holds every subdomain (a demo, the docs), and their pages were matched to this site's entries by path alone, so a demo's /blog/ added its clicks to the real Blog page. Now only the host where the site's entries are found counts.
