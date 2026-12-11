@@ -4,6 +4,7 @@ import { sharedConnection, SITE, type ConnectionOptions } from './connection.js'
 import { siteCacheTag } from './hosted.js';
 import { isPreview, withPreviewDraft } from './preview.js';
 import { withRichText } from './rich-text.js';
+import { cmsDescriptors } from './collection-descriptors.js';
 
 export interface CmsLiveLoaderOptions extends ConnectionOptions {
   /** The key of the content type to load, e.g. `listings`. */
@@ -77,6 +78,8 @@ export function cmsLiveLoader(
 
   return {
     name: 'velocity-cms-live',
+    // Found by `getCollectionsMetadata()` where a site turns collection metadata on.
+    descriptors: { ...cmsDescriptors(options.type, 'live') },
 
     async loadCollection({ filter }) {
       try {

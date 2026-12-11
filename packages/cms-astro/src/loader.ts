@@ -2,6 +2,7 @@ import type { Loader } from 'astro/loaders';
 import { isLiveType } from '@velocity-astro/cms-core';
 import { connect, SITE, type ConnectionOptions } from './connection.js';
 import { withRichText } from './rich-text.js';
+import { cmsDescriptors } from './collection-descriptors.js';
 
 export interface CmsLoaderOptions extends ConnectionOptions {
   /** The key of the content type to load, e.g. `listings`. */
@@ -27,6 +28,8 @@ const PAGE_SIZE = 500;
 export function cmsLoader(options: CmsLoaderOptions): Loader {
   return {
     name: 'velocity-cms',
+    // Found by `getCollectionsMetadata()` where a site turns collection metadata on.
+    descriptors: { ...cmsDescriptors(options.type, 'build') },
     async load({ store, parseData, generateDigest, logger }) {
       const { cms, close } = await connect(options);
       try {
