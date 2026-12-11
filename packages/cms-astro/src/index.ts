@@ -55,6 +55,7 @@ export { single } from './single.js';
 export { allowEmbeds, resolvedImage, withRichText } from './rich-text.js';
 export type { PageHead } from '@velocity-astro/cms-core';
 export { cmsLoader, type CmsLoaderOptions } from './loader.js';
+export { isCmsCollection, type CmsCollectionDescriptors } from './collection-descriptors.js';
 export {
   liveAddresses,
   liveCollections,

@@ -14,10 +14,10 @@
     "check:workers": "node cms/check.mjs --workers"
   },
   "dependencies": {
-    "@astrojs/node": "11.1.9",
+    "@astrojs/node": "11.2.0",
     "@velocity-astro/cms-astro": "workspace:*",
     "@velocity-astro/cms-core": "workspace:*",
-    "astro": "7.4.5"
+    "astro": "7.5.0"
   },
   "devDependencies": {
     "@astrojs/cloudflare": "^14.4.9",
