@@ -4,6 +4,9 @@ Every package is released together under one version. While versions are `0.x`, 
 
 ## Unreleased
 
+- **A choice can be taken back.** A form, an entry or a choice that is not required now offers None at the top of its list once something is chosen, so a section's form (or any optional pick) can be emptied again.
+- **The visual editor's bar keeps the page widths in one row.** With a long title and its status beside it, the phone, tablet and desktop buttons no longer stack: the title is cut to fit instead, and "Saved a minute ago" shows from wider windows up.
+
 ## 0.1.0-beta.35
 
 - **Runs on Astro 7.5.** The CMS and the starter are built and tested on Astro 7.5 (and `@astrojs/node` 11.2). A site on 7.0 or later still works; upgrading brings Astro's faster rendering of pages made of many components (every page built from sections), a server build that can be moved to another folder or machine after it is made, and the fixes since 7.4.5 (HTML escaping of objects, `allowedDomains` behind a proxy that says `HTTPS`, Cloudflare requests after a cancelled one, `/_image` answering 404 or 502 instead of 500).

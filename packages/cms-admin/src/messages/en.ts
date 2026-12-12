@@ -206,6 +206,8 @@ export const en = {
     slugHomeDescription: (address: string) => `The page's address on the site: ${address}. The page whose slug is index is the one at the top.`,
     slugPathInvalid: 'Use lowercase letters, numbers and hyphens, with a slash between the parts of a longer address, such as services/roofing.',
     choose: 'Choose one',
+    /** The row of a choice that is not required which clears it. */
+    chooseNone: 'None',
     linkMissing: (slug: string) => `${slug} (not found)`,
     formMissing: 'A form that is no longer here',
     formLoading: 'Loading…',

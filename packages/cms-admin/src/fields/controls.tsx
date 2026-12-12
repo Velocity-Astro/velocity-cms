@@ -134,6 +134,18 @@ const selectSwatches = (field: FieldDef, value: unknown): readonly SwatchPlace[]
   return [{ place: '', field, choices: choices.map((choice) => ({ ...choice, name: (locale: string) => choiceName(field, choice.value, locale) })), chosen: shownSwatch(choices, value), put: (chosen) => chosen }];
 };
 
+/** The id of the row that clears a choice that is not required. No choice of a site can have it. */
+const NONE = '\u0000none';
+
+/**
+ * The rows of a choice, with "None" first when the field is not required and something is chosen, so a
+ * choice made once can be taken back. Choosing it empties the field.
+ */
+function withNone(options: readonly { id: string; label: string }[], field: FieldControlProps['field'], current: unknown, none: string) {
+  return !field.required && current !== undefined && current !== null && current !== '' ? [{ id: NONE, label: none }, ...options] : [...options];
+}
+const cleared = (onChange: (value: unknown) => void) => (id: string) => onChange(id === NONE ? undefined : id);
+
 function SelectControl({ field, label, help, isLabelHidden = false, value, onChange, problem }: FieldControlProps) {
   const messages = useMessages();
   const locale = useLocale();
@@ -157,9 +169,9 @@ function SelectControl({ field, label, help, isLabelHidden = false, value, onCha
       label={label}
       isLabelHidden={isLabelHidden}
       {...(help !== undefined && { description: help })}
-      options={choices.map((choice) => ({ id: choice, label: choiceName(field, choice, locale) }))}
+      options={withNone(choices.map((choice) => ({ id: choice, label: choiceName(field, choice, locale) })), field, value, messages.editor.chooseNone)}
       placeholder={messages.editor.choose}
-      onChange={onChange}
+      onChange={cleared(onChange)}
       isRequired={field.required}
       {...(typeof value === 'string' && { value })}
       {...(problem !== undefined && { errorMessage: problem })}
@@ -242,9 +254,9 @@ function ReferenceControl({ field, label, help, isLabelHidden = false, value, on
     <Select
       label={label}
       isLabelHidden={isLabelHidden}
-      options={missing ? [{ id: current, label: entries.isSuccess ? messages.editor.linkMissing(current) : current }, ...options] : options}
+      options={withNone(missing ? [{ id: current, label: entries.isSuccess ? messages.editor.linkMissing(current) : current }, ...options] : options, field, current, messages.editor.chooseNone)}
       placeholder={messages.editor.choose}
-      onChange={onChange}
+      onChange={cleared(onChange)}
       isRequired={field.required}
       {...(current !== undefined && { value: current })}
       {...(help !== undefined && { description: help })}
@@ -275,9 +287,9 @@ function FormControl({ field, label, help, isLabelHidden = false, value, onChang
     <Select
       label={label}
       isLabelHidden={isLabelHidden}
-      options={missing ? [{ id: current, label: forms.isSuccess ? messages.editor.formMissing : messages.editor.formLoading }, ...options] : options}
+      options={withNone(missing ? [{ id: current, label: forms.isSuccess ? messages.editor.formMissing : messages.editor.formLoading }, ...options] : options, field, current, messages.editor.chooseNone)}
       placeholder={messages.editor.choose}
-      onChange={onChange}
+      onChange={cleared(onChange)}
       isRequired={field.required}
       {...(current !== undefined && { value: current })}
       {...(description !== undefined && { description })}
