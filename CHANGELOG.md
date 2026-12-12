@@ -4,6 +4,8 @@ Every package is released together under one version. While versions are `0.x`, 
 
 ## Unreleased
 
+## 0.1.0-beta.36
+
 - **Deploy to Cloudflare Workers in one command.** `npx velocity-cms deploy cloudflare you@example.com "Your Name"` signs you in to Cloudflare through Wrangler, makes the D1 database and the R2 bucket, fills in `wrangler.jsonc`, keeps the site's secret in `.env.cloudflare`, builds for Workers, deploys, puts the starting content in the empty database and prints a link that signs you in. Run it again to deploy a change. A Velocity site's `wrangler.toml` is moved to `wrangler.jsonc` with the same settings, and the Worker is named with `--name`, or after the site (never Velocity's own `velocity`, so two sites on one account keep their own Workers). `velocity-cms link <email> --cloudflare` prints a new link for the deployed site.
 - **`velocity-cms load <file>`** copies a database, such as a Premium template's `cms/seed.db`, into the site's own empty one, D1 and hosted libSQL included: row by row with every value bound, since D1 takes no file and no statement over 100 KB.
 - **The starter picks Cloudflare with `DEPLOY_TARGET=cloudflare`** (or in Cloudflare's own builds), as Velocity does, in place of a flag only its check knew. Before, building it for Workers needed `CMS_WORKERS=1`, and without it `wrangler deploy` found no Worker.
