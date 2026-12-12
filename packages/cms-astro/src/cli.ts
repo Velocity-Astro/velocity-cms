@@ -1,11 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { AccessTokens, CmsAuth } from '@velocity-astro/cms-auth';
+import { loadDatabaseFile } from '@velocity-astro/cms-db';
 import { CmsError, TOKEN_ROLES, type Actor, type ContentTypeDef, type Role } from '@velocity-astro/cms-core';
 import { installAgentFiles } from './agent-files.js';
 import { checkSite, formatCheck } from './check.js';
 import { CONTENT_COMMANDS, CONTENT_USAGE, parseArgs, runContentCommand, type Parsed } from './cli-content.js';
 import { connect } from './connection.js';
+import { deployToCloudflare, processRunner, readConfig, contentDatabase, REMOTE_CONFIG, SECRET_FILE, writeRemoteConfig, type DataSteps } from './cloudflare.js';
 import { LogMailer } from './editor.js';
 import { initSite, readEnvFile, runScript } from './init.js';
 
@@ -23,10 +25,19 @@ const USAGE = `Usage:
   velocity-cms init [<email> <name>]  Set this site up for the CMS: a secret in .env, the integration in the
                                       Astro config. With an email and a name, also create the first owner.
   velocity-cms owner <email> <name>   Create the site's first owner and print a link that signs them in.
-  velocity-cms link <email>           Print a new sign-in link for someone who already has access.
+  velocity-cms link <email>           Print a new sign-in link for someone who already has access. Add
+                                      --cloudflare for the site deployed to Cloudflare.
   velocity-cms token "<what it is for>" [--role editor|author] [--publish] [--personal-data] [--days n] [--save]
                                       Make an access token for an AI agent or a script. --save writes it to
                                       .env as VELOCITY_CMS_TOKEN instead of printing it.
+  velocity-cms deploy cloudflare [<email> <name>] [--name <worker>] [--url https://example.com] [--content <file>]
+                                      Deploy this site to Cloudflare Workers: makes its D1 database and R2 bucket,
+                                      fills in wrangler.jsonc, keeps the secret in .env.cloudflare, loads the
+                                      starting content (cms/seed.db) into an empty database, builds and deploys.
+                                      With an email and a name, prints a link that signs you in. Run it again to
+                                      deploy a change.
+  velocity-cms load <file>            Copy a database (such as a template's cms/seed.db) into the site's own,
+                                      which must be empty. Add --cloudflare for the database deployed to Cloudflare.
   velocity-cms check [--json]         Check the site against the CMS's rules: live pages, blocks, forms, setup.
   velocity-cms agents                 Bring .agents/cms.md and the cms-* skills up to date with this version.
 
@@ -40,6 +51,9 @@ export async function runCli(args: readonly string[], environment: CliEnvironmen
   const { print } = environment;
   const dir = environment.dir ?? process.cwd();
   const [head] = args;
+  if (head === 'deploy' || head === 'load' || ((head === 'link' || head === 'owner') && args.includes('--cloudflare'))) {
+    return cloudflareCommand(head, parseArgs(args.slice(1)), dir, environment);
+  }
   if (head === 'token' || head === 'check' || head === 'agents' || (head !== undefined && CONTENT_COMMANDS.has(head))) {
     const parsed = parseArgs(args.slice(1));
     if (parsed.flags['help'] === true) {
@@ -200,4 +214,134 @@ function saveEnvValue(dir: string, name: string, value: string): void {
 function ignoresEnv(dir: string): boolean {
   const file = path.join(dir, '.gitignore');
   return fs.existsSync(file) && fs.readFileSync(file, 'utf8').split(/\r?\n/).some((line) => ['.env', '/.env', '.env*'].includes(line.trim()));
+}
+
+/**
+ * Points this process at the D1 database deployed to Cloudflare, as `wrangler.jsonc` names it,
+ * with the secret and address the deployed site has: what `load` and `link --cloudflare` act on.
+ */
+function onCloudflare(dir: string): { secret: string; origin: string; url: string } | string {
+  const config = readConfig(dir);
+  const database = config ? contentDatabase(config) : undefined;
+  if (!config || !database?.database_id) return 'This site is not deployed to Cloudflare yet. Run `velocity-cms deploy cloudflare` first.';
+  const secretFile = path.join(dir, SECRET_FILE);
+  const secret = fs.existsSync(secretFile) ? readEnvFile(fs.readFileSync(secretFile, 'utf8'))['VELOCITY_CMS_SECRET'] : undefined;
+  const origin = config.vars?.['VELOCITY_CMS_ORIGIN'];
+  if (!secret || !origin) return `${secret ? 'The site\'s address (VELOCITY_CMS_ORIGIN under vars in wrangler.jsonc)' : `The deployed site's secret (${SECRET_FILE})`} is missing. Run \`velocity-cms deploy cloudflare\` again.`;
+  process.env.VELOCITY_CMS_WRANGLER_CONFIG = path.relative(process.cwd(), writeRemoteConfig(dir, config)) || REMOTE_CONFIG;
+  process.env.VELOCITY_CMS_SECRET = secret;
+  // Only the database: uploads are not touched from here.
+  delete process.env.VELOCITY_CMS_R2_BUCKET;
+  return { secret, origin, url: `d1:${database.binding}` };
+}
+
+/** The steps `deploy cloudflare` takes on the deployed database, from this computer. */
+function cloudflareData(dir: string, print: (line: string) => void, linkOnly = false): DataSteps {
+  const open = async () => {
+    const target = onCloudflare(dir);
+    if (typeof target === 'string') throw new Error(target);
+    return { target, connection: await connect({ url: target.url }) };
+  };
+  return {
+    load: async (file) => {
+      const { connection } = await open();
+      try {
+        await loadDatabaseFile(file, connection.client);
+        return true;
+      } catch (error) {
+        if (error instanceof CmsError) return false;
+        throw error;
+      } finally {
+        connection.close();
+      }
+    },
+    signIn: async ({ email, name }) => {
+      const { target, connection } = await open();
+      try {
+        const auth = new CmsAuth({ db: connection.db, secret: target.secret, origin: target.origin, siteName: 'Velocity CMS', mailer: new LogMailer(print), access: connection.cms.access });
+        if (linkOnly) return await auth.createSignInLink(email);
+        try {
+          return (await auth.createFirstOwner({ email, name })).link;
+        } catch (error) {
+          // Someone can sign in already: a new link, for someone who has access.
+          if (!(error instanceof CmsError)) throw error;
+          return await auth.createSignInLink(email);
+        }
+      } finally {
+        connection.close();
+      }
+    },
+  };
+}
+
+async function cloudflareCommand(head: string, parsed: Parsed, dir: string, environment: CliEnvironment): Promise<number> {
+  const { print } = environment;
+  const flag = (name: string) => (typeof parsed.flags[name] === 'string' ? (parsed.flags[name] as string) : undefined);
+  try {
+    if (head === 'deploy') {
+      const [target, email, ...name] = parsed.positional;
+      if (target !== 'cloudflare') {
+        print(`Say where to deploy: velocity-cms deploy cloudflare. Cloudflare Workers is the one this command knows.\n\n${USAGE}`);
+        return 1;
+      }
+      if (email && name.length === 0) {
+        print('Give your name after your email, or leave both out.');
+        return 1;
+      }
+      const url = flag('url');
+      const worker = flag('name');
+      const content = flag('content');
+      if (url !== undefined && !/^https:\/\/[a-z0-9.-]+$/i.test(url.replace(/\/$/, ''))) {
+        print('--url is the site\'s address, such as https://example.com.');
+        return 1;
+      }
+      return await deployToCloudflare({
+        dir,
+        print,
+        run: processRunner(dir),
+        data: cloudflareData(dir, print),
+        ...(worker !== undefined && { name: worker }),
+        ...(url !== undefined && { url: url.replace(/\/$/, '') }),
+        ...(content !== undefined && { content }),
+        ...(email && { owner: { email, name: name.join(' ') } }),
+      });
+    }
+    if (head === 'load') {
+      const [file] = parsed.positional;
+      if (!file || !fs.existsSync(path.resolve(dir, file))) {
+        print(`Name the database to load, such as cms/seed.db.\n\n${USAGE}`);
+        return 1;
+      }
+      let url = databaseUrl(dir, environment.env);
+      if (parsed.flags['cloudflare'] === true) {
+        const target = onCloudflare(dir);
+        if (typeof target === 'string') {
+          print(target);
+          return 1;
+        }
+        url = target.url;
+      }
+      const connection = await connect({ url, ...(environment.env.VELOCITY_CMS_DATABASE_TOKEN && { authToken: environment.env.VELOCITY_CMS_DATABASE_TOKEN }) });
+      try {
+        await loadDatabaseFile(path.resolve(dir, file), connection.client, (table, rows) => print(`${table}: ${rows}`));
+        print('Loaded.');
+        return 0;
+      } finally {
+        connection.close();
+      }
+    }
+    // link and owner, for the site deployed to Cloudflare.
+    const [email, ...name] = parsed.positional;
+    if (!email || (head === 'owner' && name.length === 0)) {
+      print(USAGE);
+      return 1;
+    }
+    const link = await cloudflareData(dir, print, head === 'link').signIn({ email, name: name.join(' ') || email.split('@')[0] || email });
+    print(`Open this link to sign in as ${email}. It works once, for 10 minutes:\n\n${link}\n`);
+    return 0;
+  } catch (error) {
+    if (!(error instanceof CmsError) && !(error instanceof Error && /Cloudflare|Wrangler|D1/.test(error.message))) throw error;
+    print(error.message);
+    return 1;
+  }
 }

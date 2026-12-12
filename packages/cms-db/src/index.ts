@@ -15,3 +15,4 @@ export { SqliteMediaRepository } from './media-repository.js';
 export { SqlitePluginStore } from './plugin-store.js';
 export { SqliteSchemaRepository } from './schema-repository.js';
 export { SqliteSearchIndex } from './search-index.js';
+export { loadDatabase, loadDatabaseFile, type LoadOptions, type LoadReport } from './load.js';

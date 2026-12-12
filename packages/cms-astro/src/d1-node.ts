@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 import type { Bound } from './d1-binding.js';
 
 interface Wrangler {
-  getPlatformProxy(options: { environment?: string; persist?: { path: string } }): Promise<{ env: Record<string, unknown>; dispose(): Promise<void> }>;
+  getPlatformProxy(options: { environment?: string; configPath?: string; persist?: { path: string } }): Promise<{ env: Record<string, unknown>; dispose(): Promise<void> }>;
 }
 
 /** Wrangler as the site installed it: it is the site's own tool, and never this package's. */
@@ -29,6 +29,8 @@ let holders = 0;
  * What Wrangler binds under `name` for a program on this computer, or `null` for nothing.
  *
  * `CLOUDFLARE_ENV` names the environment of the Wrangler config to read, as it does for Wrangler.
+ * `VELOCITY_CMS_WRANGLER_CONFIG` is a Wrangler config to read in place of the site's own:
+ * `velocity-cms deploy cloudflare` writes one that marks the deployed database as remote.
  * `VELOCITY_CMS_WRANGLER_STATE` is where local data is kept when it is not `.wrangler/state`:
  * the folder given to `wrangler dev --persist-to`.
  */
@@ -36,9 +38,11 @@ export async function wranglerBinding(name: string): Promise<Bound<unknown> | nu
   if (!proxy) {
     const environment = process.env.CLOUDFLARE_ENV || undefined;
     const state = process.env.VELOCITY_CMS_WRANGLER_STATE || undefined;
+    const configPath = process.env.VELOCITY_CMS_WRANGLER_CONFIG || undefined;
     proxy = siteWrangler().then(({ getPlatformProxy }) =>
       getPlatformProxy({
         ...(environment !== undefined && { environment }),
+        ...(configPath !== undefined && { configPath: path.resolve(configPath) }),
         ...(state !== undefined && { persist: { path: path.join(path.resolve(state), 'v3') } }),
       }),
     );

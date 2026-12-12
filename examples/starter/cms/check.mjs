@@ -25,7 +25,7 @@ const workers = process.argv.includes('--workers');
 const secret = randomBytes(32).toString('base64url');
 // On Workers the database is the D1 binding of wrangler.jsonc and uploads go to its R2 bucket, both kept for this run in a folder of its own.
 const state = path.join(work, 'state');
-const database = workers ? { VELOCITY_CMS_DATABASE_URL: 'd1:DB', VELOCITY_CMS_R2_BUCKET: 'MEDIA', VELOCITY_CMS_WRANGLER_STATE: state, CMS_WORKERS: '1' } : { VELOCITY_CMS_DATABASE_URL: `file:${path.join(work, 'data.db')}` };
+const database = workers ? { VELOCITY_CMS_DATABASE_URL: 'd1:DB', VELOCITY_CMS_R2_BUCKET: 'MEDIA', VELOCITY_CMS_WRANGLER_STATE: state, DEPLOY_TARGET: 'cloudflare' } : { VELOCITY_CMS_DATABASE_URL: `file:${path.join(work, 'data.db')}` };
 const env = { ...process.env, ...database, VELOCITY_CMS_SECRET: secret, VELOCITY_CMS_ORIGIN: origin, SITE_URL: origin, PORT: String(port), HOST: '127.0.0.1' };
 /** A PNG of soft colours with some grain, as a photo saved as a PNG would be: heavy as it is, light as a WebP. */
 function photo(width, height) {

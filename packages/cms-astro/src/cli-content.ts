@@ -12,7 +12,7 @@ export interface Parsed {
 }
 
 /** Flags that take no value. Every other flag takes the word after it. */
-const SWITCHES = new Set(['json', 'publish', 'personal-data', 'save', 'update', 'dry-run', 'help']);
+const SWITCHES = new Set(['json', 'publish', 'personal-data', 'save', 'update', 'dry-run', 'help', 'cloudflare']);
 
 export function parseArgs(args: readonly string[]): Parsed {
   const positional: string[] = [];
