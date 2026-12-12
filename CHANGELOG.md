@@ -7,6 +7,8 @@ Every package is released together under one version. While versions are `0.x`, 
 - **Deploy to Cloudflare Workers in one command.** `npx velocity-cms deploy cloudflare you@example.com "Your Name"` signs you in to Cloudflare through Wrangler, makes the D1 database and the R2 bucket, fills in `wrangler.jsonc`, keeps the site's secret in `.env.cloudflare`, builds for Workers, deploys, puts the starting content in the empty database and prints a link that signs you in. Run it again to deploy a change. `velocity-cms link <email> --cloudflare` prints a new link for the deployed site.
 - **`velocity-cms load <file>`** copies a database, such as a Premium template's `cms/seed.db`, into the site's own empty one, D1 and hosted libSQL included: row by row with every value bound, since D1 takes no file and no statement over 100 KB.
 - **The starter picks Cloudflare with `DEPLOY_TARGET=cloudflare`** (or in Cloudflare's own builds), as Velocity does, in place of a flag only its check knew. Before, building it for Workers needed `CMS_WORKERS=1`, and without it `wrangler deploy` found no Worker.
+- **A choice can be taken back.** A form, an entry or a choice that is not required now offers None at the top of its list once something is chosen, so a section's form (or any optional pick) can be emptied again.
+- **The visual editor's bar keeps the page widths in one row.** With a long title and its status beside it, the phone, tablet and desktop buttons no longer stack: the title is cut to fit instead, and "Saved a minute ago" shows from wider windows up.
 
 ## 0.1.0-beta.35
 

@@ -37,12 +37,15 @@ export const saveBarHeadingVariants = cva('flex min-w-0 items-center gap-3', {
   variants: { hasCenter: { true: 'flex-1 md:flex-none md:shrink', false: 'flex-1 basis-0 md:basis-48' } },
   defaultVariants: { hasCenter: false },
 });
-/** In the middle of the bar, from `md` up: the controls of what is shown, such as the widths of a page. */
-export const saveBarCenterClass = 'hidden min-w-0 flex-1 items-center justify-center md:flex';
+/**
+ * In the middle of the bar, from `md` up: the controls of what is shown, such as the widths of a page. It never
+ * gets narrower than its controls: the title is what is cut when the row is short.
+ */
+export const saveBarCenterClass = 'hidden min-w-fit flex-1 items-center justify-center md:flex';
 export const saveBarTitleClass = 'min-w-0 truncate text-lg font-semibold text-foreground';
 export const saveBarStatusClass = 'flex shrink-0 items-center gap-2 whitespace-nowrap';
-/** The words after the status: from `lg` up, where the row has room. */
-export const saveBarNoteClass = 'sr-only text-sm text-foreground-muted lg:not-sr-only';
+/** The words after the status: from `xl` up, where the row has room beside a long title and its status. */
+export const saveBarNoteClass = 'sr-only text-sm whitespace-nowrap text-foreground-muted xl:not-sr-only';
 /** The buttons, the main one last. */
 export const saveBarActionsClass = 'flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1 md:gap-2';
 

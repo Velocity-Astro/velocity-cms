@@ -53,3 +53,21 @@ it('says where forms are made when the site has none', async () => {
   open(undefined, []);
   expect(await screen.findByText('This site has no forms yet. Make one under Forms.')).toBeTruthy();
 });
+
+it('takes a chosen form back with None when the field is not required', async () => {
+  const user = userEvent.setup();
+  const { client } = open('gone');
+  await user.click(await screen.findByRole('button', { name: /A form that is no longer here.*Form/ }));
+  await user.click(await screen.findByRole('option', { name: 'None' }));
+  expect(await screen.findByRole('button', { name: /Choose one.*Form/ })).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Save draft' }));
+  expect(await screen.findByText('Draft saved')).toBeTruthy();
+  expect((await client.getEntry('n1')).data['f-form']).toBeUndefined();
+});
+
+it('offers no None before anything is chosen', async () => {
+  const user = userEvent.setup();
+  open();
+  await user.click(await screen.findByRole('button', { name: /Choose one.*Form/ }));
+  expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual(['Book a tour', 'Contact us']);
+});
