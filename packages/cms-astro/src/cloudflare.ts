@@ -89,6 +89,7 @@ export interface WranglerConfig {
   d1_databases?: Array<{ binding: string; database_name?: string; database_id?: string; [key: string]: unknown }>;
   r2_buckets?: Array<{ binding: string; bucket_name?: string; [key: string]: unknown }>;
   vars?: Record<string, string>;
+  assets?: Record<string, unknown>;
   [key: string]: unknown;
 }
 
@@ -187,6 +188,12 @@ export function tomlToConfig(text: string): WranglerConfig | null {
   return config as WranglerConfig;
 }
 
+function withoutNotFound(assets: Record<string, unknown>): Record<string, unknown> {
+  const rest = { ...assets };
+  delete rest['not_found_handling'];
+  return rest;
+}
+
 /** The binding a `d1:<binding>` address names. */
 const bindingOf = (url: string | undefined): string | undefined => /^d1:(\w+)$/.exec(url ?? '')?.[1];
 
@@ -215,8 +222,13 @@ export function completeConfig(config: WranglerConfig, given: { name: string; da
     vars['SITE_URL'] = given.url;
   }
   const flags = config.compatibility_flags ?? [];
+  // With a 404 page of its own, Cloudflare answers a browser's visit to any address with no file
+  // itself, before the Worker: the sign-in link and every page drawn on demand would be "not found".
+  // The Worker draws the site's 404 page itself.
+  const assets = config.assets === undefined ? undefined : withoutNotFound(config.assets);
   return {
     ...config,
+    ...(assets !== undefined && { assets }),
     name: given.name,
     compatibility_date: config.compatibility_date ?? COMPATIBILITY_DATE,
     compatibility_flags: flags.includes('nodejs_compat') ? flags : [...flags, 'nodejs_compat'],

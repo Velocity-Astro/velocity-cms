@@ -4,6 +4,8 @@ Every package is released together under one version. While versions are `0.x`, 
 
 ## Unreleased
 
+- **Signing in works on a Velocity site deployed to Workers.** `velocity-cms deploy cloudflare` now takes `not_found_handling` out of the Wrangler config's `assets`: with a 404 page of its own, Cloudflare answered a browser's visit to any address with no file itself, before the Worker, so the sign-in link (and any page drawn on demand) showed "Page not found". The Worker draws the site's 404 page instead. Run the command again on a site deployed with 0.1.0-beta.36.
+
 ## 0.1.0-beta.36
 
 - **Deploy to Cloudflare Workers in one command.** `npx velocity-cms deploy cloudflare you@example.com "Your Name"` signs you in to Cloudflare through Wrangler, makes the D1 database and the R2 bucket, fills in `wrangler.jsonc`, keeps the site's secret in `.env.cloudflare`, builds for Workers, deploys, puts the starting content in the empty database and prints a link that signs you in. Run it again to deploy a change. A Velocity site's `wrangler.toml` is moved to `wrangler.jsonc` with the same settings, and the Worker is named with `--name`, or after the site (never Velocity's own `velocity`, so two sites on one account keep their own Workers). `velocity-cms link <email> --cloudflare` prints a new link for the deployed site.
