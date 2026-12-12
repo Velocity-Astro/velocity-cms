@@ -4,6 +4,8 @@ Every package is released together under one version. While versions are `0.x`, 
 
 ## Unreleased
 
+## 0.1.0-beta.37
+
 - **Signing in works on a Velocity site deployed to Workers.** `velocity-cms deploy cloudflare` now takes `not_found_handling` out of the Wrangler config's `assets`: with a 404 page of its own, Cloudflare answered a browser's visit to any address with no file itself, before the Worker, so the sign-in link (and any page drawn on demand) showed "Page not found". The Worker draws the site's 404 page instead. Run the command again on a site deployed with 0.1.0-beta.36.
 
 ## 0.1.0-beta.36
