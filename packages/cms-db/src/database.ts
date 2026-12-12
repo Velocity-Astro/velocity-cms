@@ -12,6 +12,8 @@ export type Db = LibSQLDatabase<Tables>;
 
 export interface Database {
   readonly db: Db;
+  /** The client underneath, for copying a whole database (`loadDatabase`). */
+  readonly client: Client;
   /** Releases the connection. Call it when a script or a build step is done. */
   close(): void;
 }
@@ -44,5 +46,5 @@ export async function openDatabase(options: DatabaseOptions): Promise<Database> 
   const db = drizzle(client, { schema: tables });
   if (options.client || options.bundledMigrations) await runBundledMigrations(client);
   else await migrate(db, { migrationsFolder: (await import('./migrations-dir.js')).MIGRATIONS });
-  return { db, close: () => client.close() };
+  return { db, client, close: () => client.close() };
 }

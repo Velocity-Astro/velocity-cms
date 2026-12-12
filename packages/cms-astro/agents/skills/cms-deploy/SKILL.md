@@ -40,8 +40,22 @@ Ask the person for every key; never invent one, never commit one, never print on
 ## On Cloudflare Workers (experimental)
 
 With `@astrojs/cloudflare` the CMS is a Worker. Its content is a D1 database and its uploads an R2
-bucket, both reached by binding, with no address and no key. Do this in place of the database and
-bucket settings above:
+bucket, both reached by binding, with no address and no key.
+
+Use the one command first. It does every step below, and deploys again when run again:
+
+```sh
+npx velocity-cms deploy cloudflare <owner email> "<owner name>"   # --url https://<domain> once a domain is on the Worker
+```
+
+It signs in through Wrangler (a browser window: the person's step, not yours), makes the database
+and the bucket, fills in `wrangler.jsonc`, keeps the secret in `.env.cloudflare` (never commit it),
+builds with `DEPLOY_TARGET=cloudflare`, deploys, loads the starting content into the empty database
+(`cms/seed.db` with `velocity-cms load`, or the site's `seed` script) and prints a sign-in link.
+`velocity-cms link <email> --cloudflare` prints another. There is no `main` in the Wrangler config:
+`astro build` writes the Worker, so always build before `wrangler deploy`, from the site's folder.
+
+By hand, in place of the database and bucket settings above:
 
 1. Make them, and bind them in the Wrangler config with `nodejs_compat`:
 

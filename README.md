@@ -74,15 +74,32 @@ A deployed site needs `VELOCITY_CMS_SECRET` and its address (`site` in the Astro
 
 With `@astrojs/cloudflare` as the adapter, the CMS runs as a Worker: the content in a D1 database, uploads in an R2 bucket, both by binding, with no address or keys.
 
+One command does the whole setup, and deploys again when run again:
+
+```sh
+npx velocity-cms deploy cloudflare you@example.com "Your Name"
+```
+
+It signs you in to Cloudflare through Wrangler if you are not yet, installs the adapter and Wrangler if the site lacks them, makes the D1 database and the R2 bucket, fills in `wrangler.jsonc` (bindings and `vars`), makes the site's secret and keeps it in `.env.cloudflare` (out of git), builds for Workers and deploys. The first time, it reads the Worker's `workers.dev` address from the deploy and builds once more with it. Then it puts the starting content in the empty database (a Premium template's `cms/seed.db`, with `velocity-cms load`; or the site's own `seed` script, as the starter has) and prints a link that signs you in at `/admin`. Options: `--name <worker>`, `--url https://your-domain` once a domain is on the Worker, `--content <file>`. `velocity-cms link you@example.com --cloudflare` prints a new link later.
+
+A site picks the Cloudflare adapter with `DEPLOY_TARGET=cloudflare`, which the command sets: Velocity and the starter do it in their Astro config, and Cloudflare's own builds (`WORKERS_CI`) choose it by themselves. A site whose config names only another adapter needs `npx astro add cloudflare` first.
+
+By hand, it comes to this:
+
 ```jsonc
-// wrangler.jsonc
+// wrangler.jsonc. No "main": `astro build` writes the Worker (dist/server/entry.mjs) and the config
+// Wrangler deploys from (dist/server/wrangler.json, found through .wrangler/deploy/config.json).
 {
+  "name": "my-site",
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
   "d1_databases": [{ "binding": "DB", "database_name": "my-site", "database_id": "<from wrangler d1 create>" }],
-  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "my-site-media" }]
+  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "my-site-media" }],
+  "vars": { "VELOCITY_CMS_DATABASE_URL": "d1:DB", "VELOCITY_CMS_R2_BUCKET": "MEDIA", "VELOCITY_CMS_ORIGIN": "https://example.com" }
 }
 ```
+
+Build first, then deploy, from the site's own folder: `astro build`, then `npx wrangler deploy`. Set the secret with `npx wrangler secret put VELOCITY_CMS_SECRET`.
 
 ```sh
 # .env, which a Worker reads while you develop. `npx velocity-cms init` fills these in from the Wrangler config.
@@ -90,14 +107,14 @@ VELOCITY_CMS_DATABASE_URL=d1:DB
 VELOCITY_CMS_R2_BUCKET=MEDIA
 ```
 
-- **The commands work as elsewhere.** `owner`, `link`, `token` and a seed script reach the D1 database through Wrangler, which the site installs: the local one `astro dev` and `wrangler dev` use, or the real one where the Wrangler config marks the binding `"remote": true`.
+- **The commands work as elsewhere.** `owner`, `link`, `token` and a seed script reach the D1 database through Wrangler, which the site installs: the local one `astro dev` and `wrangler dev` use, or the real one where the Wrangler config marks the binding `"remote": true` (or `VELOCITY_CMS_WRANGLER_CONFIG` names a config that does, as `deploy cloudflare` writes in `.wrangler/`).
+- **A starting database is loaded, not copied.** D1 takes no file and no statement over 100 KB, so `velocity-cms load cms/seed.db` copies it row by row, with every value bound, into a database that must be empty.
 - **Pages are kept by Cloudflare's cache**, which every copy of the Worker shares and a publish clears: `cache: { provider: cacheCloudflare() }` from `@astrojs/cloudflare/cache`, in place of `memoryCache()`.
 - **Images are made lighter by Cloudflare's Images binding** (`IMAGES`, which the adapter adds), since the library used elsewhere does not run in a Worker.
-- **For the deployed Worker**, set the secret with `npx wrangler secret put VELOCITY_CMS_SECRET` and the other settings under `vars` in the Wrangler config.
 - **A page built ahead of time with a library a Worker cannot load** (`sharp`, for one) needs `cloudflare({ prerenderEnvironment: 'node' })`, so that it is built in Node.
 - **A save is kept whole or not at all.** D1 holds no transaction open, so each save is sent as one batch, and is refused as a conflict when what it was decided from changed meanwhile.
 
-[`examples/starter`](examples/starter) runs this way with `npm run check:workers`.
+[`examples/starter`](examples/starter) runs this way with `npm run check:workers`, and deploys with `npx velocity-cms deploy cloudflare` from its folder (after `pnpm install && pnpm build` at the repository's root).
 
 ## Working with an AI agent
 

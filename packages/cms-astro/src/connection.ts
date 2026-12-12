@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { createCms, type Actor, type Cms, type NameLookup, type SearchIndex } from '@velocity-astro/cms-core';
 import { AuthTeam } from '@velocity-astro/cms-auth/team';
-import { d1Client, openDatabase, SqliteEntryRepository, SqliteFormRepository, SqliteSubmissionRepository, SqliteContactRepository, SqliteDealRepository, SqlitePipelineStore, SqlitePresenceStore, SqliteLikeStore, SqliteSettingsStore, SqliteCustomFieldsStore, SqliteMediaRepository, SqlitePluginStore, SqliteSchemaRepository, SqliteSearchIndex, type Db } from '@velocity-astro/cms-db';
+import { d1Client, openDatabase, SqliteEntryRepository, SqliteFormRepository, SqliteSubmissionRepository, SqliteContactRepository, SqliteDealRepository, SqlitePipelineStore, SqlitePresenceStore, SqliteLikeStore, SqliteSettingsStore, SqliteCustomFieldsStore, SqliteMediaRepository, SqlitePluginStore, SqliteSchemaRepository, SqliteSearchIndex, type Database, type Db } from '@velocity-astro/cms-db';
 import { d1Binding, inWorker } from './d1-binding.js';
 import { currentSite } from './hosted.js';
 import { siteImageOptimizer } from './site-optimizer.js';
@@ -37,6 +37,8 @@ export interface Connection {
   readonly search: SearchIndex;
   /** The database itself, for the packages that keep their own tables in it, such as sign-in. */
   readonly db: Db;
+  /** The client underneath, for copying a whole database into this one (`velocity-cms load`). */
+  readonly client: Database['client'];
   close(): void;
 }
 
@@ -108,6 +110,7 @@ export async function connect(options: ConnectionOptions): Promise<Connection> {
     cms,
     search: new SqliteSearchIndex(database.db),
     db: database.db,
+    client: database.client,
     close: () => {
       database.close();
       // What was started to reach a D1 database from this computer is let go, so a command can end.
