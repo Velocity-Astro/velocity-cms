@@ -134,6 +134,59 @@ export const workerName = (from: string): string =>
     .replace(/^-+|-+$/g, '')
     .slice(0, 54) || 'velocity-site';
 
+/** The name Velocity's own Wrangler config gives every site, which is no site's own. */
+const STARTER_NAME = 'velocity';
+
+type TomlValue = string | number | boolean | TomlValue[] | { [key: string]: TomlValue };
+
+/** One value of a line of TOML: a string, a number, true or false, or a list of them. Null for anything else. */
+function tomlValue(text: string): TomlValue | null {
+  const value = text.trim();
+  if (/^"(?:[^"\\]|\\.)*"$/.test(value)) return JSON.parse(value) as string;
+  if (/^'[^']*'$/.test(value)) return value.slice(1, -1);
+  if (/^-?\d+(?:\.\d+)?$/.test(value)) return Number(value);
+  if (value === 'true' || value === 'false') return value === 'true';
+  if (value.startsWith('[') && value.endsWith(']')) {
+    const inner = value.slice(1, -1).trim().replace(/,$/, '');
+    if (inner === '') return [];
+    const items = inner.match(/"(?:[^"\\]|\\.)*"|'[^']*'|[^,]+/g)?.map((item) => item.trim()).filter((item) => item !== '');
+    const values = (items ?? []).map(tomlValue);
+    return values.every((item) => item !== null) ? (values as TomlValue[]) : null;
+  }
+  return null;
+}
+
+/**
+ * A wrangler.toml as the same settings in JSON, for the plain shape Velocity ships (keys of
+ * strings, numbers, true or false and lists of them, under the top or a `[table]`). Null when it
+ * holds anything else (`[[lists of tables]]`, inline tables, values over several lines), which a
+ * person moves by hand.
+ */
+export function tomlToConfig(text: string): WranglerConfig | null {
+  const config: Record<string, TomlValue> = {};
+  let table: Record<string, TomlValue> = config;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.replace(/\s+#.*$/, '').replace(/^#.*$/, '').trim();
+    if (line === '') continue;
+    const header = /^\[([A-Za-z0-9_.-]+)\]$/.exec(line)?.[1];
+    if (header !== undefined) {
+      table = config;
+      for (const part of header.split('.')) {
+        const next = table[part] ?? {};
+        if (typeof next !== 'object' || Array.isArray(next)) return null;
+        table[part] = next;
+        table = next;
+      }
+      continue;
+    }
+    const [, key, text] = /^([A-Za-z0-9_-]+)\s*=\s*(.+)$/.exec(line) ?? [];
+    const value = key !== undefined && text !== undefined ? tomlValue(text) : null;
+    if (key === undefined || value === null) return null;
+    table[key] = value;
+  }
+  return config as WranglerConfig;
+}
+
 /** The binding a `d1:<binding>` address names. */
 const bindingOf = (url: string | undefined): string | undefined => /^d1:(\w+)$/.exec(url ?? '')?.[1];
 
@@ -164,7 +217,7 @@ export function completeConfig(config: WranglerConfig, given: { name: string; da
   const flags = config.compatibility_flags ?? [];
   return {
     ...config,
-    name: config.name ?? given.name,
+    name: given.name,
     compatibility_date: config.compatibility_date ?? COMPATIBILITY_DATE,
     compatibility_flags: flags.includes('nodejs_compat') ? flags : [...flags, 'nodejs_compat'],
     d1_databases: databases,
@@ -253,7 +306,13 @@ export async function deployToCloudflare(options: DeployOptions): Promise<number
   // 1. A site, built for Workers.
   const astroConfigFile = ASTRO_CONFIGS.find((file) => fs.existsSync(at(file)));
   if (!astroConfigFile || !fs.existsSync(at('package.json'))) return fail('There is no Astro site here. Run this in the site\'s own folder, where astro.config.mjs and package.json are.');
-  if (fs.existsSync(at('wrangler.toml')) && !fs.existsSync(at(CONFIG_FILE))) return fail('This site\'s Wrangler config is wrangler.toml. Move it to wrangler.jsonc (the same settings, as JSON), then run this again.');
+  if (fs.existsSync(at('wrangler.toml')) && !fs.existsSync(at(CONFIG_FILE))) {
+    const converted = tomlToConfig(fs.readFileSync(at('wrangler.toml'), 'utf8'));
+    if (converted === null) return fail('This site\'s Wrangler config is wrangler.toml, and it holds more than this command can move by itself. Move it to wrangler.jsonc (the same settings, as JSON), then run this again.');
+    fs.writeFileSync(at(CONFIG_FILE), `${JSON.stringify(converted, null, 2)}\n`);
+    fs.renameSync(at('wrangler.toml'), at('wrangler.toml.bak'));
+    print('Moved wrangler.toml to wrangler.jsonc, with the same settings (the old file is kept as wrangler.toml.bak).');
+  }
   const choice = adapterChoice(fs.readFileSync(at(astroConfigFile), 'utf8'));
   if ('problem' in choice) return fail(choice.problem);
   const manifest = JSON.parse(fs.readFileSync(at('package.json'), 'utf8')) as { name?: string; scripts?: Record<string, string>; dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
@@ -276,7 +335,9 @@ export async function deployToCloudflare(options: DeployOptions): Promise<number
 
   // 3. The database and the bucket, made once, and the config that binds them.
   const existing = readConfig(dir) ?? {};
-  const name = workerName(options.name ?? existing.name ?? manifest.name ?? path.basename(dir));
+  // Velocity's own config names every site "velocity": two sites on one account would replace each other.
+  const ownName = existing.name === STARTER_NAME ? undefined : existing.name;
+  const name = workerName(options.name ?? ownName ?? manifest.name ?? path.basename(dir));
   let config = completeConfig(existing, { name, ...(options.url !== undefined && { url: options.url }) });
   const database = contentDatabase(config);
   if (database && isPlaceholder(database.database_id)) {
@@ -350,7 +411,7 @@ export async function deployToCloudflare(options: DeployOptions): Promise<number
     const link = await options.data.signIn(options.owner);
     print(`\nOpen this link to sign in to the editor as ${options.owner.email}. It works once, for 10 minutes:\n\n${link}\n`);
   } else {
-    print('\nTo sign in, run this again with your email and name: velocity-cms deploy cloudflare you@example.com "Your Name"');
+    print('\nTo get a link that signs you in, run: velocity-cms link you@example.com --cloudflare (or, if nobody has an account yet, run this again with your email and name).');
   }
   print(`To deploy a change, run this command again. To put the site on your own domain, add it to the Worker in the Cloudflare dashboard (Settings, Domains & Routes), then run this again with --url https://your-domain.`);
   return 0;

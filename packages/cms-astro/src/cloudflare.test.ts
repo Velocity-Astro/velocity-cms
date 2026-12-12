@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { adapterChoice, completeConfig, deployToCloudflare, readConfig, stripJsonComments, workerName, type Ran, type RunOptions } from './cloudflare.js';
+import { adapterChoice, completeConfig, deployToCloudflare, readConfig, stripJsonComments, tomlToConfig, workerName, type Ran, type RunOptions } from './cloudflare.js';
 
 const ID = '3f2b9c1e-8a4d-4f6e-9b7a-1c2d3e4f5a6b';
 
@@ -119,6 +119,32 @@ describe('velocity-cms deploy cloudflare', () => {
     const seed = calls.find((call) => call.args[1] === 'seed');
     expect(seed?.env).toMatchObject({ VELOCITY_CMS_WRANGLER_CONFIG: '.wrangler/velocity-cms-remote.json', VELOCITY_CMS_DATABASE_URL: 'd1:DB' });
     expect(steps.done).toEqual([]);
+  });
+
+  it('moves Velocity\'s wrangler.toml to wrangler.jsonc and names the Worker after the site, not "velocity"', async () => {
+    const dir = site({ 'wrangler.toml': "# Cloudflare Workers configuration (opt-in)\n#\n#   DEPLOY_TARGET=cloudflare pnpm build\n\nname = \"velocity\"\ncompatibility_date = \"2026-11-01\"\n\n[assets]\ndirectory = \"./dist/client\" # the prerendered site\nnot_found_handling = \"404-page\"\n" });
+    const lines: string[] = [];
+    expect(await deployToCloudflare({ dir, print: (line) => lines.push(line), run: fakeRun().run, data: data().steps })).toBe(0);
+    const config = readConfig(dir);
+    expect(config?.name).toBe('oakhaven-realty');
+    expect(config).toMatchObject({ compatibility_date: '2026-11-01', assets: { directory: './dist/client', not_found_handling: '404-page' } });
+    expect(fs.existsSync(path.join(dir, 'wrangler.toml'))).toBe(false);
+    expect(fs.existsSync(path.join(dir, 'wrangler.toml.bak'))).toBe(true);
+    expect(lines.join('\n')).toContain('Moved wrangler.toml');
+  });
+
+  it('names the Worker, the database and the bucket with --name, whatever the config says', async () => {
+    const dir = site({ 'wrangler.jsonc': JSON.stringify({ name: 'velocity' }) });
+    expect(await deployToCloudflare({ dir, name: 'my-homes', print: () => undefined, run: fakeRun().run, data: data().steps })).toBe(0);
+    const config = readConfig(dir);
+    expect(config?.name).toBe('my-homes');
+    expect(config?.d1_databases?.[0]?.database_name).toBe('my-homes');
+    expect(config?.r2_buckets?.[0]?.bucket_name).toBe('my-homes-media');
+  });
+
+  it('leaves a wrangler.toml it cannot read whole for a person to move', () => {
+    expect(tomlToConfig('name = "a"\n[[d1_databases]]\nbinding = "DB"\n')).toBeNull();
+    expect(tomlToConfig('name = "a"\nflags = ["nodejs_compat", \'x\']\n[vars]\nN = 2\nON = true\n')).toEqual({ name: 'a', flags: ['nodejs_compat', 'x'], vars: { N: 2, ON: true } });
   });
 
   it('names a Worker as Cloudflare takes it', () => {
