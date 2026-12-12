@@ -1,7 +1,11 @@
 import { cva } from 'class-variance-authority';
 import { fieldDescriptionClass, fieldErrorClass, fieldLabelClass } from '../field.js';
 
-export const segmentedClass = 'inline-flex flex-wrap gap-1';
+/** Choices with words wrap onto a second row when they must; icons alone stay in one row, as in a bar. */
+export const segmentedVariants = cva('inline-flex gap-1', {
+  variants: { isIconOnly: { true: 'shrink-0 flex-nowrap', false: 'flex-wrap' } },
+  defaultVariants: { isIconOnly: false },
+});
 
 /** With its words shown, a choice is as wide as they are; with only its icon, it is square. */
 export const segmentedOptionVariants = cva(

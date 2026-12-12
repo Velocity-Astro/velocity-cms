@@ -2,7 +2,7 @@ import type { LucideIcon } from 'lucide-react';
 import { ToggleButton, ToggleButtonGroup } from 'react-aria-components';
 import { Tooltip } from '../Tooltip/index.js';
 import {
-  segmentedClass,
+  segmentedVariants,
   segmentedDescriptionClass,
   segmentedErrorClass,
   segmentedFieldClass,
@@ -45,7 +45,7 @@ export function Segmented({ label, options, selected, onChange, isLabelShown = f
   const group = (
     <ToggleButtonGroup
       aria-label={label}
-      className={segmentedClass}
+      className={segmentedVariants({ isIconOnly: areLabelsHidden && options.every((option) => option.icon !== undefined) })}
       selectionMode="single"
       disallowEmptySelection
       selectedKeys={[selected]}
