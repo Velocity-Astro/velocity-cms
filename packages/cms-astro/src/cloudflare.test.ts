@@ -127,7 +127,9 @@ describe('velocity-cms deploy cloudflare', () => {
     expect(await deployToCloudflare({ dir, print: (line) => lines.push(line), run: fakeRun().run, data: data().steps })).toBe(0);
     const config = readConfig(dir);
     expect(config?.name).toBe('oakhaven-realty');
-    expect(config).toMatchObject({ compatibility_date: '2026-11-01', assets: { directory: './dist/client', not_found_handling: '404-page' } });
+    // Cloudflare's own 404 page would answer a browser before the Worker: the Worker draws it.
+    expect(config).toMatchObject({ compatibility_date: '2026-11-01', assets: { directory: './dist/client' } });
+    expect(config?.assets).not.toHaveProperty('not_found_handling');
     expect(fs.existsSync(path.join(dir, 'wrangler.toml'))).toBe(false);
     expect(fs.existsSync(path.join(dir, 'wrangler.toml.bak'))).toBe(true);
     expect(lines.join('\n')).toContain('Moved wrangler.toml');
