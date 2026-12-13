@@ -25,67 +25,67 @@ case "${DEMO:-}" in
     project=velocity-cms-real-estate-demo
     database=
     site=https://realestate.deployvelocity.com
-    pages="/ /demo/ /es/ /homes-for-sale/ /listings/lakeshore-farmhouse/ /agents/ /why-list-with-us/"
+    pages="/ /es/ /homes-for-sale/ /listings/lakeshore-farmhouse/ /agents/ /why-list-with-us/"
     ;;
   restaurant)
     project=velocity-cms-restaurant-demo
     database=velocity-cms-restaurant-demo
     site=https://restaurant.deployvelocity.com
-    pages="/ /demo/ /es/ /menu/ /evenings/barolo-dinner/ /reserve/ /private-dining/ /gift-cards/"
+    pages="/ /es/ /menu/ /evenings/barolo-dinner/ /reserve/ /private-dining/ /gift-cards/"
     ;;
   law-firm)
     project=velocity-cms-law-firm-demo
     database=velocity-cms-law-firm-demo
     site=https://lawfirm.deployvelocity.com
-    pages="/ /demo/ /es/ /practice-areas/ /practice-areas/family-law/ /attorneys/marian-ashcombe/ /what-to-expect/ /consultation/ /careers/"
+    pages="/ /es/ /practice-areas/ /practice-areas/family-law/ /attorneys/marian-ashcombe/ /what-to-expect/ /consultation/ /careers/"
     ;;
   wedding-planner)
     project=velocity-cms-wedding-planner-demo
     database=velocity-cms-wedding-planner-demo
     site=https://wedding.deployvelocity.com
-    pages="/ /demo/ /es/ /services/ /services/full-planning/ /weddings/ava-and-theo/ /your-journey/ /check-your-date/ /venues/"
+    pages="/ /es/ /services/ /services/full-planning/ /weddings/ava-and-theo/ /your-journey/ /check-your-date/ /venues/"
     ;;
   construction)
     project=velocity-cms-construction-demo
     database=velocity-cms-construction-demo
     site=https://construction.deployvelocity.com
-    pages="/ /demo/ /es/ /services/ /projects/ /projects/ridgeway-house/ /process/ /estimate/ /careers/"
+    pages="/ /es/ /services/ /projects/ /projects/ridgeway-house/ /process/ /estimate/ /careers/"
     ;;
   auto-detail)
     project=velocity-cms-auto-detail-demo
     database=velocity-cms-auto-detail-demo
     site=https://autodetail.deployvelocity.com
-    pages="/ /demo/ /es/ /services/ /packages/ /book/ /results/ /studio/ /visit/ /fleets/"
+    pages="/ /es/ /services/ /packages/ /book/ /results/ /studio/ /visit/ /fleets/"
     ;;
   medical-practice)
     project=velocity-cms-medical-practice-demo
     database=velocity-cms-medical-practice-demo
     site=https://medical.deployvelocity.com
-    pages="/ /demo/ /es/ /services/ /providers/ /new-patients/ /insurance/ /visit/ /book/ /services/primary-care/"
+    pages="/ /es/ /services/ /providers/ /new-patients/ /insurance/ /visit/ /book/ /services/primary-care/"
     ;;
   travel)
     project=velocity-cms-travel-demo
     database=velocity-cms-travel-demo
     site=https://travel.deployvelocity.com
-    pages="/ /demo/ /es/ /journeys/ /journeys/dolomites-hut-to-hut/ /destinations/ /destinations/dolomites/ /about/ /plan-a-trip/ /contact/"
+    pages="/ /es/ /journeys/ /journeys/dolomites-hut-to-hut/ /destinations/ /destinations/dolomites/ /about/ /plan-a-trip/ /contact/"
     ;;
   agency)
     project=velocity-cms-agency-demo
     database=velocity-cms-agency-demo
     site=https://agency.deployvelocity.com
-    pages="/ /demo/ /es/ /work/ /work/halden-coffee/ /services/ /services/brand-identity/ /studio/ /careers/ /contact/"
+    pages="/ /es/ /work/ /work/halden-coffee/ /services/ /services/brand-identity/ /studio/ /careers/ /contact/"
     ;;
   saas)
     project=velocity-cms-saas-demo
     database=velocity-cms-saas-demo
     site=https://saas.deployvelocity.com
-    pages="/ /demo/ /es/ /features/ /features/feature-flags/ /pricing/ /integrations/ /customers/ /changelog/ /docs/quickstart/ /contact/"
+    pages="/ /es/ /features/ /features/feature-flags/ /pricing/ /integrations/ /customers/ /changelog/ /docs/quickstart/ /contact/"
     ;;
   ecommerce-store)
     project=velocity-cms-ecommerce-store-demo
     database=velocity-cms-ecommerce-store-demo
     site=https://store.deployvelocity.com
-    pages="/ /demo/ /es/ /shop/ /shop/outerwear/ /products/glen-rain-shell/ /lookbook/ /lookbook/first-frost/ /stores/ /help/ /cart/ /store-catalog/en.json"
+    pages="/ /es/ /shop/ /shop/outerwear/ /products/glen-rain-shell/ /lookbook/ /lookbook/first-frost/ /stores/ /help/ /cart/ /store-catalog/en.json"
     ;;
   *)
     fail "There is no demo called \"${DEMO:-}\". The demos are real-estate, restaurant, law-firm, wedding-planner, construction, auto-detail, medical-practice, travel, agency, saas and ecommerce-store."

@@ -165,7 +165,9 @@ jobs:
           export CRON_SECRET="$VELOCITY_CMS_SECRET"
           # The CMS reads the shared person as VELOCITY_CMS_DEMO_VISITOR; the demo's door as CMS_DEMO_VISITOR.
           export VELOCITY_CMS_DEMO_VISITOR="$CMS_DEMO_VISITOR"
-          for name in CRON_SECRET CMS_DEMO_VISITOR VELOCITY_CMS_DEMO_VISITOR; do
+          # The site's own address, so a build Vercel makes by itself (a redeploy from its dashboard)
+          # still makes sign-in links for it, and not for https://example.com.
+          for name in CRON_SECRET CMS_DEMO_VISITOR VELOCITY_CMS_DEMO_VISITOR SITE_URL; do
             jq -n --arg key "$name" --arg value "${!name}" '{key: $key, value: $value, type: "encrypted", target: ["production"]}' \
               | curl -fsS -o /dev/null -X POST -H "$auth" -H 'Content-Type: application/json' -d @- \
                 "$api/v10/projects/$project/env?slug=$team&upsert=true"
@@ -228,10 +230,10 @@ jobs:
           done
           grep -i -v '^location:' headers.txt | grep -i -E '^(HTTP/|x-vercel-|x-matched-path|cache-control|content-type|server)' || true
           if grep -i -q '^location:' headers.txt; then echo "It sent the visitor somewhere other than a sign-in link (the shared person may be missing)."; fi
-          if curl -sS "$SITE_URL/demo/" | grep -q 'action="/demo/sign-in"'; then
-            echo "The page at /demo/ offers the editor, so the site knows its visitor."
+          if [ "$(curl -sS -o /dev/null -w '%{http_code}' "$SITE_URL/demo/")" = 302 ]; then
+            echo "The page at /demo/ sends visitors on to the demos page, so the site knows its visitor."
           else
-            echo "The page at /demo/ does not offer the editor, so the site does not know its visitor (CMS_DEMO_VISITOR)."
+            echo "The page at /demo/ does not send visitors on to the demos page, so the site does not know its visitor (CMS_DEMO_VISITOR)."
           fi
           echo "::error::$SITE_URL/demo/sign-in did not send a visitor on to sign in. The lines above say how it answered."
           exit 1
