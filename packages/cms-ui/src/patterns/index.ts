@@ -18,3 +18,4 @@ export * from './CommandPalette/index.js';
 export * from './Outline/index.js';
 export * from './Welcome/index.js';
 export * from './SiteWindow/index.js';
+export * from './DemoBar/index.js';

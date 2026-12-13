@@ -477,6 +477,17 @@
       "uses": []
     },
     {
+      "name": "DemoBar",
+      "layer": "pattern",
+      "group": "Page",
+      "description": "A strip across the top of a public demo's editor: what is being tried, the way back to the site, how to buy it, and a button that hides it.",
+      "example": "<DemoBar label=\"Restaurant template demo\" navLabel=\"This demo\" hideLabel=\"Hide this bar\" onHide={hide} links={links} />",
+      "useInstead": "Toast for a message about what happened.",
+      "uses": [
+        "IconButton"
+      ]
+    },
+    {
       "name": "AppShell",
       "layer": "pattern",
       "group": "Page",

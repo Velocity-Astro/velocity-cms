@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import type { AstroIntegration } from 'astro';
 import { EDITOR_FILE_TYPES } from './admin-files.js';
 import { loadCmsEnv } from './init.js';
+import { demoBarFrom, type DemoBarConfig, type DemoBarOptions } from './demo-bar.js';
 
 const PACKAGE = '@velocity-astro/cms-astro';
 const OPTIONS = 'virtual:velocity-cms/options';
@@ -63,6 +64,12 @@ export interface VelocityCmsOptions {
    * A site of its own leaves this out.
    */
   readonly sites?: string;
+  /**
+   * A strip across the top of the editor for a public demo's shared person (`VELOCITY_CMS_DEMO_VISITOR`): what
+   * is being tried and where else to go, such as the template's page and how to buy it. A site that is no demo
+   * never shows it.
+   */
+  readonly demoBar?: DemoBarOptions;
 }
 
 /**
@@ -102,12 +109,14 @@ export default function velocityCms(options: VelocityCmsOptions = {}): AstroInte
   let clientDir = '';
   let site: string | undefined;
   let root = '';
+  let demoBar: DemoBarConfig | undefined;
   let workers = false;
   return {
     name: PACKAGE,
     hooks: {
       'astro:config:setup': ({ config, command, updateConfig, addMiddleware, injectRoute }) => {
         root = fileURLToPath(config.root);
+        demoBar = options.demoBar && demoBarFrom(options.demoBar);
         // The secret a person put in .env must reach the server that runs here, not only the site's code.
         loadCmsEnv(root, command === 'dev' ? 'development' : 'production');
         // The site a request is for is chosen before anything else looks at it.
@@ -186,7 +195,7 @@ export default function velocityCms(options: VelocityCmsOptions = {}): AstroInte
                 resolveId: (id: string) => (id === OPTIONS || id === MAILER || id === IMAGES || id === PLUGINS || id === SITES ? `\0${id}` : undefined),
                 load: (id: string) => {
                   if (id === `\0${OPTIONS}`) {
-                    const editor = { site, siteName: options.siteName ?? 'Velocity CMS', adminPath: ADMIN_PATH };
+                    const editor = { site, siteName: options.siteName ?? 'Velocity CMS', adminPath: ADMIN_PATH, ...(demoBar && { demoBar }) };
                     return `export default ${JSON.stringify({ unlisted: options.unlisted ?? [], entryPages: options.entryPages ?? [], clientDir, editor })};`;
                   }
                   if (id === `\0${MAILER}`) {

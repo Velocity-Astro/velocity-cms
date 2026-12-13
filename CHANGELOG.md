@@ -4,6 +4,8 @@ Every package is released together under one version. While versions are `0.x`, 
 
 ## Unreleased
 
+- **A public demo's editor can show a strip across the top.** `velocityCms({ demoBar: { label, links } })` gives the demo's shared person (`VELOCITY_CMS_DEMO_VISITOR`) what they are trying, the way back to the site, the editor itself and up to four links of the site's own, such as the template's page and how to buy it (one may be `primary`, in the brand's colour; `secondary` ones are left out on a phone). A link is a path of the site or an `https` address, and a wrong one stops the build with what to change. The visitor can hide it for the tab. Nobody else ever sees it, and a site that is no demo never sends it to the editor. The design system has it as `DemoBar`, and `AppShell` takes it as `banner`.
+
 ## 0.1.0-beta.37
 
 - **Signing in works on a Velocity site deployed to Workers.** `velocity-cms deploy cloudflare` now takes `not_found_handling` out of the Wrangler config's `assets`: with a 404 page of its own, Cloudflare answered a browser's visit to any address with no file itself, before the Worker, so the sign-in link (and any page drawn on demand) showed "Page not found". The Worker draws the site's 404 page instead. Run the command again on a site deployed with 0.1.0-beta.36.

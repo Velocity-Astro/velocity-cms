@@ -6,6 +6,7 @@
  *
  * Add `?signed-out` to the address to start at the sign-in screen, `?dark` for the dark theme, and
  * `?slow` to make every request take a while, to see what each screen shows while it waits.
+ * `?demo` signs in as a public demo's shared person, with the strip a demo shows across the top.
  * `?search` adds a stand-in for Google Search Console (`search-stand-in.ts`) and switches SEO on.
  */
 import '@velocity-astro/cms-ui/styles.css';
@@ -53,7 +54,7 @@ const richListings = (now: Date): Entry[] =>
 document.documentElement.classList.toggle('dark', options.has('dark'));
 
 const client = new MemoryAdminClient({
-  ...(!options.has('signed-out') && { user: sampleUser }),
+  ...(!options.has('signed-out') && { user: options.has('demo') ? { ...sampleUser, demo: true as const } : sampleUser }),
   passkeyUser: sampleUser,
   showUploads: true,
   plugins: [
@@ -107,6 +108,15 @@ createRoot(document.getElementById('root') as HTMLElement).render(
       client={client}
       siteName="Lakeshore Realty"
       basePath="/"
+      {...(options.has('demo') && {
+        demoBar: {
+          label: 'Real Estate template demo',
+          links: [
+            { label: 'Template page', href: 'https://deployvelocity.com/premium/real-estate/', primary: false, secondary: true },
+            { label: 'Buy the template', href: 'https://deployvelocity.com/buy/real-estate/', primary: true, secondary: false },
+          ],
+        },
+      })}
       pluginEditors={async (name) => {
         if (name === 'publish-log') return { default: publishLogEditor } as PluginEditorModule;
         // The text a site would serve at /plugins/seo.js, run as the module it is.

@@ -2,6 +2,7 @@ export { sharedConnection, type Connection, type ConnectionOptions } from './con
 export { AdminFiles, type EditorPageConfig } from './admin-files.js';
 export { EditorHost, LogMailer, type EditorHostOptions } from './editor.js';
 export { default, type VelocityCmsOptions } from './integration.js';
+export { demoBarFrom, type DemoBarConfig, type DemoBarLinkOption, type DemoBarOptions } from './demo-bar.js';
 export { ResendMailer, MailRefusedError, englishMailWords, mailerFromEnv, type MailWords, type ResendMailerOptions, type TestMail } from './resend-mailer.js';
 export { SiteMail, type SiteMailOptions } from './site-mail.js';
 export { mailImage, mailImageUrl, MAIL_IMAGE_PATH } from './mail-image.js';

@@ -1,7 +1,9 @@
-import { screen, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { expect, it } from 'vitest';
+import { MemoryAdminClient } from '../testing/memory-client.js';
 import { renderApp } from '../testing/render-app.js';
+import { AdminApp } from './AdminApp.js';
 import { sampleContentTypes, sampleEntries, sampleForms, sampleSubmissions, sampleUser } from '../testing/sample-content.js';
 
 const signedIn = (role: 'owner' | 'editor' | 'author' = 'owner') => ({
@@ -124,4 +126,41 @@ it('gives an entry of a list the width, with no column of places beside it', asy
   renderApp('/content/listings/e1', { ...signedIn(), contentTypes: [...sampleContentTypes, header] });
   expect((await screen.findAllByRole('button', { name: /Publish/ })).length).toBeGreaterThan(0);
   expect(screen.queryByRole('group', { name: 'Across the site' })).toBeNull();
+});
+
+const demoBar = {
+  label: 'Restaurant template demo',
+  links: [
+    { label: 'Template page', href: 'https://deployvelocity.com/premium/restaurant/', primary: false, secondary: true },
+    { label: 'Buy the template', href: 'https://deployvelocity.com/buy/restaurant/', primary: true, secondary: false },
+  ],
+};
+const demoApp = (demo: boolean) => (
+  <AdminApp
+    client={new MemoryAdminClient({ ...signedIn(), user: { ...sampleUser, ...(demo && { demo: true as const }) } })}
+    siteName="Lakeshore Realty"
+    initialPath="/"
+    demoBar={demoBar}
+  />
+);
+
+it('shows a public demo\'s shared person the way back to the site and how to buy, until they hide it', async () => {
+  sessionStorage.clear();
+  const user = userEvent.setup();
+  render(demoApp(true));
+  const bar = within(await screen.findByRole('navigation', { name: 'This demo' }));
+  expect(screen.getByText('Restaurant template demo')).toBeTruthy();
+  expect(bar.getAllByRole('link').map((link) => link.textContent)).toEqual(['Site', 'Admin', 'Template page', 'Buy the template']);
+  expect(bar.getByRole('link', { name: 'Site' }).getAttribute('href')).toBe('/');
+  expect(bar.getByRole('link', { name: 'Buy the template' }).getAttribute('href')).toBe('https://deployvelocity.com/buy/restaurant/');
+  await user.click(screen.getByRole('button', { name: 'Hide this bar' }));
+  expect(screen.queryByRole('navigation', { name: 'This demo' })).toBeNull();
+  sessionStorage.clear();
+});
+
+it('shows the demo\'s strip to nobody else', async () => {
+  sessionStorage.clear();
+  render(demoApp(false));
+  await screen.findByRole('navigation', { name: 'Main' });
+  expect(screen.queryByRole('navigation', { name: 'This demo' })).toBeNull();
 });

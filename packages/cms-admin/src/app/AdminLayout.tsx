@@ -1,4 +1,4 @@
-import { AppShell, LoadingMark, dismissToasts, toast, type AppShellNavGroup, type AppShellNavItem, type CommandItem } from '@velocity-astro/cms-ui';
+import { AppShell, DemoBar, LoadingMark, dismissToasts, toast, type AppShellNavGroup, type AppShellNavItem, type CommandItem } from '@velocity-astro/cms-ui';
 import { Blocks, Contact, HandCoins, House, Images, Inbox, KeyRound, Layers, LogOut, Plus, Puzzle, Settings, Shapes, Trash2, UserRound, Users } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router';
@@ -11,6 +11,7 @@ import { blockIcon } from '../fields/block-icons.js';
 import { useLocale, useMessages } from '../messages/messages-context.js';
 import { holdBoot } from '../lib/boot.js';
 import { useLoadPluginEditors, usePluginExtensions } from '../plugins/plugin-editor.js';
+import type { EditorDemoBar } from './demo-bar.js';
 import { paths } from './paths.js';
 import { ErrorState } from './RequestState.js';
 import { PasskeysDialog } from './PasskeysDialog.js';
@@ -19,6 +20,8 @@ import { SearchPalette } from './SearchPalette.js';
 export interface AdminLayoutProps {
   /** The site's name, shown at the top of the sidebar. */
   readonly siteName: string;
+  /** The strip across the top for a public demo's shared person, as the site describes it. Shown only to them. */
+  readonly demoBar?: EditorDemoBar;
 }
 
 /** The frame around every signed-in screen. Sends anyone who is not signed in to the sign-in screen. */
@@ -35,7 +38,18 @@ function toldOfDemo(): boolean {
   return false;
 }
 
-export function AdminLayout({ siteName }: AdminLayoutProps) {
+const DEMO_BAR_HIDDEN = 'velocity-cms:demo-bar-hidden';
+
+/** Whether the demo's strip was hidden in this tab. It stays hidden until the tab is closed. */
+function demoBarWasHidden(): boolean {
+  try {
+    return sessionStorage.getItem(DEMO_BAR_HIDDEN) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function AdminLayout({ siteName, demoBar }: AdminLayoutProps) {
   const messages = useMessages();
   const locale = useLocale();
   const location = useLocation();
@@ -64,6 +78,15 @@ export function AdminLayout({ siteName }: AdminLayoutProps) {
   useEffect(() => {
     if (isDemo && !toldOfDemo()) toast({ title: messages.app.demoWelcome, description: messages.app.demoWelcomeDescription });
   }, [isDemo, messages]);
+  const [isDemoBarHidden, setDemoBarHidden] = useState(demoBarWasHidden);
+  const hideDemoBar = () => {
+    setDemoBarHidden(true);
+    try {
+      sessionStorage.setItem(DEMO_BAR_HIDDEN, '1');
+    } catch {
+      // Nothing to remember it in: it is back on the next page.
+    }
+  };
 
   // What plugins add is fetched once someone is signed in, and the frame waits for it, so no
   // screen is drawn before a plugin's control for one of its fields is there.
@@ -219,6 +242,30 @@ export function AdminLayout({ siteName }: AdminLayoutProps) {
         menuLabel={messages.app.openMenu}
         skipLabel={messages.app.skipToContent}
         nav={nav}
+        {...(isDemo &&
+          demoBar !== undefined &&
+          !isDemoBarHidden && {
+            banner: (
+              <DemoBar
+                label={demoBar.label}
+                navLabel={messages.app.demoBarLinks}
+                hideLabel={messages.app.demoBarHide}
+                onHide={hideDemoBar}
+                links={[
+                  // The site, by its home page: never through the editor's router.
+                  { id: 'site', label: messages.app.demoBarSite, href: '/' },
+                  { id: 'admin', label: messages.app.demoBarAdmin, href: window.location.pathname, isCurrent: true },
+                  ...demoBar.links.map((link, index) => ({
+                    id: `link-${index}`,
+                    label: link.label,
+                    href: link.href,
+                    isPrimary: link.primary,
+                    isSecondary: link.secondary,
+                  })),
+                ]}
+              />
+            ),
+          })}
         // Home opens on its own greeting and puts nothing in the bar, so it has none: the search is Ctrl or Command with K.
         isBarHidden={location.pathname === paths.home}
         search={{

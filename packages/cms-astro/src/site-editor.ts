@@ -3,6 +3,7 @@ import { ConflictError, type ImageLibrary } from '@velocity-astro/cms-core';
 import { sharedConnection } from './connection.js';
 import { EditorHost, LogMailer } from './editor.js';
 import { currentSite } from './hosted.js';
+import type { DemoBarConfig } from './demo-bar.js';
 import { demoVisitor } from './demo.js';
 import { SiteMail } from './site-mail.js';
 import { siteBrandNow, siteNameNow } from './site-name.js';
@@ -20,6 +21,8 @@ export interface SiteEditorSettings {
   readonly mailer?: Mailer | undefined;
   /** The site's images, for image fields. Without them there are none to choose from. */
   readonly images?: ImageLibrary | undefined;
+  /** The strip a public demo's editor shows across the top (`velocityCms({ demoBar })`). */
+  readonly demoBar?: DemoBarConfig | undefined;
 }
 
 /** The editor cannot be served until the site's settings are completed. The message says how. */
@@ -114,6 +117,8 @@ async function createHost(origin: string, settings: SiteEditorSettings): Promise
       mailer: mail,
       ...(settings.images && { images: settings.images }),
       ...(demo !== undefined && { demoPerson: demo }),
+      // Only a demo shows its strip.
+      ...(demo !== undefined && settings.demoBar && { demoBar: settings.demoBar }),
       onFault: (error) => console.error('[velocity-cms]', error),
     });
     connection.cms.settings.useMail({

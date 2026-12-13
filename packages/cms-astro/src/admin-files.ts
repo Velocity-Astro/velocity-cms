@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import * as built from '@velocity-astro/cms-admin/app-directory';
+import type { DemoBarConfig } from './demo-bar.js';
 
 /** On a host with no disk the integration bundles the editor's page, and its files are served as the site's own. */
 const bundledTemplate = (built as { editorTemplate?: string }).editorTemplate;
@@ -11,6 +12,8 @@ export interface EditorPageConfig {
   readonly adminPath: string;
   readonly apiPath: string;
   readonly authPath: string;
+  /** The strip across the top of a public demo's editor. */
+  readonly demoBar?: DemoBarConfig;
 }
 
 interface StaticFile {

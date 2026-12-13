@@ -15,7 +15,8 @@ import {
   appShellSiteClass,
   appShellSiteDetailClass,
   appShellSiteNameClass,
-  appShellClass,
+  appShellBannerWrapClass,
+  appShellVariants,
   appShellColumnClass,
   appShellDrawerAccountClass,
   appShellDrawerAvatarClass,
@@ -127,6 +128,8 @@ export interface AppShellProps {
    * height. Home is such a screen. A phone keeps the bar, since its menu is there.
    */
   readonly isBarHidden?: boolean;
+  /** A strip across the top of the whole window, above the rail and the bar: a public demo's `DemoBar`. */
+  readonly banner?: ReactNode;
   /** The screen. */
   readonly children: ReactNode;
 }
@@ -177,7 +180,7 @@ function PlaceGroups({ groups, onPress }: { readonly groups: readonly AppShellNa
  * the bar across the top, which holds the screen's own header (its `PageHeader` or `SaveBar`) and the
  * search, and the main area, which holds only the screen's content.
  */
-export function AppShell({ logoLabel, siteName, siteDetail, navLabel, nav, menuLabel, skipLabel, search, account, isBarHidden = false, children }: AppShellProps) {
+export function AppShell({ logoLabel, siteName, siteDetail, navLabel, nav, menuLabel, skipLabel, search, account, isBarHidden = false, banner, children }: AppShellProps) {
   // Where the screen's header is drawn: the screen's own parts are handed it once the bar is there.
   const [bar, setBar] = useState<HTMLElement | null>(null);
   // How many parts of the screen say its bar leads back (one, or none): counted, so one leaving never undoes another.
@@ -207,8 +210,8 @@ export function AppShell({ logoLabel, siteName, siteDetail, navLabel, nav, menuL
     </>
   );
 
-  return (
-    <div className={appShellClass}>
+  const shell = (
+    <div className={appShellVariants({ hasBanner: banner !== undefined })}>
       <a
         className={appShellSkipClass}
         href={`#${appShellMainId}`}
@@ -361,6 +364,14 @@ export function AppShell({ logoLabel, siteName, siteDetail, navLabel, nav, menuL
           </PageBarContext>
         </main>
       </div>
+    </div>
+  );
+
+  if (banner === undefined) return shell;
+  return (
+    <div className={appShellBannerWrapClass}>
+      {banner}
+      {shell}
     </div>
   );
 }
