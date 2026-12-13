@@ -9,6 +9,7 @@ import type { Messages } from '../messages/en.js';
 import { MessagesProvider } from '../messages/messages-context.js';
 import { PluginExtensions, PluginExtensionsProvider, sitePluginEditors, type PluginEditorLoader } from '../plugins/plugin-editor.js';
 import { bootDrawn } from '../lib/boot.js';
+import type { EditorDemoBar } from './demo-bar.js';
 import { createRoutes } from './routes.js';
 
 export interface AdminAppProps {
@@ -18,6 +19,8 @@ export interface AdminAppProps {
   readonly siteName: string;
   /** Where the editor is mounted on the site. Defaults to `/admin`. */
   readonly basePath?: string;
+  /** The strip across the top for a public demo's shared person. Shown only to them. */
+  readonly demoBar?: EditorDemoBar;
   /** The editor's words in another language. Defaults to English. */
   readonly messages?: Messages;
   /** A BCP 47 tag such as `es-ES`, for dates and content labels. Defaults to `en`. */
@@ -40,14 +43,14 @@ export interface AdminAppProps {
 }
 
 /** The whole editor. Render one, give it a client, and it does the rest. */
-export function AdminApp({ client, siteName, basePath = '/admin', messages, locale, fieldControls, pluginEditors, initialPath }: AdminAppProps) {
+export function AdminApp({ client, siteName, basePath = '/admin', demoBar, messages, locale, fieldControls, pluginEditors, initialPath }: AdminAppProps) {
   const [controls] = useState(() => fieldControls ?? createFieldControls());
   const [extensions] = useState(() => new PluginExtensions());
   const [loader] = useState(() => pluginEditors ?? sitePluginEditors(basePath));
   // Created once per app, never shared between two apps on one page.
   const [queries] = useState(createQueryCache);
   const [router] = useState(() => {
-    const routes = createRoutes(siteName);
+    const routes = createRoutes(siteName, demoBar);
     return initialPath === undefined
       ? createBrowserRouter(routes, { basename: basePath })
       : createMemoryRouter(routes, { initialEntries: [initialPath] });

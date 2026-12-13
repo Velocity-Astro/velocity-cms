@@ -2,6 +2,7 @@ import { CmsApi } from '@velocity-astro/cms-api';
 import { CmsAuth, type EmailChangeMail, type InvitationMail, type Mailer, type SignInMail } from '@velocity-astro/cms-auth';
 import { pageAddress, type ContentTypeDef, type Entry, type ImageLibrary } from '@velocity-astro/cms-core';
 import { AdminFiles, builtEditorDirectory } from './admin-files.js';
+import type { DemoBarConfig } from './demo-bar.js';
 import { SITE, type Connection } from './connection.js';
 import { invalidateLiveContent } from './live-loader.js';
 
@@ -23,6 +24,8 @@ export interface EditorHostOptions {
   readonly images?: ImageLibrary;
   /** The email of the person a public demo shares, when the site is one. See `CmsAuthOptions.demoPerson`. */
   readonly demoPerson?: string;
+  /** The strip across the top of the editor for the demo's shared person. Given only with `demoPerson`. */
+  readonly demoBar?: DemoBarConfig;
   /** Where the editor is served. Defaults to `/admin`. */
   readonly adminPath?: string;
   /** Where the API is served. Defaults to `/api/cms`; sign-in sits under it at `/auth`. */
@@ -113,7 +116,13 @@ export class EditorHost {
     this.#siteNameNow = options.siteNameNow;
     // `/admin/plugins/<name>.js`: what a running plugin adds to the editor.
     this.#pluginFile = new RegExp(`^${adminPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/plugins/([a-z][a-z0-9-]{0,39})\\.js$`);
-    this.#files = new AdminFiles(options.editorDirectory ?? builtEditorDirectory(), { siteName: options.siteName, adminPath, apiPath, authPath });
+    this.#files = new AdminFiles(options.editorDirectory ?? builtEditorDirectory(), {
+      siteName: options.siteName,
+      adminPath,
+      apiPath,
+      authPath,
+      ...(options.demoPerson !== undefined && options.demoBar && { demoBar: options.demoBar }),
+    });
 
     // The site keeps what it read from the CMS for a moment. A publish must be seen at once.
     const published = async ({ entry, before }: { entry: Entry; before: Entry }) => {

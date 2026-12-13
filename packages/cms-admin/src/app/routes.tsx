@@ -19,11 +19,12 @@ import { SettingsScreen } from '../screens/Settings/SettingsScreen.js';
 import { TrashScreen } from '../screens/Trash/TrashScreen.js';
 import { SignInScreen } from '../screens/SignIn/SignInScreen.js';
 import { AdminLayout } from './AdminLayout.js';
+import type { EditorDemoBar } from './demo-bar.js';
 import { NavigationBridge } from './NavigationBridge.js';
 import { RouteError } from './RouteError.js';
 
 /** Every screen and its address. A new screen is added here and in `paths.ts`. */
-export function createRoutes(siteName: string): RouteObject[] {
+export function createRoutes(siteName: string, demoBar?: EditorDemoBar): RouteObject[] {
   return [
     {
       element: <NavigationBridge />,
@@ -34,7 +35,7 @@ export function createRoutes(siteName: string): RouteObject[] {
         // An app asking to be connected: one question, outside the editor's frame.
         { path: 'connect', element: <ConnectScreen siteName={siteName} /> },
         {
-          element: <AdminLayout siteName={siteName} />,
+          element: <AdminLayout siteName={siteName} {...(demoBar && { demoBar })} />,
           children: [
             {
               // A screen that cannot be drawn says so inside the frame, so the way to every other screen stays.

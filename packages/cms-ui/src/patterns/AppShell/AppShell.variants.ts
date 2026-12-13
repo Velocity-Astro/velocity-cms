@@ -8,7 +8,15 @@ import { cva } from 'class-variance-authority';
  * a tablet held upright) the rail and the column are behind a button in the bar, so the screen has
  * the width.
  */
-export const appShellClass = 'flex h-dvh flex-col overflow-hidden bg-background text-foreground md:flex-row md:bg-rail';
+export const appShellVariants = cva('flex flex-col overflow-hidden bg-background text-foreground md:flex-row md:bg-rail', {
+  variants: {
+    /** With a strip across the top (`banner`) the frame takes the height under it, and the two the window's. */
+    hasBanner: { true: 'min-h-0 flex-1', false: 'h-dvh' },
+  },
+  defaultVariants: { hasBanner: false },
+});
+/** The window when a strip runs across the top of the frame. */
+export const appShellBannerWrapClass = 'flex h-dvh flex-col overflow-hidden';
 
 export const appShellSkipClass = [
   'sr-only layer-toast rounded-md bg-primary px-4 py-2 text-base font-medium text-primary-foreground',

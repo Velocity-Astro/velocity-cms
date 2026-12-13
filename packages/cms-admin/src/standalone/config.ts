@@ -1,3 +1,5 @@
+import { demoBarOf, type EditorDemoBar } from '../app/demo-bar.js';
+
 /**
  * What the server tells the editor about the site it is running on. The server writes it into
  * the page as JSON (see `EDITOR_CONFIG_ID`), so the same built files serve every site.
@@ -11,6 +13,8 @@ export interface EditorConfig {
   readonly apiPath: string;
   /** Where sign-in is mounted: `/api/cms/auth`. */
   readonly authPath: string;
+  /** The strip across the top for a public demo's shared person, when the site is one and describes it. */
+  readonly demoBar?: EditorDemoBar;
 }
 
 /** The id of the element that holds the config. */
@@ -33,5 +37,6 @@ export function parseEditorConfig(json: string | null | undefined): EditorConfig
       `The editor was opened without its settings (${missing.join(', ')}). It must be served by the Velocity CMS integration, not opened as a file.`,
     );
   }
-  return Object.fromEntries(KEYS.map((key) => [key, config[key]])) as unknown as EditorConfig;
+  const demoBar = demoBarOf(config['demoBar']);
+  return { ...(Object.fromEntries(KEYS.map((key) => [key, config[key]])) as unknown as EditorConfig), ...(demoBar && { demoBar }) };
 }

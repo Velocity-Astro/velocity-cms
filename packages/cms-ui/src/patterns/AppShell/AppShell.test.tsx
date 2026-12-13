@@ -180,3 +180,13 @@ it('has no accessibility violations', async () => {
   const { container } = render(example());
   await expectAccessible(container);
 });
+
+it('puts a strip across the top of the window, outside the screen, when it is given one', () => {
+  render(
+    <AppShell logoLabel="Velocity" siteName="Lakeshore Realty" navLabel="Main" menuLabel="Open the menu" skipLabel="Skip to content" nav={nav(true)} banner={<p>A demo</p>}>
+      <p>The screen</p>
+    </AppShell>,
+  );
+  expect(screen.getByText('A demo')).toBeTruthy();
+  expect(screen.getByRole('main').textContent).toBe('The screen');
+});
