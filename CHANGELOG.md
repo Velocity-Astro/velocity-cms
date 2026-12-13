@@ -4,6 +4,8 @@ Every package is released together under one version. While versions are `0.x`, 
 
 ## Unreleased
 
+## 0.1.0-beta.38
+
 - **A public demo's editor can show a strip across the top.** `velocityCms({ demoBar: { label, links } })` gives the demo's shared person (`VELOCITY_CMS_DEMO_VISITOR`) what they are trying, the way back to the site, the editor itself and up to four links of the site's own, such as the template's page and how to buy it (one may be `primary`, in the brand's colour; `secondary` ones are left out on a phone). A link is a path of the site or an `https` address, and a wrong one stops the build with what to change. The visitor can hide it for the tab. Nobody else ever sees it, and a site that is no demo never sends it to the editor. The design system has it as `DemoBar`, and `AppShell` takes it as `banner`.
 
 ## 0.1.0-beta.37
