@@ -134,6 +134,7 @@ export default function velocityCms(options: VelocityCmsOptions = {}): AstroInte
         injectRoute({ pattern: '/cms-search.js', entrypoint: route('search-client.js.ts') });
         injectRoute({ pattern: '/cms-form.js', entrypoint: route('form-client.js.ts') });
         injectRoute({ pattern: '/cms-likes.js', entrypoint: route('likes-client.js.ts') });
+        injectRoute({ pattern: '/cms-checkout.js', entrypoint: route('checkout-client.js.ts') });
         injectRoute({ pattern: '/cms-preview.js', entrypoint: route('preview-client.js.ts') });
         injectRoute({ pattern: '/media/[file]', entrypoint: route('media.ts') });
         injectRoute({ pattern: '/cms-mail/[file]', entrypoint: route('mail-image.ts') });

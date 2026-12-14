@@ -13,6 +13,8 @@ export { seo } from './seo/plugin.js';
 export { webhooks, deliveryAddress } from './webhooks/plugin.js';
 export { amountDue, ruleFrom, type PaymentRule } from './payments/money.js';
 export { stripeSigned } from './payments/stripe.js';
+export { checkoutWithVisitor, isCheckoutAddress, polarSaleOf, referenceFrom, standardWebhookSigned, visitorFromCookies, type SaleNotice, type SaleSource } from './analytics/sales.js';
+export type { SalesStatus } from './analytics/sales-plugin.js';
 export { analyse, type SeoAnalysis, type SeoConfig, type SeoProblem } from './seo/analyse.js';
 
 /**
