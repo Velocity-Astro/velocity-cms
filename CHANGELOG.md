@@ -4,6 +4,8 @@ Every package is released together under one version. While versions are `0.x`, 
 
 ## Unreleased
 
+## 0.1.0-beta.39
+
 - **The editor keeps up on long pages.** Typing in a long page's form, or on the page beside it, no longer stalls: a closed section's fields are not drawn, and a key typed in one field draws only that field again. On a page of nine sections and about 300 fields, a key took 300 to 500 ms of the browser's time and now takes under 50 ms. The editor opens faster too.
 - **The page beside the form changes in place.** After a change in the form, a swatch or an undo, the page asks the site again in the background and changes only what is drawn differently: words, pictures and looks of the sections that changed, with no reload, no flash and nothing on the page moving. A section added, moved or removed, a change outside the sections (a header, the theme) or anything a script of the page draws from its markup (a canvas, an island) still draws the page again whole, as before. The page also follows a change sooner: a quarter second after the typing pauses instead of half a second.
 
