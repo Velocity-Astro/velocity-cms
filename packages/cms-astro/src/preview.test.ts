@@ -56,14 +56,26 @@ it('shows what was typed for the entry the draft is for, and only inside that pr
   });
 });
 
+/** The page as the editor's script is given it, without the mark of its head (below). */
+const unmarked = (html: string) => html.replace(/ data-cms-served="[a-z0-9]+"/, '');
+
+it('marks the head and the page\'s own attributes on the editor\'s script, but not the title', () => {
+  const served = (html: string) => /data-cms-served="([a-z0-9]+)"/.exec(addEditorScript(html))?.[1];
+  const page = (head: string, root = '<html lang="en">') => `${root}<head><title>One</title>${head}</head><body class="a"><main>Words</main></body></html>`;
+  expect(served(page('<style>:root{--brand:red}</style>'))).toBe(served(page('<style>:root{--brand:red}</style>').replace('<main>Words', '<main>Other words').replace('One', 'Two')));
+  expect(served(page('<style>:root{--brand:red}</style>'))).not.toBe(served(page('<style>:root{--brand:blue}</style>')));
+  expect(served(page(''))).not.toBe(served(page('', '<html lang="en" style="--brand:blue">')));
+  expect(served(page(''))).not.toBe(served(page('').replace('<body class="a">', '<body class="b">')));
+});
+
 it('adds the editor\'s script at the end of the page, and asks that nothing be shown before it has run', () => {
   const script = `<script id="cms-preview-script" src="/cms-preview.js?v=${EDITOR_PREVIEW_VERSION}"></script>`;
-  expect(addEditorScript('<html><head><title>Hi</title></head><body><p>Hi</p></body></html>')).toBe(
+  expect(unmarked(addEditorScript('<html><head><title>Hi</title></head><body><p>Hi</p></body></html>'))).toBe(
     `<html><head><link rel="expect" href="#cms-preview-script" blocking="render"><title>Hi</title></head><body><p>Hi</p>${script}</body></html>`,
   );
   // A page with no head, or no end, still gets the script.
-  expect(addEditorScript('<body><p>Hi</p></body>')).toBe(`<body><p>Hi</p>${script}</body>`);
-  expect(addEditorScript('<p>Hi</p>')).toBe(`<p>Hi</p>${script}`);
+  expect(unmarked(addEditorScript('<body><p>Hi</p></body>'))).toBe(`<body><p>Hi</p>${script}</body>`);
+  expect(unmarked(addEditorScript('<p>Hi</p>'))).toBe(`<p>Hi</p>${script}`);
 });
 
 it('notes where links to entries lead only beside the form, and hands the page the list as data', () => {
@@ -72,7 +84,7 @@ it('notes where links to entries lead only beside the form, and hands the page t
   expect(asPreview(() => (noteLinkLeads('pages', 'g1', '/menu/'), linkLeads()))).toEqual({});
   const leads = asPreview(() => (noteLinkLeads('pages', 'g1', '/menu/'), noteLinkLeads('pages', 'g2', '/a</script>'), linkLeads()), { id: 'p1', data: {} });
   expect(leads).toEqual({ 'pages:g1': '/menu/', 'pages:g2': '/a</script>' });
-  expect(addEditorScript('<body></body>', leads)).toBe(
+  expect(unmarked(addEditorScript('<body></body>', leads))).toBe(
     `<body><script type="application/json" data-cms-links>{"pages:g1":"/menu/","pages:g2":"/a\\u003c/script>"}</script><script id="cms-preview-script" src="/cms-preview.js?v=${EDITOR_PREVIEW_VERSION}"></script></body>`,
   );
 });

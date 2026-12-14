@@ -140,7 +140,7 @@ export const EDITOR_PREVIEW_VERSION = mark(PREVIEW_BRIDGE_SCRIPT);
  */
 export function addEditorScript(html: string, leads: Readonly<Record<string, string>> = {}): string {
   const said = Object.keys(leads).length > 0 ? `<script type="application/json" data-cms-links>${JSON.stringify(leads).replace(/</g, '\\u003c')}</script>` : '';
-  const tag = `${said}<script id="${EDITOR_SCRIPT_ID}" src="${EDITOR_PREVIEW_SCRIPT}?v=${EDITOR_PREVIEW_VERSION}"></script>`;
+  const tag = `${said}<script id="${EDITOR_SCRIPT_ID}" src="${EDITOR_PREVIEW_SCRIPT}?v=${EDITOR_PREVIEW_VERSION}" data-cms-served="${servedMark(html)}"></script>`;
   const end = html.lastIndexOf('</body>');
   const whole = end === -1 ? html + tag : html.slice(0, end) + tag + html.slice(end);
   const head = /<head(\s[^>]*)?>/i.exec(whole);
@@ -150,6 +150,19 @@ export function addEditorScript(html: string, leads: Readonly<Record<string, str
 }
 
 const EDITOR_SCRIPT_ID = 'cms-preview-script';
+
+/**
+ * A mark of what the page's scripts may change before the editor's script can look: the head (but
+ * its title) and the attributes of `<html>` and `<body>`, where a template writes its theme. The
+ * page compares a newer page's mark with its own to know whether those changed, since it cannot
+ * know what the site sent there once the page's scripts ran.
+ */
+function servedMark(html: string): string {
+  const head = /<head[\s>][\s\S]*?<\/head>/i.exec(html)?.[0] ?? '';
+  const root = /<html(\s[^>]*)?>/i.exec(html)?.[0] ?? '';
+  const body = /<body(\s[^>]*)?>/i.exec(html)?.[0] ?? '';
+  return mark(head.replace(/<title[\s>][\s\S]*?<\/title>/i, '') + root + body);
+}
 
 /** A signer per secret, so a preview link made for one site is no link at all on another. */
 const links = new Map<string, PreviewLinks>();
