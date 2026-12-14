@@ -4,7 +4,7 @@ import { userEvent } from '@testing-library/user-event';
 import { expect, it } from 'vitest';
 import type { PluginEditorApi, PluginEditorLoader } from '../../plugins/plugin-editor.js';
 import { renderApp } from '../../testing/render-app.js';
-import { sampleContentTypes, sampleEntries, sampleUser } from '../../testing/sample-content.js';
+import { sampleContentTypes, sampleEntries, sampleForms, sampleSubmissions, sampleUser } from '../../testing/sample-content.js';
 
 const site = (options = {}) => ({ user: sampleUser, contentTypes: sampleContentTypes, entries: sampleEntries(), ...options });
 
@@ -184,4 +184,37 @@ it('puts half cards on Home side by side', async () => {
   const row = (element: HTMLElement) => element.closest('[class*="grid-cols"]');
   expect(row(pages)).not.toBeNull();
   expect(row(pages)).toBe(row(places));
+});
+
+/** A plugin that adds to contacts and forms, as a payments plugin would. */
+const ledger = () => definePlugin({ name: 'ledger', apiVersion: 1, label: { en: 'Ledger' }, editor: 'served by the site', setup: () => undefined });
+const ledgerEditors: PluginEditorLoader = async () => ({
+  default: ({ React, ui, register }: PluginEditorApi) => {
+    const h = React.createElement;
+    register.contactPanel({ id: 'paid', title: 'Paid', Component: ({ contact }) => h(ui.Text, null, `Nothing paid by ${contact.email}`) });
+    register.formPanel({ id: 'price', title: 'Price', Component: ({ form }) => h(ui.Text, null, `The price of ${form.key}`) });
+  },
+});
+const crm = { user: sampleUser, contentTypes: sampleContentTypes, forms: sampleForms, submissions: sampleSubmissions, plugins: [ledger()] };
+
+it('shows a plugin\'s card on a contact, given the contact', async () => {
+  const user = userEvent.setup();
+  renderApp('/contacts', crm, ledgerEditors);
+  await user.click(await screen.findByRole('row', { name: /Ana Ruiz/ }));
+  expect(await screen.findByRole('heading', { name: 'Paid' })).toBeTruthy();
+  expect(screen.getByText('Nothing paid by ana@example.com')).toBeTruthy();
+});
+
+it('adds a plugin\'s tab to a form for those who may change forms', async () => {
+  const user = userEvent.setup();
+  renderApp('/forms', crm, ledgerEditors);
+  await user.click(await within(await screen.findByRole('grid', { name: 'Forms' })).findByRole('row', { name: /Contact us/ }));
+  await user.click(await screen.findByRole('tab', { name: 'Price' }));
+  expect(await screen.findByText('The price of contact')).toBeTruthy();
+});
+
+it('says on the Plugins screen that a plugin adds to contacts and forms', async () => {
+  renderApp('/plugins', crm, ledgerEditors);
+  const row = within(await screen.findByRole('region', { name: /Ledger/ }));
+  expect(await row.findByText('Adds the "Paid" panel on contacts, the "Price" tab on forms.')).toBeTruthy();
 });

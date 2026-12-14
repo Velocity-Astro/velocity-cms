@@ -60,6 +60,8 @@ export function PluginsScreen() {
     const adds = [
       ...screens.map((screen) => messages.plugins.addsScreen(screen.label)),
       ...extensions.panels.filter((panel) => panel.plugin === plugin.name).map((panel) => messages.plugins.addsPanel(panel.title)),
+      ...extensions.contactPanels.filter((panel) => panel.plugin === plugin.name).map((panel) => messages.plugins.addsContactPanel(panel.title)),
+      ...extensions.formPanels.filter((panel) => panel.plugin === plugin.name).map((panel) => messages.plugins.addsFormPanel(panel.title)),
       ...(plugin.adds.fieldTypes.length > 0 ? [messages.plugins.addsFieldTypes(plugin.adds.fieldTypes.length)] : []),
       ...(plugin.adds.checks > 0 ? [messages.plugins.addsChecks(plugin.adds.checks)] : []),
       ...(plugin.adds.pageHead ? [messages.plugins.addsPageHead] : []),

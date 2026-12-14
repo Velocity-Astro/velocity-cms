@@ -72,6 +72,11 @@ const form = await siteForm(Astro, 'tour');        // or siteForm(Astro, { id })
   so a deal can be started about it. Never trust a hidden field the visitor could change for that.
 - A form that is closed or gone answers `null`: leave the section out, never break the page.
 - A page that draws a form says `export const prerender = false`.
+- A form that takes a payment (the Payments plugin, set on the form's Payment tab in `/admin`)
+  sends the visitor to the provider's page and back to the same page. Give the form
+  `data-cms-form-paid="Paid. Thank you."` and `data-cms-form-unfinished="The payment was not
+  finished."`; it gains `data-cms-form-state` `paid` or `unfinished` to style by. A live price
+  on the page is for show: the site works out what is charged from the answers alone.
 
 ## 3. Never
 

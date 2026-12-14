@@ -138,7 +138,7 @@ export function createCms(options: CmsOptions): Cms {
   const submissions = new SubmissionService(submissionStore, formStore, fields, access, events, clock, ids, contacts, deals);
   const previews = new PreviewService(content, schema, clock, options.previews);
   const sealWith = options.secret ?? options.previews?.secret;
-  const plugins = new PluginHost({ fields, events, checks, pages, store: options.pluginStore ?? new InMemoryPluginStore(), ids, schema, content, access, clock, ...(sealWith !== undefined && { secret: sealWith }), ...(options.lookup && { lookup: options.lookup }), ...(options.demo === true && { demo: true }), ...(options.onPluginFault && { onFault: options.onPluginFault }) });
+  const plugins = new PluginHost({ fields, events, checks, pages, store: options.pluginStore ?? new InMemoryPluginStore(), ids, schema, content, forms, submissions, contacts, deals, pipeline, access, clock, ...(sealWith !== undefined && { secret: sealWith }), ...(options.lookup && { lookup: options.lookup }), ...(options.demo === true && { demo: true }), ...(options.onPluginFault && { onFault: options.onPluginFault }) });
   const settings = new SettingsService(options.settings ?? new InMemorySettingsStore(), new SecretSeal(sealWith, 'velocity-cms site settings'), access, events);
   return { settings, schema, content, presence, likes, media, forms, submissions, contacts, pipeline, customFields, deals, previews, fields, events, access, plugins, pages };
 }

@@ -5,20 +5,25 @@ import { CmsError, ConflictError, ForbiddenError, NotFoundError, ValidationError
 import { EVENT_NEEDS, type CmsEvents, type EventBus } from './events.js';
 import type { FieldType } from './field-type.js';
 import type { PageHeadRule, PageHeads, PageRedirectRule } from './pages.js';
-import { liveFields, type EntryData, type FieldDef, type LocalizedText, type Timestamp } from './model.js';
+import { liveFields, type EntryData, type FieldDef, type FormDef, type LocalizedText, type Submission, type Timestamp } from './model.js';
 import { isPrivateAddress } from './net.js';
 import type { Clock, IdGenerator, NameLookup, PluginStore } from './ports.js';
 import type { Registry } from './registry.js';
 import { SecretSeal } from './seal.js';
 import { toPublicData, validateData } from './schema-builder.js';
+import type { ContactService } from './services/contact-service.js';
 import type { ContentService } from './services/content-service.js';
+import type { DealService } from './services/deal-service.js';
+import type { FormService } from './services/form-service.js';
+import type { PipelineService } from './services/pipeline-service.js';
 import type { SchemaService } from './services/schema-service.js';
+import type { SubmissionService } from './services/submission-service.js';
 
 /** The version of the plugin surface this CMS offers. A plugin says which one it was written for. */
 export const PLUGIN_API_VERSION = 1;
 
 /** What a plugin may ask for. People are never a plugin's to manage, and neither are other plugins. */
-export const PLUGIN_PERMISSIONS: readonly Permission[] = ['schema:write', 'entry:read', 'entry:write', 'entry:publish', 'submission:read', 'contact:read'];
+export const PLUGIN_PERMISSIONS: readonly Permission[] = ['schema:write', 'entry:read', 'entry:write', 'entry:publish', 'submission:read', 'contact:read', 'contact:manage'];
 
 const NAME = /^[a-z][a-z0-9-]{0,39}$/;
 
@@ -285,9 +290,75 @@ export interface PluginContext {
    * plugin's own code, as the agent's actor. See `PluginToolDef`.
    */
   readonly tools: { add(tool: PluginToolDef): void };
+  /**
+   * Addresses another service calls, with nobody signed in: a payment provider saying a payment
+   * went through, or a visitor coming back from a provider's page. They are served at
+   * `/api/cms/plugins/<name>/callbacks<path>`, take `GET` and `POST`, and hand the plugin the
+   * body exactly as it came (to check a signature over it), with its limit in force. Anyone can
+   * call one, so a handler believes nothing it is sent until it has checked it. It answers with
+   * a status only, or sends the visitor on to a path of the site.
+   */
+  readonly callbacks: { add(method: PluginCallbackMethod, path: string, handler: PluginCallbackHandler): void };
+  /**
+   * A step after a visitor sends a form: the plugin may answer with where the visitor goes next,
+   * such as a payment provider's page. Asked only for a submission that is not suspected, after
+   * it is saved, so nothing is lost when the visitor never comes back. The first plugin to
+   * answer wins. A step that fails is caught and noted, and the visitor is told the form was sent.
+   * Needs `submission:read`, since a step is handed what the visitor sent.
+   */
+  readonly formSteps: { add(step: PluginFormStep): () => void };
   readonly schema: SchemaService;
   readonly content: ContentService;
+  /** The site's forms. Reading one needs no more than reading content. */
+  readonly forms: FormService;
+  /** What visitors sent. Read with `submission:read`. */
+  readonly submissions: SubmissionService;
+  /** The CRM: contacts and their notes, read with `contact:read` and changed with `contact:manage`. */
+  readonly contacts: ContactService;
+  /** Deals belong to their contacts, and keep the permissions for contacts. */
+  readonly deals: DealService;
+  /** The stages contacts and deals move through. */
+  readonly pipeline: PipelineService;
 }
+
+export type PluginCallbackMethod = 'GET' | 'POST';
+
+/** A call to one of a plugin's callbacks. Nobody is signed in: check it before believing any of it. */
+export interface PluginCallbackRequest {
+  readonly method: PluginCallbackMethod;
+  /** The parts of the address the path named, such as `provider` for `/:provider`. */
+  readonly params: Readonly<Record<string, string>>;
+  readonly query: Readonly<Record<string, string>>;
+  /** The headers, by lower-case name. */
+  readonly headers: Readonly<Record<string, string>>;
+  /** The body exactly as it came, for checking a signature over it. Empty for `GET`. */
+  readonly body: Uint8Array;
+  /** The address the callback was served at, as the site is configured, such as `https://example.com/api/cms/plugins/payments/callbacks/stripe`. */
+  readonly address: string;
+  /** The site's own address, such as `https://example.com`. */
+  readonly site: string;
+}
+
+/**
+ * What a callback answers. `status` is sent alone: a provider needs to hear only whether the
+ * call was taken. `redirect` sends a visitor on to a path of this site, never elsewhere.
+ */
+export type PluginCallbackAnswer = { readonly status: number } | { readonly redirect: string };
+
+export type PluginCallbackHandler = (request: PluginCallbackRequest) => PluginCallbackAnswer | Promise<PluginCallbackAnswer>;
+
+/** What a form step is handed. */
+export interface PluginFormStepInput {
+  readonly form: FormDef;
+  readonly submission: Submission;
+  /** The site's own address, such as `https://example.com`. */
+  readonly site: string;
+  /** Where the plugin's callbacks are served, such as `https://example.com/api/cms/plugins/payments/callbacks`: where a provider sends the visitor back to. */
+  readonly callbacks: string;
+}
+
+/** Answers with where the visitor goes next, an `https` address, or nothing to let the form end as it does. */
+export type PluginFormStep = (input: PluginFormStepInput) => Promise<{ readonly next: string } | undefined> | { readonly next: string } | undefined;
 
 export type PluginRouteMethod = 'GET' | 'POST' | 'PUT' | 'DELETE';
 
@@ -302,6 +373,10 @@ export interface PluginRequest {
   readonly query: Readonly<Record<string, string>>;
   /** What was sent, already read from JSON. Check its shape before using it. */
   readonly body: unknown;
+  /** The site's own address, as it is configured, such as `https://example.com`, when the host knows it. */
+  readonly site?: string;
+  /** Where the plugin's callbacks are served, such as `https://example.com/api/cms/plugins/payments/callbacks`, when the host knows it. */
+  readonly callbacks?: string;
 }
 
 export type PluginRouteHandler = (request: PluginRequest) => unknown;
@@ -397,6 +472,11 @@ export interface PluginHostParts {
   readonly ids: IdGenerator;
   readonly schema: SchemaService;
   readonly content: ContentService;
+  readonly forms: FormService;
+  readonly submissions: SubmissionService;
+  readonly contacts: ContactService;
+  readonly deals: DealService;
+  readonly pipeline: PipelineService;
   readonly access: AccessControl;
   readonly clock: Clock;
   /** The site's secret. What an owner saves under a plugin's `secrets` is sealed with it; without one, none can be saved. */
@@ -412,6 +492,20 @@ export interface PluginHostParts {
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
 const segmentsOf = (path: string) => path.split('/').filter(Boolean);
+/** A path of this site: one slash first, and nothing that would lead elsewhere. */
+const isSitePath = (path: unknown): path is string => typeof path === 'string' && path.length <= 2000 && /^\/(?![/\\])[^\s\\]*$/.test(path);
+/** Where a form step may send a visitor: an `https` address of another service, by its name, never a bare number or this machine. */
+const isStepAddress = (next: unknown): next is string => {
+  if (typeof next !== 'string' || next.length > 2000) return false;
+  try {
+    const url = new URL(next);
+    const host = url.hostname.toLowerCase();
+    const isNumber = host.startsWith('[') || /^[\d.]+$/.test(host);
+    return url.protocol === 'https:' && url.username === '' && url.password === '' && !isNumber && host.includes('.') && host !== 'localhost' && !host.endsWith('.localhost');
+  } catch {
+    return false;
+  }
+};
 
 /** Where the host keeps its own notes about a plugin. A plugin's own keys sit under `data:`, so they can never be one of these. */
 const ENABLED = 'enabled';
@@ -443,6 +537,12 @@ interface PluginRoute {
   readonly requires: Permission;
 }
 
+interface PluginCallback {
+  readonly method: PluginCallbackMethod;
+  readonly segments: readonly string[];
+  readonly handler: PluginCallbackHandler;
+}
+
 /** Everything the host holds about one plugin. `info` is the part that is shown. */
 interface Held {
   info: PluginInfo;
@@ -450,6 +550,8 @@ interface Held {
   /** What undoes each thing the plugin began: a listener, a check. */
   stops: (() => void)[];
   routes: PluginRoute[];
+  callbacks: PluginCallback[];
+  steps: PluginFormStep[];
   /** Its settings as stored fields. A field keeps its id by key, as a content type's does. */
   fields: FieldDef[];
   /** The field types it has registered, which stay registered while the site runs. */
@@ -654,7 +756,7 @@ export class PluginHost {
    * is off has no addresses. A refusal the plugin raises on purpose (a `CmsError`) keeps its
    * words; anything else it throws is the plugin's fault, noted, and answered without detail.
    */
-  async call(actor: Actor, name: string, method: string, path: string, input: { readonly query: Readonly<Record<string, string>>; readonly body: unknown }): Promise<unknown> {
+  async call(actor: Actor, name: string, method: string, path: string, input: { readonly query: Readonly<Record<string, string>>; readonly body: unknown; readonly site?: string; readonly callbacks?: string }): Promise<unknown> {
     await this.#sync();
     const held = this.#plugins.get(name);
     if (!held || held.info.status !== 'on') throw new NotFoundError('Plugin', name);
@@ -665,7 +767,7 @@ export class PluginHost {
       if (!params) continue;
       this.#parts.access.require(actor, route.requires);
       try {
-        return await route.handler({ actor, can: (permission) => this.#parts.access.can(actor, permission), params, query: input.query, body: input.body });
+        return await route.handler({ actor, can: (permission) => this.#parts.access.can(actor, permission), params, query: input.query, body: input.body, ...(input.site !== undefined && { site: input.site }), ...(input.callbacks !== undefined && { callbacks: input.callbacks }) });
       } catch (error) {
         if (error instanceof CmsError) throw error;
         this.#fault(name, `${method} ${path}`, error);
@@ -673,6 +775,60 @@ export class PluginHost {
       }
     }
     throw new NotFoundError('Plugin address', `${method} /${name}/${segments.join('/')}`);
+  }
+
+  /**
+   * Hands a call from outside to one of a plugin's callbacks. Nobody is signed in, so the plugin
+   * checks what it is sent. A plugin that is off, or an address it did not add, is not there. A
+   * fault is noted and answered as a 500 with nothing about the inside, so the caller tries again.
+   */
+  async callback(name: string, method: string, path: string, input: { readonly query: Readonly<Record<string, string>>; readonly headers: Readonly<Record<string, string>>; readonly body: Uint8Array; readonly address: string; readonly site: string }): Promise<{ readonly status: number } | { readonly redirect: string }> {
+    await this.#sync();
+    const held = this.#plugins.get(name);
+    if (!held || held.info.status !== 'on') throw new NotFoundError('Plugin', name);
+    const segments = segmentsOf(path);
+    for (const callback of held.callbacks) {
+      if (callback.method !== method) continue;
+      const params = capture(callback.segments, segments);
+      if (!params) continue;
+      try {
+        const answer = await callback.handler({ method: callback.method, params, ...input });
+        if (isRecord(answer) && 'redirect' in answer) {
+          if (isSitePath(answer.redirect)) return { redirect: answer.redirect };
+          throw new Error(`a callback may send a visitor only to a path of this site, and "${String(answer.redirect).slice(0, 80)}" is not one.`);
+        }
+        if (isRecord(answer) && typeof answer.status === 'number' && Number.isInteger(answer.status) && answer.status >= 200 && answer.status <= 599) return { status: answer.status };
+        throw new Error('a callback answers with a status between 200 and 599, or a path to send the visitor to.');
+      } catch (error) {
+        this.#fault(name, `callback ${method} ${path}`, error);
+        return { status: 500 };
+      }
+    }
+    throw new NotFoundError('Plugin address', `${method} /${name}/callbacks/${segments.join('/')}`);
+  }
+
+  /**
+   * Asks the running plugins whether a visitor who just sent a form goes somewhere next. Only a
+   * submission that is not suspected is offered. The first `https` address a plugin answers with
+   * wins; a step that fails, or answers with anything else, is noted and passed over.
+   */
+  async nextAfter(form: FormDef, submission: Submission, site: string, apiPath = '/api/cms'): Promise<string | undefined> {
+    if (submission.status === 'spam') return undefined;
+    await this.#sync();
+    for (const held of this.#plugins.values()) {
+      if (held.info.status !== 'on') continue;
+      for (const step of held.steps) {
+        try {
+          const answer = await step({ form, submission, site, callbacks: `${site}${apiPath}/plugins/${held.info.name}/callbacks` });
+          if (answer === undefined) continue;
+          if (isRecord(answer) && isStepAddress(answer.next)) return answer.next;
+          throw new Error('a form step answers with an https address to send the visitor to, or nothing.');
+        } catch (error) {
+          this.#fault(held.info.name, `step after the form "${form.key}"`, error);
+        }
+      }
+    }
+    return undefined;
   }
 
   /** The tools of every running plugin that `actor` may call, for the MCP server to list. */
@@ -782,7 +938,7 @@ export class PluginHost {
     const fallback = `plugin-${index + 1}`;
     const label = isRecord(given['label']) ? (given['label'] as LocalizedText) : { en: name ?? fallback };
     const refuse = (status: PluginStatus, problem: string, as = name ?? fallback) => {
-      this.#plugins.set(as, { info: { name: as, label, permissions: [], status, hasSettings: false, hasEditor: false, adds: NOTHING_ADDED, problem, faults: 0 }, stops: [], routes: [], fields: [], registered: new Set(), runners: new Map(), tools: new Map() });
+      this.#plugins.set(as, { info: { name: as, label, permissions: [], status, hasSettings: false, hasEditor: false, adds: NOTHING_ADDED, problem, faults: 0 }, stops: [], routes: [], callbacks: [], steps: [], fields: [], registered: new Set(), runners: new Map(), tools: new Map() });
       this.#parts.onFault?.(as, new Error(problem));
       return null;
     };
@@ -825,6 +981,8 @@ export class PluginHost {
       definition,
       stops: [],
       routes: [],
+      callbacks: [],
+      steps: [],
       fields: [],
       registered: new Set(),
       runners: new Map(),
@@ -854,6 +1012,8 @@ export class PluginHost {
     for (const stop of held.stops) stop();
     held.stops = [];
     held.routes = [];
+    held.callbacks = [];
+    held.steps = [];
     held.runners.clear();
     held.tools.clear();
     held.info = { ...held.info, adds: NOTHING_ADDED };
@@ -1050,6 +1210,23 @@ export class PluginHost {
       routes: {
         add: (method, path, handler, options) => void held.routes.push({ method, segments: segmentsOf(path), handler, requires: options?.requires ?? 'entry:read' }),
       },
+      callbacks: {
+        add: (method, path, handler) => {
+          if (method !== 'GET' && method !== 'POST') throw new ValidationError(`The plugin "${name}" cannot add a callback for ${String(method)}: callbacks take GET and POST.`, [{ path: ['callbacks', String(path)], message: 'Use GET or POST.' }]);
+          held.callbacks.push({ method, segments: segmentsOf(path), handler });
+        },
+      },
+      formSteps: {
+        add: (step) => {
+          if (!permissions.includes('submission:read')) throw new ForbiddenError(`The plugin "${name}" adds a step after a form is sent, which is handed what the visitor sent. Declare "submission:read" in its permissions.`);
+          held.steps.push(step);
+          const stop = () => {
+            held.steps = held.steps.filter((known) => known !== step);
+          };
+          held.stops.push(stop);
+          return stop;
+        },
+      },
       plugins: {
         read: (actor, plugin, path, query = {}) => this.call(actor, plugin, 'GET', path, { query, body: undefined }),
         isOn: async (plugin) => {
@@ -1066,6 +1243,11 @@ export class PluginHost {
       },
       schema,
       content,
+      forms: this.#parts.forms,
+      submissions: this.#parts.submissions,
+      contacts: this.#parts.contacts,
+      deals: this.#parts.deals,
+      pipeline: this.#parts.pipeline,
     };
   }
 

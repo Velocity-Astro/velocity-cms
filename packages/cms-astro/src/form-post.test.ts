@@ -1,4 +1,4 @@
-import { createCms, type Actor, type Cms } from '@velocity-astro/cms-core';
+import { createCms, definePlugin, type Actor, type Cms } from '@velocity-astro/cms-core';
 import { FakeClock, InMemoryEntryRepository, InMemorySchemaRepository, SequentialIds } from '@velocity-astro/cms-core/testing';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { FORM_ABOUT_FIELD, FORM_LOCALE_FIELD, FORM_PAGE_FIELD, FORM_TOKEN_FIELD, FORM_TRAP_FIELD, FormPosts, MAX_FORM_POST_BYTES, MemoryRateLimiter, aboutMark, type FormPostsOptions, type SubmissionNotice } from './form-post.js';
@@ -90,6 +90,38 @@ describe('a post from a page', () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ ok: true, message: 'Gracias.' });
     expect(sent[0]?.answers.map((answer) => answer.label)).toContain('Mensaje');
+  });
+
+  it('sends the visitor on where a plugin says, after the post is kept: a script by JSON, a plain form by a redirect', async () => {
+    const steps: string[] = [];
+    await cms.plugins.load([
+      definePlugin({
+        name: 'pay',
+        apiVersion: 1,
+        label: { en: 'Pay' },
+        permissions: ['submission:read'],
+        setup: (plugin) => {
+          plugin.formSteps.add(({ submission, callbacks }) => {
+            steps.push(callbacks);
+            return { next: `https://checkout.example.com/pay/${submission.id}` };
+          });
+        },
+      }),
+    ]);
+    await cms.plugins.setEnabled(owner, 'pay', true);
+    const taker = posts();
+    const scripted = await taker.handle(json(Object.fromEntries(await filled(taker))), 'contact');
+    const said = (await scripted.json()) as { ok: boolean; next?: string };
+    expect(said).toMatchObject({ ok: true, next: expect.stringMatching(/^https:\/\/checkout\.example\.com\/pay\//) });
+    expect(steps[0]).toBe(`${ORIGIN}/api/cms/plugins/pay/callbacks`);
+    const plainPost = await taker.handle(plain(await filled(taker)), 'contact');
+    expect(plainPost.status).toBe(303);
+    expect(plainPost.headers.get('location')).toMatch(/^https:\/\/checkout\.example\.com\/pay\//);
+    expect(await kept()).toHaveLength(2);
+    // Spam is kept and answered like anything else, and never sent on.
+    const trapped = await taker.handle(json({ ...Object.fromEntries(await filled(taker)), [FORM_TRAP_FIELD]: 'x' }), 'contact');
+    expect(await trapped.json()).toEqual({ ok: true, message: 'Thank you. We will be in touch.' });
+    expect(steps).toHaveLength(2);
   });
 
   it('names each problem by field for a script, and keeps nothing', async () => {

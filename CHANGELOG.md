@@ -4,6 +4,9 @@ Every package is released together under one version. While versions are `0.x`, 
 
 ## Unreleased
 
+- **Take a payment with any form.** The new Payments plugin (off until an owner activates it) sends a visitor who sends a form to Stripe's own checkout page and back to the same page, so no card reaches the site. An owner pastes a Stripe key, presses Connect, and on a form's new Payment tab sets how the amount is worked out from the answers: one price, a price for each (per guest), a price per choice, add-ons and a deposit share. The site works the amount out itself, never from the page's price. Once Stripe confirms it, the payment goes on the contact's timeline and their deal's worth and stage; owners refund from the contact or the Payments screen. A test key takes test payments only. One-time payments, no fee.
+- **Plugins can take a payment, or any step after a form.** `cms.callbacks` serves addresses another service calls (`/api/cms/plugins/<name>/callbacks/…`, no session, the body as bytes for a signature), `cms.formSteps` sends a visitor on after a form is kept (the form's script follows it; a plain form gets a redirect), the context now holds the forms, submissions, contacts, deals and pipeline services, `contact:manage` may be declared, and the editor adds `register.contactPanel` and `register.formPanel`. A form's script marks a visitor back from paying with `data-cms-form-state` `paid` or `unfinished` and the words in `data-cms-form-paid` and `data-cms-form-unfinished`.
+
 ## 0.1.0-beta.39
 
 - **The editor keeps up on long pages.** Typing in a long page's form, or on the page beside it, no longer stalls: a closed section's fields are not drawn, and a key typed in one field draws only that field again. On a page of nine sections and about 300 fields, a key took 300 to 500 ms of the browser's time and now takes under 50 ms. The editor opens faster too.
