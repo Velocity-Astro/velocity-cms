@@ -24,13 +24,16 @@ if (!args.includes('--tag') || !tag || tag.startsWith('--')) {
   process.exit(1);
 }
 
+// On Windows npm and pnpm are .cmd files, which only a shell starts.
+const tool = (command, commandArgs, options) => execFileSync(command, commandArgs, { ...options, shell: process.platform === 'win32' });
+
 const packages = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'packages');
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'velocity-cms-release-'));
 
 /** Whether npm already has this version. A staged one is not public yet and does not count. */
 function onNpm(name, version) {
   try {
-    return execFileSync('npm', ['view', `${name}@${version}`, 'version'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() === version;
+    return tool('npm', ['view', `${name}@${version}`, 'version'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() === version;
   } catch {
     return false;
   }
@@ -48,14 +51,14 @@ for (const folder of fs.readdirSync(packages).sort()) {
   }
   const to = path.join(work, folder);
   fs.mkdirSync(to);
-  execFileSync('pnpm', ['pack', '--pack-destination', to], { cwd: path.join(packages, folder), stdio: 'ignore' });
+  tool('pnpm', ['pack', '--pack-destination', to], { cwd: path.join(packages, folder), stdio: 'ignore' });
   const [tarball] = fs.readdirSync(to);
   execFileSync('tar', ['-xzf', path.join(to, tarball), '-C', to]);
   const packed = JSON.parse(fs.readFileSync(path.join(to, 'package', 'package.json'), 'utf8'));
   const unresolved = Object.entries({ ...packed.dependencies, ...packed.peerDependencies }).filter(([, range]) => String(range).startsWith('workspace:'));
   if (unresolved.length > 0) throw new Error(`${name} was packed with ${unresolved.map(([dependency]) => dependency).join(', ')} still pointing at the workspace.`);
   // What was packed is already built: its scripts must not run again from the unpacked copy.
-  execFileSync('npm', ['stage', 'publish', '--tag', tag, '--access', 'public', '--ignore-scripts', ...(dryRun ? ['--dry-run'] : [])], { cwd: path.join(to, 'package'), stdio: 'inherit' });
+  tool('npm', ['stage', 'publish', '--tag', tag, '--access', 'public', '--ignore-scripts', ...(dryRun ? ['--dry-run'] : [])], { cwd: path.join(to, 'package'), stdio: 'inherit' });
   console.log(`${name}@${version} ${dryRun ? 'would be staged' : 'is staged'} under "${tag}".`);
   staged += 1;
 }
