@@ -18,6 +18,7 @@ of the page is drawn by the editor.
 - `draft` is posted to `address` in a form field named `draft`, into the frame. The first page is
   asked for at once; after that, half a second after the last change.
 - The form that posts it is put at the end of the page, so the preview can sit inside a form of the screen's own.
+- Once the page in the frame says it is ready, a change of `draft` is sent to it instead (`draw`), after a shorter pause: the page asks for itself again in the background and changes only what is drawn differently, then says `drawn`. When it cannot (it says `whole`, or does not answer in time), or when the sections in `tools` were added, removed or put in another order, the page is drawn again whole, as the first time.
 - `address` must be on this site. The frame listens only to this site's own page, and only in
   this frame.
 - A page that says which of its sections was pressed has it passed to `onSectionPress`, with the

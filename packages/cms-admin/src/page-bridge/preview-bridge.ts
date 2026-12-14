@@ -1754,6 +1754,12 @@ export function previewBridge(page: Window & typeof globalThis): void {
       draw();
       return;
     }
+    if (event.data.type === 'draw') {
+      const draft = (event.data as { draft?: unknown }).draft;
+      const address = (event.data as { address?: unknown }).address;
+      if (typeof draft === 'string' && typeof address === 'string') void drawInPlace(draft, address);
+      return;
+    }
     if (event.data.type !== 'show' || typeof event.data.id !== 'string') return;
     // While words are typed into a section, the outline stays on the field they go into.
     if (typing?.mark.section === event.data.id || writing?.mark.section === event.data.id) return;
@@ -1772,6 +1778,133 @@ export function previewBridge(page: Window & typeof globalThis): void {
     }
     draw();
   });
+
+  // Drawing in place.
+  // A change in the form asks the site for the page again, in the background, and only what the
+  // site now draws differently is changed here: the words, the pictures and the looks of the
+  // sections that changed. Everything else stays as it is, with what the page's own scripts did
+  // to it, so nothing flashes, nothing loads again and nothing moves. Whatever cannot be changed
+  // that way (a section added, moved or removed, anything outside the sections, a new style or
+  // script, a part the page's scripts rebuilt) is said to the editor (`whole`), which draws the
+  // whole page again as before.
+  // What the site last sent, before any script of the page changed it: what a newer page is compared with.
+  let served: Element = doc.documentElement.cloneNode(true) as Element;
+  let fetching: AbortController | null = null;
+  // Elements whose insides are the page's own business, or are not drawn from their markup again.
+  const SEALED = /^(SCRIPT|STYLE|TEMPLATE|NOSCRIPT|IFRAME|VIDEO|AUDIO|OBJECT|EMBED|CANVAS|ASTRO-ISLAND|ASTRO-SLOT)$/;
+  const holderKey = (element: Element): string =>
+    element.hasAttribute('data-cms-section') ? `section ${element.getAttribute('data-cms-section') ?? ''}` : `part ${element.getAttribute('data-cms-part') ?? ''}`;
+  const holdersIn = (root: Element): Element[] => [...root.querySelectorAll(HOLDER)].filter((element) => element.parentElement?.closest(HOLDER) === null);
+  // Everything but the sections, as markup to compare. A hidden field's value is a mark of when a
+  // form was drawn, which is new with every page, so it is left out.
+  const outside = (root: Element | null): string => {
+    if (!root) return '';
+    const copy = root.cloneNode(true) as Element;
+    for (const holder of holdersIn(copy)) holder.replaceWith(copy.ownerDocument.createComment(holderKey(holder)));
+    for (const input of copy.querySelectorAll('input[type="hidden"]')) input.removeAttribute('value');
+    for (const title of copy.querySelectorAll('title')) title.textContent = '';
+    // This script is the last thing of the page: what follows it was not read yet when the page was first kept.
+    const self = copy.querySelector('script[src^="/cms-preview.js"]');
+    while (self?.nextSibling) self.nextSibling.remove();
+    return copy.outerHTML;
+  };
+  // What would make a section of the page what the site draws now, or false where that cannot be
+  // done in place: `live` is the page as it is, `was` what the site sent before, `now` what it sends now.
+  const changes = (live: Node, was: Node, now: Node, into: (() => void)[]): boolean => {
+    if (was.nodeType !== now.nodeType || live.nodeType !== was.nodeType) return false;
+    if (was.isEqualNode(now)) return true;
+    if (was.nodeType === 3 || was.nodeType === 8) {
+      // Words typed on the page are there already.
+      if (live.nodeValue !== was.nodeValue && live.nodeValue !== now.nodeValue) return false;
+      if (live.nodeValue !== now.nodeValue) into.push(() => (live.nodeValue = now.nodeValue));
+      return true;
+    }
+    if (was.nodeType !== 1) return false;
+    const [element, before, after] = [live as Element, was as Element, now as Element];
+    if (element.tagName !== before.tagName || before.tagName !== after.tagName || SEALED.test(before.tagName)) return false;
+    for (const { name, value } of [...after.attributes]) {
+      const old = before.getAttribute(name);
+      if (old === value) continue;
+      if (name === 'class') {
+        // Only the classes the site changed: those the page's scripts added stay.
+        const had = new Set((old ?? '').split(/\s+/).filter(Boolean));
+        const has = new Set(value.split(/\s+/).filter(Boolean));
+        into.push(() => {
+          for (const name of had) if (!has.has(name)) element.classList.remove(name);
+          for (const name of has) if (!had.has(name)) element.classList.add(name);
+        });
+      } else into.push(() => element.setAttribute(name, value));
+    }
+    for (const { name } of [...before.attributes]) if (!after.hasAttribute(name)) into.push(() => element.removeAttribute(name));
+    const [mine, theirs, ours] = [element.childNodes, before.childNodes, after.childNodes];
+    if (theirs.length !== ours.length || mine.length !== theirs.length) return false;
+    for (let at = 0; at < ours.length; at++) {
+      const [one, two, three] = [mine[at], theirs[at], ours[at]];
+      if (!one || !two || !three || !changes(one, two, three, into)) return false;
+    }
+    return true;
+  };
+  // What was found on a section is found again once it changed.
+  const refind = (holder: Element): void => {
+    for (const element of [holder, ...holder.querySelectorAll('*')]) {
+      guesses.delete(element);
+      shownIn.delete(element);
+      linksIn.delete(element);
+      itemsIn.delete(element);
+      guessed.delete(element);
+      runOf.delete(element);
+    }
+  };
+  const drawInPlace = async (draft: string, address: string): Promise<void> => {
+    fetching?.abort();
+    const asking = new AbortController();
+    fetching = asking;
+    const whole = (): void => {
+      if (fetching === asking) say({ type: 'whole' });
+    };
+    // Only this page is changed in place: one the person went to from here is drawn whole.
+    let isHere = false;
+    try {
+      isHere = new URL(address, page.location.href).href === page.location.href;
+    } catch {
+      // An address that is no address is no page here.
+    }
+    if (!isHere) return whole();
+    let text: string;
+    try {
+      const answer = await page.fetch(page.location.href, { method: 'POST', body: new page.URLSearchParams({ draft }), signal: asking.signal });
+      if (!answer.ok || !(answer.headers.get('Content-Type') ?? '').includes('text/html')) return whole();
+      text = await answer.text();
+    } catch {
+      return whole();
+    }
+    if (fetching !== asking) return;
+    const fresh = new page.DOMParser().parseFromString(text, 'text/html').documentElement;
+    const was = served.querySelector('body');
+    const now = fresh.querySelector('body');
+    const live = doc.body as Element | null;
+    if (!was || !now || !live || outside(served.querySelector('head')) !== outside(fresh.querySelector('head')) || outside(was) !== outside(now)) return whole();
+    const [before, after, here] = [holdersIn(was), holdersIn(now), holdersIn(live)];
+    const into: (() => void)[] = [];
+    const changed: Element[] = [];
+    for (let at = 0; at < after.length; at++) {
+      const [one, two, three] = [here[at], before[at], after[at]];
+      if (!one || !two || !three || holderKey(one) !== holderKey(three) || holderKey(two) !== holderKey(three)) return whole();
+      const count = into.length;
+      if (!changes(one, two, three, into)) return whole();
+      if (into.length > count) changed.push(one);
+    }
+    if (here.length !== after.length) return whole();
+    for (const change of into) change();
+    served = fresh;
+    const title = fresh.querySelector('title')?.textContent;
+    if (typeof title === 'string' && doc.title !== title) doc.title = title;
+    for (const holder of changed) refind(holder);
+    leads = null;
+    fetching = null;
+    draw();
+    say({ type: 'drawn' });
+  };
 
   // Scroll.
   // A page drawn again is where it was: by the section that was in the window and where in it, so

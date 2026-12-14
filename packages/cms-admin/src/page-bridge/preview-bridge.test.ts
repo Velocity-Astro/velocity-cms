@@ -1067,3 +1067,71 @@ it('says which single page, and which field of it, a part every page shows comes
   click('h1');
   expect(said.at(-1)).toEqual([{ source: 'velocity-cms', type: 'section', id: 's1', field: 'title', form: true }, origin]);
 });
+
+/** The site's answer to a page asked for again: the same page, changed by `change`. */
+const answering = (change: (html: string) => string = (html) => html) => {
+  const fetch = vi.fn(async () => new Response(`<!doctype html><html><head></head><body>${change(PAGE)}</body></html>`, { headers: { 'Content-Type': 'text/html; charset=utf-8' } }));
+  Object.assign(page, { fetch });
+  return fetch;
+};
+const drawn = async (address = page.location.href) => {
+  hear({ source: 'velocity-cms', type: 'draw', draft: '{"id":"p1","data":{}}', address });
+  await vi.waitFor(() => expect(said.some((one) => ['drawn', 'whole'].includes(((one as [{ type: string }])[0]).type))).toBe(true));
+  return ((said.at(-1) as [{ type: string }])[0]).type;
+};
+
+it('changes in place only what the site now draws differently, and keeps what the page did to itself', async () => {
+  const fetch = answering((html) => html.replace('Welcome', 'Hello there').replace('<section>', '<section class="tone-dark">'));
+  const heading = $('h1');
+  // The page's own script marked the section.
+  $('section').classList.add('is-seen');
+  expect(await drawn()).toBe('drawn');
+  expect($('h1')).toBe(heading);
+  expect(heading.textContent).toBe('Hello there');
+  expect($('section').className).toBe('is-seen tone-dark');
+  // The site was asked with the draft, at the page's own address.
+  expect(fetch).toHaveBeenCalledWith(page.location.href, expect.objectContaining({ method: 'POST' }));
+  const body = (fetch.mock.calls[0] as unknown as [string, { body: URLSearchParams }])[1].body;
+  expect(body.get('draft')).toBe('{"id":"p1","data":{}}');
+});
+
+it('leaves words typed on the page where they are when the site draws the same', async () => {
+  answering((html) => html.replace('Welcome', 'Welcome home'));
+  const words = $('h1').firstChild as Text;
+  words.nodeValue = 'Welcome home';
+  expect(await drawn()).toBe('drawn');
+  expect($('h1').firstChild).toBe(words);
+});
+
+it('passes over a mark of when a form was drawn, which is new with every page', async () => {
+  open(`${PAGE}<form><input type="hidden" name="_drawn" value="1"></form>`);
+  const fetch = vi.fn(async () => new Response(`<html><head></head><body>${PAGE}<form><input type="hidden" name="_drawn" value="2"></form></body></html>`, { headers: { 'Content-Type': 'text/html' } }));
+  Object.assign(page, { fetch });
+  expect(await drawn()).toBe('drawn');
+});
+
+it('says the page must be drawn whole when it cannot be changed in place', async () => {
+  // A section added.
+  answering((html) => html.replace('</main>', '<div data-cms-section="s3">New</div></main>'));
+  expect(await drawn()).toBe('whole');
+  // Something outside the sections.
+  open();
+  answering((html) => html.replace('Elsewhere', 'Somewhere'));
+  expect(await drawn()).toBe('whole');
+  // A section the page's own script rebuilt.
+  open();
+  answering((html) => html.replace('First', 'Second'));
+  $('ul').append(page.document.createElement('li'));
+  expect(await drawn()).toBe('whole');
+  // Something a script of the page draws from its markup.
+  open('<div data-cms-section="s1"><canvas data-light="warm"></canvas></div>');
+  Object.assign(page, { fetch: vi.fn(async () => new Response('<html><head></head><body><div data-cms-section="s1"><canvas data-light="dark"></canvas></div></body></html>', { headers: { 'Content-Type': 'text/html' } })) });
+  expect(await drawn()).toBe('whole');
+  // A page that is not this one, or an answer that is not a page.
+  open();
+  answering();
+  expect(await drawn('/elsewhere/')).toBe('whole');
+  open();
+  Object.assign(page, { fetch: vi.fn(async () => new Response('Not found', { status: 404 })) });
+  expect(await drawn()).toBe('whole');
+});
