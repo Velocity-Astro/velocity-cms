@@ -1802,7 +1802,6 @@ export function previewBridge(page: Window & typeof globalThis): void {
     const copy = root.cloneNode(true) as Element;
     for (const holder of holdersIn(copy)) holder.replaceWith(copy.ownerDocument.createComment(holderKey(holder)));
     for (const input of copy.querySelectorAll('input[type="hidden"]')) input.removeAttribute('value');
-    for (const title of copy.querySelectorAll('title')) title.textContent = '';
     // This script is the last thing of the page: what follows it was not read yet when the page was first kept.
     const self = copy.querySelector('script[src^="/cms-preview.js"]');
     while (self?.nextSibling) self.nextSibling.remove();
@@ -1845,6 +1844,47 @@ export function previewBridge(page: Window & typeof globalThis): void {
     return true;
   };
   // What was found on a section is found again once it changed.
+  // Ids a component makes anew each time it is drawn (a menu's, an accordion's, from `Math.random()`)
+  // are no change: what the site sends now is given back the ids the page has. A token counts as such
+  // an id only where it stands in the same place in two attributes at least, always for the same one,
+  // and neither is found on the other page.
+  const steady = (was: Element, now: Element): void => {
+    const pairs = new Map<string, string>();
+    const counts = new Map<string, number>();
+    const torn = new Set<string>();
+    const isWord = (character: string | undefined): boolean => character !== undefined && /[a-z0-9]/i.test(character);
+    const walk = (before: Element, after: Element): void => {
+      if (before.tagName !== after.tagName) return;
+      for (const { name, value } of [...after.attributes]) {
+        const old = before.getAttribute(name);
+        if (old === null || old === value || old.length !== value.length) continue;
+        let start = 0;
+        while (old[start] === value[start]) start++;
+        let end = old.length;
+        while (end > start && old[end - 1] === value[end - 1]) end--;
+        while (start > 0 && isWord(old[start - 1])) start--;
+        while (end < old.length && isWord(old[end])) end++;
+        const [from, to] = [value.slice(start, end), old.slice(start, end)];
+        if (!/^[a-z0-9]{6,16}$/i.test(from) || !/^[a-z0-9]+$/i.test(to)) continue;
+        if (pairs.has(from) && pairs.get(from) !== to) torn.add(from);
+        pairs.set(from, to);
+        counts.set(from, (counts.get(from) ?? 0) + 1);
+      }
+      if (before.children.length !== after.children.length) return;
+      for (let at = 0; at < after.children.length; at++) walk(before.children[at] as Element, after.children[at] as Element);
+    };
+    walk(was, now);
+    if (pairs.size === 0) return;
+    const [wasText, nowText] = [was.outerHTML, now.outerHTML];
+    const back = new Map([...pairs].filter(([from, to]) => !torn.has(from) && (counts.get(from) ?? 0) >= 2 && !wasText.includes(from) && !nowText.includes(to)));
+    if (back.size === 0) return;
+    const tokens = new RegExp([...back.keys()].join('|'), 'g');
+    const mend = (text: string): string => text.replace(tokens, (token) => back.get(token) ?? token);
+    for (const element of [now, ...now.querySelectorAll('*')]) {
+      for (const { name, value } of [...element.attributes]) if (mend(value) !== value) element.setAttribute(name, mend(value));
+      if (element.tagName === 'SCRIPT' && element.textContent && mend(element.textContent) !== element.textContent) element.textContent = mend(element.textContent);
+    }
+  };
   const refind = (holder: Element): void => {
     for (const element of [holder, ...holder.querySelectorAll('*')]) {
       guesses.delete(element);
@@ -1859,8 +1899,9 @@ export function previewBridge(page: Window & typeof globalThis): void {
     fetching?.abort();
     const asking = new AbortController();
     fetching = asking;
-    const whole = (): void => {
-      if (fetching === asking) say({ type: 'whole' });
+    // Why is said too, for whoever looks into a page that is always drawn whole.
+    const whole = (why: string): void => {
+      if (fetching === asking) say({ type: 'whole', why });
     };
     // Only this page is changed in place: one the person went to from here is drawn whole.
     let isHere = false;
@@ -1869,32 +1910,34 @@ export function previewBridge(page: Window & typeof globalThis): void {
     } catch {
       // An address that is no address is no page here.
     }
-    if (!isHere) return whole();
+    if (!isHere) return whole('address');
     let text: string;
     try {
       const answer = await page.fetch(page.location.href, { method: 'POST', body: new page.URLSearchParams({ draft }), signal: asking.signal });
-      if (!answer.ok || !(answer.headers.get('Content-Type') ?? '').includes('text/html')) return whole();
+      if (!answer.ok || !(answer.headers.get('Content-Type') ?? '').includes('text/html')) return whole('answer');
       text = await answer.text();
     } catch {
-      return whole();
+      return whole('answer');
     }
     if (fetching !== asking) return;
     const fresh = new page.DOMParser().parseFromString(text, 'text/html').documentElement;
     const was = served.querySelector('body');
     const now = fresh.querySelector('body');
     const live = doc.body as Element | null;
-    if (!was || !now || !live || outside(served.querySelector('head')) !== outside(fresh.querySelector('head')) || outside(was) !== outside(now)) return whole();
+    if (was && now) steady(was, now);
+    // The head and the attributes of the page itself are compared by the mark the site gives this script (`data-cms-served`), which is outside the sections.
+    if (!was || !now || !live || outside(was) !== outside(now)) return whole('outside');
     const [before, after, here] = [holdersIn(was), holdersIn(now), holdersIn(live)];
     const into: (() => void)[] = [];
     const changed: Element[] = [];
     for (let at = 0; at < after.length; at++) {
       const [one, two, three] = [here[at], before[at], after[at]];
-      if (!one || !two || !three || holderKey(one) !== holderKey(three) || holderKey(two) !== holderKey(three)) return whole();
+      if (!one || !two || !three || holderKey(one) !== holderKey(three) || holderKey(two) !== holderKey(three)) return whole('sections');
       const count = into.length;
-      if (!changes(one, two, three, into)) return whole();
+      if (!changes(one, two, three, into)) return whole(`section ${holderKey(three)}`);
       if (into.length > count) changed.push(one);
     }
-    if (here.length !== after.length) return whole();
+    if (here.length !== after.length) return whole('sections');
     for (const change of into) change();
     served = fresh;
     const title = fresh.querySelector('title')?.textContent;

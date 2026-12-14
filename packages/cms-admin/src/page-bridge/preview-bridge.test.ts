@@ -1076,7 +1076,7 @@ const answering = (change: (html: string) => string = (html) => html) => {
 };
 const drawn = async (address = page.location.href) => {
   hear({ source: 'velocity-cms', type: 'draw', draft: '{"id":"p1","data":{}}', address });
-  await vi.waitFor(() => expect(said.some((one) => ['drawn', 'whole'].includes(((one as [{ type: string }])[0]).type))).toBe(true));
+  await vi.waitFor(() => expect(said.some((one) => ['drawn', 'whole'].includes((one as [{ type: string }])[0].type))).toBe(true));
   return ((said.at(-1) as [{ type: string }])[0]).type;
 };
 
@@ -1108,6 +1108,19 @@ it('passes over a mark of when a form was drawn, which is new with every page', 
   const fetch = vi.fn(async () => new Response(`<html><head></head><body>${PAGE}<form><input type="hidden" name="_drawn" value="2"></form></body></html>`, { headers: { 'Content-Type': 'text/html' } }));
   Object.assign(page, { fetch });
   expect(await drawn()).toBe('drawn');
+});
+
+it('takes ids a component makes anew each time as the ones the page has', async () => {
+  const menu = (id: string, title: string) => `<header><button aria-controls="menu-${id}">Menu</button><nav id="menu-${id}"></nav></header><div data-cms-section="s1"><h1>${title}</h1></div><div id="backdrop-${id}"></div>`;
+  open(menu('u6miw8w', 'Welcome'));
+  Object.assign(page, { fetch: vi.fn(async () => new Response(`<html><head></head><body>${menu('sfgpxoy', 'Hello')}</body></html>`, { headers: { 'Content-Type': 'text/html' } })) });
+  expect(await drawn()).toBe('drawn');
+  expect($('h1').textContent).toBe('Hello');
+  expect($('nav').id).toBe('menu-u6miw8w');
+  // A word that changed in one place only is a change.
+  open('<div data-cms-section="s1"><a href="/homes/abcdefg">Home</a></div><a href="/homes/abcdefg">Same</a>');
+  Object.assign(page, { fetch: vi.fn(async () => new Response('<html><head></head><body><div data-cms-section="s1"><a href="/homes/abcdefg">Home</a></div><a href="/homes/hijklmn">Same</a></body></html>', { headers: { 'Content-Type': 'text/html' } })) });
+  expect(await drawn()).toBe('whole');
 });
 
 it('says the page must be drawn whole when it cannot be changed in place', async () => {
