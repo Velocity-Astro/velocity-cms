@@ -1,5 +1,6 @@
 import type { FieldDef } from '@velocity-astro/cms-core';
 import { Fieldset } from '@velocity-astro/cms-ui';
+import { memo } from 'react';
 import { useFieldTypes } from '../client/queries.js';
 import { localized } from '../lib/content.js';
 import { useLocale, useMessages } from '../messages/messages-context.js';
@@ -19,8 +20,11 @@ export interface FieldEditorProps {
 /**
  * One field of an entry, drawn with the control its field type asks for. A field whose control
  * the editor does not have is shown by name, with a note, so nothing disappears silently.
+ *
+ * It is drawn again only when what it is given changes: a key typed in one field of a long page
+ * leaves every other field as it is, so its `onChange` must stay the same from one drawing to the next.
  */
-export function FieldEditor({ field, value, onChange, path, problems, isLabelHidden = false }: FieldEditorProps) {
+export const FieldEditor = memo(function FieldEditor({ field, value, onChange, path, problems, isLabelHidden = false }: FieldEditorProps) {
   const messages = useMessages();
   const locale = useLocale();
   const controls = useFieldControls();
@@ -35,4 +39,4 @@ export function FieldEditor({ field, value, onChange, path, problems, isLabelHid
   const { Component } = controls.get(editor);
   const help = field.help ? localized(field.help, locale) : undefined;
   return <Component field={field} label={label} help={help} isLabelHidden={isLabelHidden} value={value} onChange={onChange} path={path} problem={problems.get(path)} problems={problems} />;
-}
+});

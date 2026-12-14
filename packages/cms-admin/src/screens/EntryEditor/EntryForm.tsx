@@ -595,7 +595,11 @@ export function EntryForm({ type, entry, onCreated, versions = [], onSwitch, onT
   const changeField = (field: FieldDef, value: unknown) => {
     history.set((current) => withValue(current, field.id, value), field.id);
     // A problem is about what was sent. Once the field changes, it no longer applies.
-    setProblems((current) => new Map([...current].filter(([path]) => path !== field.key && !path.startsWith(`${field.key}.`))));
+    // The same map when there was nothing to take away, so no field is drawn again for it.
+    setProblems((current) => {
+      const left = [...current].filter(([path]) => path !== field.key && !path.startsWith(`${field.key}.`));
+      return left.length === current.size ? current : new Map(left);
+    });
   };
 
   // The type's own sections, then one for any field it left out of them. A type with no

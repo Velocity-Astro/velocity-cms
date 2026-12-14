@@ -1,6 +1,6 @@
 import type { FieldDef } from '@velocity-astro/cms-core';
 import { Grid, PresenceMark, Spotlight, Stack } from '@velocity-astro/cms-ui';
-import { createContext, useContext } from 'react';
+import { createContext, useContext, useRef } from 'react';
 import { useFieldTypes } from '../client/queries.js';
 import { useFieldControls } from './field-control.js';
 import { FieldEditor } from './FieldEditor.js';
@@ -45,6 +45,7 @@ export function FieldGrid({ fields, values, onChange, pathOf, problems, perRow: 
   const perRow = asked ?? inherited;
   const controls = useFieldControls();
   const fieldTypes = useFieldTypes();
+  const changeOf = useChangeOf(onChange);
 
   const isCompact = (field: FieldDef) => {
     const editor = fieldTypes.data?.find((candidate) => candidate.type === field.type)?.editor;
@@ -63,7 +64,7 @@ export function FieldGrid({ fields, values, onChange, pathOf, problems, perRow: 
       key={field.id}
       field={field}
       value={values[field.id]}
-      onChange={(value) => onChange(field, value)}
+      onChange={changeOf(field)}
       path={pathOf(field)}
       problems={problems}
     />
@@ -102,4 +103,21 @@ export function FieldGrid({ fields, values, onChange, pathOf, problems, perRow: 
       </Stack>
     </PerRowContext>
   );
+}
+
+/**
+ * What each field calls when it changes, the same for a field from one drawing to the next, so a
+ * field nobody typed in is not drawn again. It calls the grid's `onChange` as it is at the time.
+ */
+function useChangeOf(onChange: FieldGridProps['onChange']): (field: FieldDef) => (value: unknown) => void {
+  const latest = useRef(onChange);
+  latest.current = onChange;
+  const made = useRef(new WeakMap<FieldDef, (value: unknown) => void>());
+  return (field) => {
+    const known = made.current.get(field);
+    if (known) return known;
+    const change = (value: unknown) => latest.current(field, value);
+    made.current.set(field, change);
+    return change;
+  };
 }
