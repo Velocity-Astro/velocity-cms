@@ -320,7 +320,8 @@ it('changes a picture from the page: the button on it opens the window the image
   const hero = () => (draft().data['f-body'] as BlockValue[])[0]?.data ?? {};
 
   await say({ source: 'velocity-cms', type: 'picture', id: 's1', field: 'photo' });
-  await user.click(within(await screen.findByRole('dialog', { name: 'Choose an image' })).getByRole('option', { name: 'kitchen' }));
+  // The library is asked for when the window opens: a closed section's controls are not drawn, so nothing asked before.
+  await user.click(await within(await screen.findByRole('dialog', { name: 'Choose an image' })).findByRole('option', { name: 'kitchen' }));
   await waitFor(() => expect(hero()['bf-hero-photo']).toBe('kitchen'));
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Choose an image' })).toBeNull());
 

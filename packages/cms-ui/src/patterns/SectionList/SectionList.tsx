@@ -227,9 +227,8 @@ function SectionRow({ item, index, ids, isOpen, onOpenChange, onMove, onAction, 
           </div>
         </div>
         {problem !== undefined && !isOpen && <p className={sectionProblemClass}>{problem}</p>}
-        <DisclosurePanel>
-          <div className={sectionPanelClass}>{content}</div>
-        </DisclosurePanel>
+        {/* A closed section's fields are not drawn: a long page holds hundreds, and each would be drawn again with every key typed anywhere. */}
+        <DisclosurePanel>{isOpen && <div className={sectionPanelClass}>{content}</div>}</DisclosurePanel>
       </Disclosure>
       {landing === 'after' && <div className={sectionDropLineClass} />}
     </li>
