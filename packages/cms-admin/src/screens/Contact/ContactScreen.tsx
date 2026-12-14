@@ -21,6 +21,8 @@ import { useSourceOf } from '../Contacts/contact-source.js';
 import { answerText } from '../Form/form-fields.js';
 import { ContactDeals } from './ContactDeals.js';
 import { ContactWork } from './ContactWork.js';
+import { PluginBoundary } from '../../plugins/PluginBoundary.js';
+import { usePluginExtensions } from '../../plugins/plugin-editor.js';
 
 const NO_PROBLEMS: Readonly<Record<string, string>> = {};
 const NO_VALUES: Readonly<Record<string, unknown>> = {};
@@ -137,6 +139,7 @@ function ContactPage({ contact }: { readonly contact: Contact }) {
         >
           <Stack gap={6}>
             <ContactDeals contact={contact} />
+            <ContactPanels contact={contact} />
             <Timeline contact={contact} />
           </Stack>
         </Split>
@@ -369,4 +372,16 @@ function EditContactDialog({ contact, onClose }: { readonly contact: Contact; re
       </Form>
     </Dialog>
   );
+}
+
+/** What plugins show about this contact: a card each, such as what they paid. */
+function ContactPanels({ contact }: { readonly contact: Contact }) {
+  const panels = usePluginExtensions().contactPanels;
+  return panels.map((panel) => (
+    <Card key={`${panel.plugin}/${panel.id}`} title={panel.title}>
+      <PluginBoundary>
+        <panel.Component contact={contact} />
+      </PluginBoundary>
+    </Card>
+  ));
 }

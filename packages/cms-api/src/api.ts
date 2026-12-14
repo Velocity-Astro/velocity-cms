@@ -30,6 +30,11 @@ export interface CmsApiOptions {
   readonly trustedOrigins?: readonly string[];
   /** The largest request body accepted, in bytes. Defaults to 1 MB. */
   readonly maxBodyBytes?: number;
+  /**
+   * The site's own address, such as `https://example.com`, for the addresses a plugin hands
+   * another service. Left out, the request's own, which only a site served at one address should rely on.
+   */
+  readonly origin?: string;
   /** Told about every fault (a 500), which the response itself says nothing about. */
   readonly onFault?: (error: unknown, request: Request) => void;
 }
@@ -48,6 +53,10 @@ type Handler = (call: Call) => Promise<Response>;
 const IMAGE_TYPES: ReadonlySet<string> = new Set(['image/jpeg', 'image/png', 'image/webp']);
 /** A plugin's own address: its name, then at least one more part. */
 const PLUGIN_ADDRESS = /^\/plugins\/([^/]+)\/(.+)$/;
+/** A plugin's callback, which another service calls with nobody signed in: `/plugins/<name>/callbacks/<path>`. */
+const PLUGIN_CALLBACK = /^\/plugins\/([^/]+)\/callbacks(\/.*)?$/;
+/** The most a callback may carry. A provider's notice is a few kilobytes. */
+const CALLBACK_BYTES = 64_000;
 const PLUGIN_METHODS: ReadonlySet<string> = new Set(['GET', 'POST', 'PUT', 'DELETE']);
 const contentTypeOf = (request: Request): string => (request.headers.get('content-type') ?? '').split(';')[0]?.trim().toLowerCase() ?? '';
 
@@ -687,6 +696,8 @@ export class CmsApi {
       const url = new URL(request.url);
       const inside = url.pathname === this.#basePath || url.pathname.startsWith(`${this.#basePath}/`);
       // A plugin's own addresses: `/plugins/<name>/<whatever it added>`. Which there are is the plugin's to say.
+      const callback = inside ? PLUGIN_CALLBACK.exec(url.pathname.slice(this.#basePath.length)) : null;
+      if (callback) return await this.#callback(request, url, decodeURIComponent(callback[1] ?? ''), callback[2] ?? '/');
       const own = inside ? PLUGIN_ADDRESS.exec(url.pathname.slice(this.#basePath.length)) : null;
       if (own) return await this.#plugin(request, url, decodeURIComponent(own[1] ?? ''), `/${own[2] ?? ''}`);
       const match = inside ? this.#router.match(request.method, url.pathname.slice(this.#basePath.length)) : { kind: 'none' as const };
@@ -712,8 +723,41 @@ export class CmsApi {
     const session = await this.#options.authenticator.authenticate(request);
     const who = actor({ request, url, params: {}, session });
     const body = request.method === 'GET' ? undefined : await this.#body(request);
-    const answer = await this.#options.cms.plugins.call(who, name, request.method, path, { query: Object.fromEntries(url.searchParams), body });
+    const answer = await this.#options.cms.plugins.call(who, name, request.method, path, { query: Object.fromEntries(url.searchParams), body, site: this.#site(url), callbacks: `${this.#site(url)}${this.#basePath}/plugins/${encodeURIComponent(name)}/callbacks` });
     return json(answer === undefined ? {} : answer);
+  }
+
+  /**
+   * Hands a call from another service to a plugin's callback. Nobody is signed in and it may come
+   * from anywhere, so none of the rules for the editor's own requests apply: the plugin checks
+   * what it is sent, over the body exactly as it came. It answers with a status and nothing more,
+   * or sends a visitor on to a path of the site.
+   */
+  async #callback(request: Request, url: URL, name: string, path: string): Promise<Response> {
+    if (request.method !== 'GET' && request.method !== 'POST') {
+      throw new ApiError(405, 'method_not_allowed', `This address does not take ${request.method}.`, { allow: 'GET, POST' });
+    }
+    const body = request.method === 'POST' ? await this.#bytes(request, CALLBACK_BYTES, new ApiError(413, 'too_large', 'This is more than a callback may carry.')) : new Uint8Array();
+    const site = this.#site(url);
+    const headers: Record<string, string> = {};
+    // A visitor's own session is never the plugin's: what signs them in stays with the site.
+    request.headers.forEach((value, key) => {
+      if (key !== 'cookie' && key !== 'authorization') headers[key.toLowerCase()] = value;
+    });
+    const answer = await this.#options.cms.plugins.callback(name, request.method, path, {
+      query: Object.fromEntries(url.searchParams),
+      headers,
+      body,
+      address: `${site}${url.pathname}`,
+      site,
+    });
+    if ('redirect' in answer) return new Response(null, { status: 303, headers: { location: `${site}${answer.redirect}`, 'cache-control': 'no-store' } });
+    return new Response(null, { status: answer.status, headers: { 'cache-control': 'no-store' } });
+  }
+
+  /** The site's own address, as configured, for addresses handed to another service. */
+  #site(url: URL): string {
+    return (this.#options.origin ?? url.origin).replace(/\/+$/, '');
   }
 
   /**

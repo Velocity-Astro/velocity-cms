@@ -22,6 +22,12 @@ export const prerender = false;
  *   `https://challenges.cloudflare.com`, `https://www.google.com`, `https://www.gstatic.com`)
  *   for scripts and frames.
  *
+ * - When a plugin asks for a step after the form (a payment), the site answers with where the
+ *   visitor goes next, and the script sends them there. They come back to the same page with
+ *   `?cms-payment=paid` or `?cms-payment=unfinished` and `cms-form=<form key>`; the form then
+ *   gains `data-cms-form-state` `paid` or `unfinished`, and its status says
+ *   `data-cms-form-paid` or `data-cms-form-unfinished`, words the template gives.
+ *
  * Every word is written as text. Nothing the visitor typed comes back from the site.
  */
 const SCRIPT = `
@@ -156,6 +162,12 @@ async function send(form) {
     await challengePassed(form);
     const response = await fetch(form.action, { method: 'POST', headers: { accept: 'application/json' }, body: new URLSearchParams(new FormData(form)) });
     const answer = await response.json().catch(() => null);
+    if (response.ok && answer?.ok && typeof answer.next === 'string' && answer.next.startsWith('https://')) {
+      // A step after the form, such as paying: the submission is kept, and the visitor goes on.
+      form.dataset.cmsFormState = 'leaving';
+      location.assign(answer.next);
+      return;
+    }
     if (response.ok && answer?.ok) {
       form.reset();
       say(form, 'sent', String(answer.message ?? ''));
@@ -180,17 +192,29 @@ async function send(form) {
     say(form, 'failed', form.dataset.cmsFormFailed ?? '');
   } finally {
     void challengeAgain(form);
-    if (button) {
+    if (button && form.dataset.cmsFormState !== 'leaving') {
       button.disabled = false;
       words.textContent = label;
     }
   }
 }
 
+/** Back from a step after the form, such as paying: says how it went on the form it was for. */
+function returned(form) {
+  const query = new URLSearchParams(location.search);
+  const state = query.get('cms-payment');
+  const key = query.get('cms-form');
+  if ((state !== 'paid' && state !== 'unfinished') || !key) return;
+  const action = form.getAttribute('action') ?? '';
+  if (!action.endsWith('/submit/' + encodeURIComponent(key))) return;
+  say(form, state, (state === 'paid' ? form.dataset.cmsFormPaid : form.dataset.cmsFormUnfinished) ?? '');
+}
+
 function start() {
   for (const form of document.querySelectorAll('form[data-cms-form]')) {
     if (form.dataset.cmsFormReady) continue;
     form.dataset.cmsFormReady = 'true';
+    returned(form);
     challenge(form);
     form.addEventListener('submit', (event) => {
       event.preventDefault();

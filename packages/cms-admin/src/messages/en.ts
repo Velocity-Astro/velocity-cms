@@ -1075,6 +1075,8 @@ export const en = {
     adds: (parts: readonly string[]) => `Adds ${parts.join(', ')}.`,
     addsScreen: (label: string) => `the "${label}" screen in the sidebar`,
     addsPanel: (title: string) => `the "${title}" panel on entries`,
+    addsContactPanel: (title: string) => `the "${title}" panel on contacts`,
+    addsFormPanel: (title: string) => `the "${title}" tab on forms`,
     addsFieldTypes: (count: number) => (count === 1 ? 'a kind of field' : `${count} kinds of field`),
     addsChecks: (count: number) => (count === 1 ? 'a check before publishing' : `${count} checks before publishing`),
     addsPageHead: 'what the site\'s pages tell search engines, social sites and analytics',

@@ -108,6 +108,7 @@ export class EditorHost {
       tokens: this.auth,
       connections: this.auth,
       basePath: apiPath,
+      origin: options.origin,
       ...(options.onFault && { onFault: options.onFault }),
     });
     this.#plugins = cms.plugins;

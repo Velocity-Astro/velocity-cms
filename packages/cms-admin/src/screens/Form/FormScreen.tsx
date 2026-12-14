@@ -9,6 +9,8 @@ import { useGo } from '../../app/use-go.js';
 import { useForms, useSession, useTrashForm } from '../../client/queries.js';
 import { localized } from '../../lib/content.js';
 import { useLocale, useMessages } from '../../messages/messages-context.js';
+import { PluginBoundary } from '../../plugins/PluginBoundary.js';
+import { usePluginExtensions } from '../../plugins/plugin-editor.js';
 import { FormFields } from './FormFields.js';
 import { FormSettingsDialog } from './FormSettingsDialog.js';
 import { Submissions } from './Submissions.js';
@@ -41,6 +43,7 @@ function FormParts({ form }: { readonly form: FormDef }) {
   const trash = useTrashForm();
   const [isChangingSettings, setChangingSettings] = useState(false);
   const [isTrashing, setTrashing] = useState(false);
+  const panels = usePluginExtensions().formPanels;
   const name = localized(form.label, locale);
   const mayManage = session.data !== null && session.data !== undefined && session.data.role !== 'author';
   // A form with nothing to fill in is shown its fields first: that is what it needs next.
@@ -72,6 +75,18 @@ function FormParts({ form }: { readonly form: FormDef }) {
           tabs={[
             { id: 'submissions', label: messages.forms.tabSubmissions, content: mayManage ? <Submissions form={form} /> : <Text tone="muted">{messages.forms.noAccess}</Text> },
             { id: 'fields', label: messages.forms.tabFields, content: <FormFields form={form} mayChange={mayManage} /> },
+            // What plugins add to a form, such as taking a payment with it: a tab each, for those who may change forms.
+            ...(mayManage
+              ? panels.map((panel) => ({
+                  id: `plugin-${panel.plugin}-${panel.id}`,
+                  label: panel.title,
+                  content: (
+                    <PluginBoundary>
+                      <panel.Component form={form} />
+                    </PluginBoundary>
+                  ),
+                }))
+              : []),
           ]}
         />
       </Stack>

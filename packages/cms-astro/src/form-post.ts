@@ -197,10 +197,14 @@ export class FormPosts {
     // A page that cannot be looked up costs the submission nothing but its subject.
     const about = (await this.#marked(formKey, sent[FORM_ABOUT_FIELD])) ?? (page === undefined ? undefined : await this.#options.entryAt?.(page).catch(() => undefined));
 
+    let next: string | undefined;
     try {
       const { submission, form } = await this.#options.cms.submissions.receive(formKey, sent, { suspected, ...(page !== undefined && { page }), ...(locale !== undefined && { locale }), ...(about !== undefined && { about }) });
       // Whoever the form names is told. A notice that cannot be sent never loses the submission.
       if (submission.status === 'new') await this.#notify(form, submission, origin);
+      // A plugin may send the visitor on, such as to pay. The submission is already kept, so
+      // nothing is lost if they never come back, and a suspected one is answered like any other.
+      if (submission.status === 'new') next = await this.#options.cms.plugins.nextAfter(form, submission, origin).catch(() => undefined);
     } catch (error) {
       if (error instanceof NotFoundError) return refuse(404, 'not_found', this.#words.notAForm);
       if (!(error instanceof ValidationError)) throw error;
@@ -218,6 +222,11 @@ export class FormPosts {
 
     const form = await this.#options.cms.forms.forSite(formKey);
     const message = inLanguage(form?.success, locale) ?? this.#words.sentMessage;
+    if (next !== undefined) {
+      return wantsJson
+        ? Response.json({ ok: true, message, next }, { headers: { 'cache-control': 'no-store' } })
+        : new Response(null, { status: 303, headers: { location: next, 'cache-control': 'no-store' } });
+    }
     return wantsJson
       ? Response.json({ ok: true, message }, { headers: { 'cache-control': 'no-store' } })
       : this.#page(200, this.#words.sentTitle, [message], page ?? '/');

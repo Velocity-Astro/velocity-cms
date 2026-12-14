@@ -17,6 +17,8 @@ The CMS ships plugins an owner switches on under Plugins, with no code:
 - **Slack**: posts to a channel when a form is sent or a contact is made.
 - **HubSpot**: copies contacts to HubSpot.
 - **SEO**: judges each page's title and description.
+- **Payments**: a form takes a payment on Stripe's own checkout page (a deposit, a booking); the
+  payment lands on the contact's timeline and deal.
 
 If one fits, tell the person how to switch it on and fill its settings. Stop there.
 
@@ -77,6 +79,16 @@ Rules:
   objects (`{ type: 'list', items: { … }, maxItems }`), so one call can act on many entries.
 - **Explain a setting** with `cms.settings.explain((settings) => ({ key: { note, folded } }))`:
   a note under a field (what was found, what to keep) and `folded` to tuck an empty one away.
+- **Addresses another service calls** (a payment provider's notice): `cms.callbacks.add('POST', '/notice', (request) => …)`,
+  served at `/api/cms/plugins/<name>/callbacks/notice` with no session. The body comes as bytes
+  (`request.body`), for checking a signature; answer `{ status }` or `{ redirect: '/a/path' }`.
+  Trust nothing it says until the signature checks out, and even then ask the service itself.
+- **A step after a form** (needs `submission:read`): `cms.formSteps.add(({ form, submission, callbacks }) => ({ next: 'https://…' }))`
+  sends the visitor on to an `https` address once the post is kept; answer nothing to leave it.
+- **The CRM**: `cms.forms`, `cms.submissions`, `cms.contacts`, `cms.deals`, `cms.pipeline`, as the
+  plugin's own actor, with the permissions it declared (`contact:manage` to note on a contact).
+- **In the editor**, `register.contactPanel` and `register.formPanel` add a card to a contact and a
+  tab to a form, beside `screen`, `entryPanel` and `homeCard`. The Payments plugin uses all of it.
 - A plugin's failure never stops a save or a publish; don't catch and hide errors to "help".
 - To change a page's head, use `pages.head` rules and call `pages.changed()`; nothing else of a
   page is a plugin's.

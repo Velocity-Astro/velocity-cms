@@ -487,8 +487,14 @@ describe('plugins', () => {
       plugin.routes.add('GET', '/broken', () => {
         throw new Error('The database password is hunter2.');
       });
+      plugin.callbacks.add('POST', '/hook', ({ body, headers }) => {
+        heard.push({ body: new TextDecoder().decode(body), headers });
+        return { status: 204 };
+      });
+      plugin.callbacks.add('GET', '/back', ({ query }) => ({ redirect: `/booked/?id=${query['id'] ?? ''}` }));
     },
   });
+  let heard: { body: string; headers: Readonly<Record<string, string>> }[] = [];
 
   beforeEach(async () => {
     await cms.plugins.load([seo]);
@@ -551,6 +557,24 @@ describe('plugins', () => {
     expect(JSON.stringify(broken.body)).not.toContain('hunter2');
     expect(broken.body.error?.message).toBe('The plugin "seo" could not answer. An owner can see what went wrong under Plugins.');
     expect((await call('GET', '/plugins')).body['items']).toMatchObject([{ faults: 1 }]);
+  });
+
+  it('lets another service call a plugin\'s callbacks with no session, and hands over the body as it was sent', async () => {
+    heard = [];
+    authenticator.session = null;
+    const hook = await send('POST', '/plugins/seo/callbacks/hook', 'id=1&sig=x', { 'content-type': 'application/x-www-form-urlencoded', 'x-signature': 't=1', cookie: 'session=abc', authorization: 'Bearer vcms_x', origin: 'https://payments.example' });
+    expect([hook.status, hook.headers.get('cache-control')]).toEqual([204, 'no-store']);
+    expect(heard).toHaveLength(1);
+    expect(heard[0]?.body).toBe('id=1&sig=x');
+    expect(heard[0]?.headers['x-signature']).toBe('t=1');
+    // What signs a person in is never handed to a plugin.
+    expect(heard[0]?.headers['cookie']).toBeUndefined();
+    expect(heard[0]?.headers['authorization']).toBeUndefined();
+    const back = await send('GET', '/plugins/seo/callbacks/back?id=7');
+    expect([back.status, back.headers.get('location')]).toEqual([303, `${SITE}/booked/?id=7`]);
+    expect((await send('GET', '/plugins/seo/callbacks/nowhere')).status).toBe(404);
+    expect((await send('PUT', '/plugins/seo/callbacks/hook', 'x')).status).toBe(405);
+    expect((await send('POST', '/plugins/seo/callbacks/hook', 'x'.repeat(70_000), { 'content-type': 'text/plain' })).status).toBe(413);
   });
 });
 

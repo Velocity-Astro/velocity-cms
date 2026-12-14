@@ -36,6 +36,9 @@ pipeline, and a deal is what a contact may buy. All of it is personal data about
   finds a person by name or email.
 - `get_contact` shows one person's timeline: everything they sent, every note, every move.
   Read it before suggesting what to do next.
+- While the Payments plugin runs, `payments_list` (with a `contactId`, or none for all) says
+  what was paid with the site's forms: amount, status and the deal it counted toward. You can
+  read payments; refunds are for an owner in the editor.
 
 Report it as a short list: who, what they asked for, when, and what you would do next.
 

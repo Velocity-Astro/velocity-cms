@@ -742,3 +742,69 @@ describe('what a plugin says about its settings', () => {
     expect((await cms.plugins.list(owner))[0]).toMatchObject({ faults: 1, lastFault: { where: 'settings' } });
   });
 });
+
+describe('addresses others call, and a step after a form', () => {
+  const site = 'https://site.example';
+  const plain = { query: {}, headers: {}, body: new Uint8Array(), address: '203.0.113.9', site };
+
+  async function load(setup: (cms: PluginContext) => void, permissions: ('submission:read' | 'contact:read')[] = ['submission:read']) {
+    await cms.plugins.load([definePlugin({ name: 'pay', apiVersion: 1, label: { en: 'Pay' }, version: '1.0.0', permissions, setup })]);
+    await cms.plugins.setEnabled(owner, 'pay', true);
+  }
+
+  it('hands a callback the raw body and headers, and keeps its answer to a status or a path of the site', async () => {
+    let heard: { body: string; header: string | undefined; id: string | undefined } | undefined;
+    await load((plugin) => {
+      plugin.callbacks.add('POST', '/hooks/:id', (request) => {
+        heard = { body: new TextDecoder().decode(request.body), header: request.headers['x-sign'], id: request.params['id'] };
+        return { status: 202 };
+      });
+      plugin.callbacks.add('GET', '/back', (request) => ({ redirect: request.query['to'] ?? '/' }));
+      plugin.callbacks.add('GET', '/broken', () => {
+        throw new Error('down');
+      });
+    });
+    expect(await cms.plugins.callback('pay', 'POST', '/hooks/7', { ...plain, headers: { 'x-sign': 'abc' }, body: new TextEncoder().encode('{"a":1}') })).toEqual({ status: 202 });
+    expect(heard).toEqual({ body: '{"a":1}', header: 'abc', id: '7' });
+    expect(await cms.plugins.callback('pay', 'GET', '/back', { ...plain, query: { to: '/booked/?ok=1' } })).toEqual({ redirect: '/booked/?ok=1' });
+    // Never off the site.
+    for (const to of ['https://evil.example/', '//evil.example', '/\\evil.example']) expect(await cms.plugins.callback('pay', 'GET', '/back', { ...plain, query: { to } })).toEqual({ status: 500 });
+    expect(await cms.plugins.callback('pay', 'GET', '/broken', plain)).toEqual({ status: 500 });
+    expect((await cms.plugins.list(owner)).find((one) => one.name === 'pay')?.faults).toBeGreaterThan(0);
+    await expect(cms.plugins.callback('pay', 'GET', '/missing', plain)).rejects.toThrow(NotFoundError);
+    await cms.plugins.setEnabled(owner, 'pay', false);
+    await expect(cms.plugins.callback('pay', 'POST', '/hooks/7', plain)).rejects.toThrow(NotFoundError);
+  });
+
+  it('sends a visitor on only to an https address by name, after a post that is not spam', async () => {
+    const answers: unknown[] = [];
+    let given: { callbacks: string; site: string } | undefined;
+    await load((plugin) => {
+      plugin.formSteps.add(({ callbacks, site: from }) => {
+        given = { callbacks, site: from };
+        return answers.shift() as { next: string } | undefined;
+      });
+    });
+    const form = await cms.forms.create(editor, { key: 'book', label: { en: 'Book' }, fields: [{ key: 'email', type: 'email', label: { en: 'Email' } }] });
+    const sent = await cms.submissions.submit('book', { email: 'a@example.com' });
+    answers.push({ next: 'https://checkout.example.com/pay/1' });
+    expect(await cms.plugins.nextAfter(form, sent, site)).toBe('https://checkout.example.com/pay/1');
+    expect(given).toEqual({ callbacks: `${site}/api/cms/plugins/pay/callbacks`, site });
+    for (const next of ['http://checkout.example.com/', 'https://127.0.0.1/', 'https://[::1]/', 'https://localhost/', 'https://user:pw@pay.example.com/', 'javascript:alert(1)']) {
+      answers.push({ next });
+      expect(await cms.plugins.nextAfter(form, sent, site)).toBeUndefined();
+    }
+    answers.push(undefined);
+    expect(await cms.plugins.nextAfter(form, sent, site)).toBeUndefined();
+    const spam = await cms.submissions.submit('book', { email: 'b@example.com' }, { suspected: true });
+    answers.push({ next: 'https://checkout.example.com/pay/2' });
+    expect(await cms.plugins.nextAfter(form, spam, site)).toBeUndefined();
+  });
+
+  it('gives a step only to a plugin that may read what visitors send', async () => {
+    await load((plugin) => {
+      plugin.formSteps.add(() => undefined);
+    }, ['contact:read']);
+    expect((await cms.plugins.list(owner)).find((one) => one.name === 'pay')?.status).not.toBe('on');
+  });
+});

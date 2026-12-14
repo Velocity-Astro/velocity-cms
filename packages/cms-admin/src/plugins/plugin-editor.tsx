@@ -1,4 +1,4 @@
-import type { ContentTypeDef, Entry, EntryData } from '@velocity-astro/cms-core';
+import type { Contact, ContentTypeDef, Entry, EntryData, FormDef } from '@velocity-astro/cms-core';
 import * as React from 'react';
 import { createContext, useContext, useEffect, useSyncExternalStore, type ComponentType, type ReactNode } from 'react';
 import type { AdminClient } from '../client/admin-client.js';
@@ -56,6 +56,30 @@ export interface PluginEntryPanel {
   readonly Component: ComponentType<PluginEntryPanelProps>;
 }
 
+/** What a panel on a contact is given: the contact as it is saved now. */
+export interface PluginContactPanelProps {
+  readonly contact: Contact;
+}
+
+/** A card of a plugin's own beside a contact's details, for those who may read contacts. */
+export interface PluginContactPanel {
+  readonly id: string;
+  readonly title: string;
+  readonly Component: ComponentType<PluginContactPanelProps>;
+}
+
+/** What a panel on a form is given: the form as it is saved now. */
+export interface PluginFormPanelProps {
+  readonly form: FormDef;
+}
+
+/** A card of a plugin's own on a form's screen, under its fields, for those who may change forms. */
+export interface PluginFormPanel {
+  readonly id: string;
+  readonly title: string;
+  readonly Component: ComponentType<PluginFormPanelProps>;
+}
+
 /**
  * A part of a plugin's own on the editor's Home, under the figures at the top: what a person
  * should see first thing, such as how many visitors the site had. It draws its own `ui.Card`,
@@ -90,6 +114,8 @@ export interface PluginEditorApi {
     screen(screen: PluginScreen): void;
     entryPanel(panel: PluginEntryPanel): void;
     homeCard(card: PluginHomeCard): void;
+    contactPanel(panel: PluginContactPanel): void;
+    formPanel(panel: PluginFormPanel): void;
   };
 }
 
@@ -118,11 +144,19 @@ export interface PlacedPanel extends PluginEntryPanel {
 export interface PlacedHomeCard extends PluginHomeCard {
   readonly plugin: string;
 }
+export interface PlacedContactPanel extends PluginContactPanel {
+  readonly plugin: string;
+}
+export interface PlacedFormPanel extends PluginFormPanel {
+  readonly plugin: string;
+}
 
 interface Extensions {
   readonly screens: readonly PlacedScreen[];
   readonly panels: readonly PlacedPanel[];
   readonly homeCards: readonly PlacedHomeCard[];
+  readonly contactPanels: readonly PlacedContactPanel[];
+  readonly formPanels: readonly PlacedFormPanel[];
   /** Why a plugin's editor file added nothing, by plugin. */
   readonly problems: ReadonlyMap<string, string>;
   /** The plugins whose file has been run, or has failed. */
@@ -133,7 +167,7 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
 
 /** Everything plugins have added to this editor. One per app. */
 export class PluginExtensions {
-  #state: Extensions = { screens: [], panels: [], homeCards: [], problems: new Map(), settled: new Set() };
+  #state: Extensions = { screens: [], panels: [], homeCards: [], contactPanels: [], formPanels: [], problems: new Map(), settled: new Set() };
   readonly #started = new Set<string>();
   readonly #listeners = new Set<() => void>();
 
@@ -159,6 +193,8 @@ export class PluginExtensions {
         screens: this.#state.screens.filter((screen) => wanted.has(screen.plugin)),
         panels: this.#state.panels.filter((panel) => wanted.has(panel.plugin)),
         homeCards: this.#state.homeCards.filter((card) => wanted.has(card.plugin)),
+        contactPanels: this.#state.contactPanels.filter((panel) => wanted.has(panel.plugin)),
+        formPanels: this.#state.formPanels.filter((panel) => wanted.has(panel.plugin)),
         problems: new Map([...this.#state.problems].filter(([name]) => wanted.has(name))),
         settled: new Set([...this.#state.settled].filter((name) => wanted.has(name))),
       });
@@ -174,6 +210,8 @@ export class PluginExtensions {
     const screens: PlacedScreen[] = [];
     const panels: PlacedPanel[] = [];
     const homeCards: PlacedHomeCard[] = [];
+    const contactPanels: PlacedContactPanel[] = [];
+    const formPanels: PlacedFormPanel[] = [];
     const named = (what: string, id: unknown) => {
       if (typeof id !== 'string' || !PART.test(id)) throw new Error(`A ${what} needs an id of lower-case letters, digits and dashes, and "${String(id)}" is not one.`);
     };
@@ -205,6 +243,14 @@ export class PluginExtensions {
           if (card.size !== undefined && card.size !== 'wide' && card.size !== 'half') throw new Error(`A card's size is "wide" or "half", and "${String(card.size)}" is neither.`);
           homeCards.push({ ...card, plugin: name });
         },
+        contactPanel: (panel) => {
+          named('panel', panel.id);
+          contactPanels.push({ ...panel, plugin: name });
+        },
+        formPanel: (panel) => {
+          named('panel', panel.id);
+          formPanels.push({ ...panel, plugin: name });
+        },
       },
     };
     let problem: string | null = null;
@@ -219,7 +265,7 @@ export class PluginExtensions {
     if (!this.#started.has(name)) return;
     this.#set({
       // A file that failed part of the way adds nothing, so a plugin is never half there.
-      ...(problem === null && { screens: [...this.#state.screens, ...screens], panels: [...this.#state.panels, ...panels], homeCards: [...this.#state.homeCards, ...homeCards] }),
+      ...(problem === null && { screens: [...this.#state.screens, ...screens], panels: [...this.#state.panels, ...panels], homeCards: [...this.#state.homeCards, ...homeCards], contactPanels: [...this.#state.contactPanels, ...contactPanels], formPanels: [...this.#state.formPanels, ...formPanels] }),
       ...(problem !== null && { problems: new Map([...this.#state.problems, [name, problem]]) }),
       settled: new Set([...this.#state.settled, name]),
     });
