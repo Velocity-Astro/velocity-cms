@@ -2,7 +2,7 @@
 
 The open source CMS for [Astro](https://astro.build): a visual editor at `/admin`, pages built from sections, a form builder, a built-in CRM, and an MCP server your AI agent edits through, beside you. One package, a small SQLite database you own, and your own components still draw every page. A change is on the site about a second after it is published, with no rebuild.
 
-**[Try the demo](https://realestate.deployvelocity.com/demo/)** · **[Docs](https://docs.deployvelocity.com/cms/)** · **[deployvelocity.com/cms](https://deployvelocity.com/cms)** · MIT · open beta
+**[Try a demo](https://deployvelocity.com/cms/demo/)** · **[Docs](https://docs.deployvelocity.com/cms/)** · **[deployvelocity.com/cms](https://deployvelocity.com/cms)** · MIT · open beta
 
 <img src="docs/screenshots/demo.gif" width="100%" alt="The visual editor on a live page: an AI agent connected over MCP rewrites the page's opening, the editor says Claude is working on this, the change appears on the page as it is saved, and a person publishes it">
 
@@ -15,12 +15,12 @@ Run it in an Astro site with a server adapter. It installs the CMS, makes you th
 - **Edit on the page.** Pages are sections from your template. Type on the page, drag sections by name, swap pictures and links, and try the theme's colors and fonts before publishing.
 - **Forms and a CRM, built in.** Build a form in the editor and place it on a page. Everyone who writes in becomes a contact, on a pipeline board with deals and a forecast.
 - **Made for agents.** Paste the site's MCP address into Claude or ChatGPT, sign in and press Allow (OAuth). The agent builds pages from the template's own sections, and you see its changes arrive in your open editor as it saves.
-- **Host-neutral.** Node on a server, Vercel, or Cloudflare Workers (experimental), on SQLite, libSQL or D1. Nothing is tied to one cloud.
+- **Host-neutral.** Node on a server, Vercel, or Cloudflare Workers (experimental, one command: `npx velocity-cms deploy cloudflare`), on SQLite, libSQL or D1. Nothing is tied to one cloud.
 - **Yours.** MIT licensed, self-hosted, and the content is in a database you own.
 
 > **Open beta.** Versions are `0.x`: the plugin API and the template API may still change between releases, each change with a note on how to move. The packages are on npm as `@velocity-astro/cms-*`, with the `velocity-cms` command.
 
-The demo is a real estate site on the CMS, with one click into its editor. Everyone shares it and it starts over every night, so change whatever you like.
+There is a demo for each [Velocity Premium](https://deployvelocity.com/premium) template on the CMS (real estate, restaurant, law firm and eight more), listed at [deployvelocity.com/cms/demo](https://deployvelocity.com/cms/demo/), each with one click into its editor. Everyone shares them and they are reset to their starting content, so change whatever you like. A public demo can show a strip across the top of its editor with links of its own (`velocityCms({ demoBar })`), seen only by the demo's shared visitor.
 
 ## What it does
 
@@ -38,7 +38,7 @@ The demo is a real estate site on the CMS, with one click into its editor. Every
 | **Editor** | A home that says what is waiting, one bar at the top of every screen, search with Ctrl or Command and K, light and dark, and a layout that fits a phone. |
 | **AI agents** | Rules and skills for coding agents, installed into every site and kept to the CMS's version. A `check` command that names each rule a site breaks and how to fix it. An MCP server on every site that Claude and ChatGPT connect to by its address (OAuth), with tools that build pages from the template's own sections and skills that teach the job. Access tokens and content commands for scripts. |
 | **Site** | Live pages from a cache that a publish clears. Search and the sitemap follow. A fully static build is an option. |
-| **Hosting** | Node on a server and Vercel, with a SQLite file or a hosted libSQL database. Cloudflare Workers with D1 and R2 is experimental. |
+| **Hosting** | Astro 7, built and tested on 7.5. Node on a server and Vercel, with a SQLite file or a hosted libSQL database. Cloudflare Workers with D1 and R2 is experimental, set up and deployed with one command (`velocity-cms deploy cloudflare`). |
 
 ## A look around
 
