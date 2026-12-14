@@ -248,3 +248,53 @@ it('draws the page at once after a button pressed on the page, with no typing to
   rerender(example({ draft: '{"id":"p1","data":{"moved":true}}' }));
   expect(submit).toHaveBeenCalledTimes(2);
 });
+
+it('changes the page in place once it is drawn, and draws it whole when the page says it cannot', () => {
+  vi.useFakeTimers();
+  const { rerender } = render(example());
+  const post = vi.spyOn(frame().contentWindow as Window, 'postMessage').mockImplementation(() => undefined);
+  say({ source: 'velocity-cms', type: 'ready' });
+  rerender(example({ draft: 'a' }));
+  // Nothing loads again, so the pause is shorter.
+  act(() => void vi.advanceTimersByTime(300));
+  expect(submit).toHaveBeenCalledTimes(1);
+  expect(post).toHaveBeenCalledWith({ source: 'velocity-cms', type: 'draw', draft: 'a', address: '/why-list-with-us/?preview=abc' }, window.location.origin);
+  say({ source: 'velocity-cms', type: 'drawn' });
+  act(() => void vi.advanceTimersByTime(10_000));
+  expect(submit).toHaveBeenCalledTimes(1);
+
+  rerender(example({ draft: 'ab' }));
+  act(() => void vi.advanceTimersByTime(300));
+  say({ source: 'velocity-cms', type: 'whole' });
+  expect(submit).toHaveBeenCalledTimes(2);
+  // Until the page drawn whole is ready, a change draws it whole again.
+  rerender(example({ draft: 'abc' }));
+  act(() => void vi.advanceTimersByTime(600));
+  expect(submit).toHaveBeenCalledTimes(3);
+});
+
+it('draws the page whole when it does not answer in time', () => {
+  vi.useFakeTimers();
+  const { rerender } = render(example());
+  vi.spyOn(frame().contentWindow as Window, 'postMessage').mockImplementation(() => undefined);
+  say({ source: 'velocity-cms', type: 'ready' });
+  rerender(example({ draft: 'a' }));
+  act(() => void vi.advanceTimersByTime(300));
+  expect(submit).toHaveBeenCalledTimes(1);
+  act(() => void vi.advanceTimersByTime(8000));
+  expect(submit).toHaveBeenCalledTimes(2);
+});
+
+it('draws the page whole, without asking it first, when its sections were added, removed or put in another order', () => {
+  vi.useFakeTimers();
+  const section = { name: 'Opening', up: true, down: true, copy: true, add: true };
+  const labels = { up: 'Up', down: 'Down', duplicate: 'Duplicate', remove: 'Remove', add: 'Add', addBefore: 'Add before', addAfter: 'Add after' };
+  const tools = (ids: string[]) => ({ labels, sections: Object.fromEntries(ids.map((id) => [id, section])) });
+  const { rerender } = render(example({ tools: tools(['s1', 's2']) }));
+  const post = vi.spyOn(frame().contentWindow as Window, 'postMessage').mockImplementation(() => undefined);
+  say({ source: 'velocity-cms', type: 'ready' });
+  rerender(example({ draft: 'moved', tools: tools(['s2', 's1']) }));
+  act(() => void vi.advanceTimersByTime(600));
+  expect(submit).toHaveBeenCalledTimes(2);
+  expect(post.mock.calls.some(([message]) => (message as { type?: string }).type === 'draw')).toBe(false);
+});

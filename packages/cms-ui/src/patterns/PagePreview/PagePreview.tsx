@@ -13,6 +13,10 @@ import {
 
 /** How long the page waits after the last change before it is drawn again, in milliseconds. */
 const PAUSE = 500;
+/** The same, when the page can be changed in place: nothing is loaded again, so it need not wait as long. */
+const PAUSE_IN_PLACE = 250;
+/** How long the page may take to change in place before it is drawn again whole, in milliseconds. */
+const IN_PLACE_LIMIT = 8000;
 /** The name both sides put on what they say to each other, so nothing else is taken for it. */
 const SOURCE = 'velocity-cms';
 /** How long after words were typed on the page a change of the draft is taken to be those words, in milliseconds. */
@@ -35,6 +39,17 @@ interface Said {
   readonly href?: unknown;
   readonly value?: unknown;
   readonly into?: unknown;
+}
+
+/** The sections a page shows, in order, as the tools offered with it say them. */
+function shapeOf(offered: string | undefined): string | undefined {
+  if (offered === undefined) return undefined;
+  try {
+    const sections = (JSON.parse(offered) as { readonly sections?: unknown }).sections;
+    return typeof sections === 'object' && sections !== null ? Object.keys(sections).join(' ') : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** What can be done to a section from the page itself. */
@@ -184,6 +199,8 @@ export function PagePreview({ label, address, draft, note, toolbar, action, empt
   const typedAt = useRef(0);
   // When a button of the page's own tools was last pressed there.
   const pressedAt = useRef(0);
+  // When something was pressed on the page that changes what the page is made of.
+  const wholeAt = useRef(0);
   const isBehind = useRef(false);
 
   // When a section was last asked to be shown, and when the draft last changed. A page drawn again
@@ -192,14 +209,45 @@ export function PagePreview({ label, address, draft, note, toolbar, action, empt
   const changedAt = useRef(0);
   const hasDrawn = useRef(false);
 
+  // Whether the page in the frame is the one last asked for and said it is ready, so a change can
+  // be made to it in place: the page asks the site again in the background and changes only the
+  // sections that are drawn differently. Whatever it cannot change that way it says (`whole`), and
+  // the page is drawn again whole, as the first time.
+  const isLoaded = useRef(false);
+  const loadedAt = useRef<string | null>(null);
+  const inPlaceWait = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // The page's sections in order, as the tools last sent with a page said them.
+  const drawnShape = useRef<string | undefined>(undefined);
+  const drawWhole = () => {
+    const sending = form.current;
+    if (!sending) return;
+    clearTimeout(inPlaceWait.current);
+    hasSent.current = true;
+    isBehind.current = false;
+    isLoaded.current = false;
+    loadedAt.current = sending.getAttribute('action');
+    sending.submit();
+  };
+  const canDrawInPlace = () => isLoaded.current && address !== undefined && loadedAt.current === address && Date.now() - wholeAt.current > TOGETHER * 5;
+
   // The first page is asked for at once. After that, a pause in the typing asks for the next.
   useEffect(() => {
     changedAt.current = Date.now();
     if (address === undefined) return;
     const send = () => {
-      hasSent.current = true;
+      const page = frame.current?.contentWindow;
+      // Sections added, removed or put in another order are a new page: there is nothing to change in place.
+      const shape = shapeOf(latest.current.offered);
+      const isSameShape = shape === drawnShape.current;
+      drawnShape.current = shape;
+      if (!canDrawInPlace() || !page || !isSameShape) {
+        drawWhole();
+        return;
+      }
       isBehind.current = false;
-      form.current?.submit();
+      page.postMessage({ source: SOURCE, type: 'draw', draft, address }, window.location.origin);
+      clearTimeout(inPlaceWait.current);
+      inPlaceWait.current = setTimeout(drawWhole, IN_PLACE_LIMIT);
     };
     if (!hasSent.current) {
       send();
@@ -214,9 +262,10 @@ export function PagePreview({ label, address, draft, note, toolbar, action, empt
       send();
       return;
     }
-    const waiting = setTimeout(send, PAUSE);
+    const waiting = setTimeout(send, canDrawInPlace() ? PAUSE_IN_PLACE : PAUSE);
     return () => clearTimeout(waiting);
   }, [address, draft]);
+  useEffect(() => () => clearTimeout(inPlaceWait.current), []);
 
   // The page is drawn at the width of the screen it is tried on, whatever room the pane has: one
   // wider than the pane is shown smaller, whole, never as the narrower layout that would fit.
@@ -286,6 +335,11 @@ export function PagePreview({ label, address, draft, note, toolbar, action, empt
         latest.current.onWords?.(said.id, said.field, said.words);
       }
       if (said.type === 'act' || said.type === 'move' || said.type === 'item' || said.type === 'swatch' || said.type === 'undo' || said.type === 'redo') pressedAt.current = Date.now();
+      // A section moved, copied, added or removed, or an item of a list, changes what the page is
+      // made of: it is drawn again whole, without first asking whether it could be changed in place.
+      if (said.type === 'act' || said.type === 'move' || said.type === 'item') wholeAt.current = Date.now();
+      if (said.type === 'drawn') clearTimeout(inPlaceWait.current);
+      if (said.type === 'whole') drawWhole();
       if (said.type === 'act' && typeof said.id === 'string') {
         const action = ACTIONS.find((candidate) => candidate === said.action);
         if (action) latest.current.onSectionAction?.(said.id, action);
@@ -324,6 +378,9 @@ export function PagePreview({ label, address, draft, note, toolbar, action, empt
       }
       if (said.type === 'save') latest.current.onSave?.();
       if (said.type === 'ready') {
+        isLoaded.current = true;
+        // A page that is not made of what the form holds now cannot be changed in place, which the page finds out itself.
+        drawnShape.current ??= shapeOf(latest.current.offered);
         told.current = 1;
         zoom(scaleNow.current);
         tell(latest.current.places);
