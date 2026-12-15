@@ -1,5 +1,5 @@
 import { MutationCache, QueryCache, QueryClient, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { PresentOther, PresenceSaid, FormsSettingsChanges, GeneralSettingsChanges, EmailSettingsChanges, StorageSettingsChanges, ContactImportReport, ContactImportRow, ContentTypeChanges, EntryData, ContentTypeDef, Entry, FieldArrangement, FieldChanges, FieldSection, Contact, ContactChanges, DealChanges, NewDeal, Page, PipelineChanges, CustomFieldsChanges, FormChanges, FormDef, NewContact, NewForm, NewUpload, Role, SubmissionStatus } from '@velocity-astro/cms-core';
+import type { AccountInfo, PresentOther, PresenceSaid, FormsSettingsChanges, GeneralSettingsChanges, EmailSettingsChanges, StorageSettingsChanges, ContactImportReport, ContactImportRow, ContentTypeChanges, EntryData, ContentTypeDef, Entry, FieldArrangement, FieldChanges, FieldSection, Contact, ContactChanges, DealChanges, NewDeal, Page, PipelineChanges, CustomFieldsChanges, FormChanges, FormDef, NewContact, NewForm, NewUpload, Role, SubmissionStatus } from '@velocity-astro/cms-core';
 import type { ConnectionAnswer, ContactListQuery, DealListQuery, EntryChanges, EntryListQuery, ImageList, NewAccessToken, NewEntry, NewPerson, Profile, ProfileChanges, NewType, NewTypeField, SubmissionListQuery } from './admin-client.js';
 import { useEffect, useRef } from 'react';
 import { AdminRequestError } from './errors.js';
@@ -60,6 +60,7 @@ const keys = {
   storageSettings: ['settings', 'storage'] as const,
   formsSettings: ['settings', 'forms'] as const,
   generalSettings: ['settings', 'general'] as const,
+  accounts: ['settings', 'accounts'] as const,
 };
 
 /**
@@ -755,6 +756,42 @@ export function useSaveFormsSettings() {
 export function useTestFormsSettings() {
   const client = useClient();
   return useMutation({ mutationFn: () => client.testFormsSettings() });
+}
+
+/** The services the site can be connected to, and which are. Owners only. */
+export function useAccounts() {
+  const client = useClient();
+  return useQuery({ queryKey: keys.accounts, queryFn: () => client.listAccounts() });
+}
+
+/** Starts connecting a service: answers with where the browser goes to sign in there. */
+export function useStartAccount() {
+  const client = useClient();
+  return useMutation({ mutationFn: (provider: string) => client.startAccount(provider) });
+}
+
+/** Each of these answers with one service as it is now, which takes its place in the list. */
+function useAccountChange<T>(change: (client: ReturnType<typeof useClient>, input: T) => Promise<AccountInfo>) {
+  const client = useClient();
+  const cache = useQueryClient();
+  return useMutation({
+    mutationFn: (input: T) => change(client, input),
+    onSuccess: (account) => cache.setQueryData<AccountInfo[]>(keys.accounts, (list) => list?.map((item) => (item.provider === account.provider ? account : item))),
+    onSettled: () => cache.invalidateQueries({ queryKey: keys.accounts }),
+  });
+}
+
+/** Finishes a sign-in with what the browser came back with. */
+export function useFinishAccount() {
+  return useAccountChange((client, returned: Readonly<Record<string, string>>) => client.finishAccount(returned));
+}
+
+export function useConnectAccountWithKey() {
+  return useAccountChange((client, { provider, key }: { provider: string; key: string }) => client.connectAccountWithKey(provider, key));
+}
+
+export function useDisconnectAccount() {
+  return useAccountChange((client, provider: string) => client.disconnectAccount(provider));
 }
 
 /** Where the site's uploads are kept. Owners only. */

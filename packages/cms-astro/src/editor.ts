@@ -108,6 +108,7 @@ export class EditorHost {
       tokens: this.auth,
       connections: this.auth,
       basePath: apiPath,
+      adminPath,
       origin: options.origin,
       ...(options.onFault && { onFault: options.onFault }),
     });

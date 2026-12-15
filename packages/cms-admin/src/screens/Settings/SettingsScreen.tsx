@@ -8,6 +8,7 @@ import { useGo } from '../../app/use-go.js';
 import { useContentTypes, useSession } from '../../client/queries.js';
 import { localized } from '../../lib/content.js';
 import { useLocale, useMessages } from '../../messages/messages-context.js';
+import { AccountsPanel } from './AccountsSettings.js';
 import { EmailSettingsPanel } from './EmailSettings.js';
 import { FormsSettingsPanel } from './FormsSettings.js';
 import { GeneralSettingsPanel } from './GeneralSettings.js';
@@ -37,7 +38,7 @@ export function SettingsScreen() {
   const pages = types.data.filter((type) => type.inSettings === true);
   // Where a page already says what the site is called, there is no second field for it.
   const named = pages.some((type) => type.siteNamePath !== undefined);
-  const areas: Readonly<Record<SettingsAreaId, ReactNode>> = { general: <GeneralSettingsPanel />, email: <EmailSettingsPanel />, storage: <StorageSettingsPanel />, forms: <FormsSettingsPanel />, tokens: <TokensPanel /> };
+  const areas: Readonly<Record<SettingsAreaId, ReactNode>> = { general: <GeneralSettingsPanel />, email: <EmailSettingsPanel />, storage: <StorageSettingsPanel />, forms: <FormsSettingsPanel />, accounts: <AccountsPanel />, tokens: <TokensPanel /> };
   const tabs = [
     ...pages.map((type) => ({ id: `${PAGE}${type.key}`, label: localized(type.label, locale), content: <SettingsPagePanel type={type} />, href: paths.settingsPage(type.key) })),
     // The server's settings are an owner's.

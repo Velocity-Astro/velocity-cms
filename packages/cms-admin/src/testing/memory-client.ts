@@ -30,6 +30,7 @@ import {
   type GeneralSettings,
   type GeneralSettingsChanges,
   type StorageSettings,
+  type AccountInfo,
   type FormsSettings,
   type FormsSettingsChanges,
   type StorageSettingsChanges,
@@ -70,6 +71,7 @@ import type { AccessToken, AdminClient, AskedConnection, ConnectedApp, Connectio
 import { MemoryPeople } from './memory-people.js';
 import { MemoryConnections } from './memory-connections.js';
 import { MemoryTokens } from './memory-tokens.js';
+import { MEMORY_ACCOUNTS_RETURN, MemoryAccountLink } from './memory-accounts.js';
 import { MemoryChallengeRoom, MemoryMailRoom, MemoryStorageRoom } from './memory-mail.js';
 import { AdminRequestError, type RequestErrorCode } from '../client/errors.js';
 
@@ -156,6 +158,8 @@ export class MemoryAdminClient implements AdminClient {
   readonly storage: MemoryStorageRoom;
   /** The challenge service: never reached, and the checks of the keys asked for are counted. */
   readonly challenge = new MemoryChallengeRoom();
+  /** The services accounts connect to: never reached, and what plugins sent is kept. */
+  readonly accounts = new MemoryAccountLink();
   readonly #people: MemoryPeople;
   readonly #tokens: MemoryTokens;
   readonly #connections: MemoryConnections;
@@ -187,6 +191,7 @@ export class MemoryAdminClient implements AdminClient {
     this.storage.fixed = options.storageFixedBy ?? null;
     cms.settings.useStorage(this.storage);
     cms.settings.useChallenge(this.challenge);
+    cms.accounts.useLink(this.accounts);
     cms.settings.useSite({ defaultName: 'Lakeshore Realty', fixedBy: options.siteNameFixedBy ?? null });
     cms.media.include(new InMemoryImageLibrary(options.images));
     this.#ready = (async () => {
@@ -530,6 +535,26 @@ export class MemoryAdminClient implements AdminClient {
 
   testFormsSettings(): Promise<void> {
     return this.#request((actor) => this.#cms.settings.testForms(actor));
+  }
+
+  listAccounts(): Promise<AccountInfo[]> {
+    return this.#request((actor) => this.#cms.accounts.list(actor));
+  }
+
+  startAccount(provider: string): Promise<{ readonly url: string }> {
+    return this.#request((actor) => this.#cms.accounts.start(actor, provider, MEMORY_ACCOUNTS_RETURN));
+  }
+
+  finishAccount(returned: Readonly<Record<string, string>>): Promise<AccountInfo> {
+    return this.#request((actor) => this.#cms.accounts.finish(actor, returned));
+  }
+
+  connectAccountWithKey(provider: string, key: string): Promise<AccountInfo> {
+    return this.#request((actor) => this.#cms.accounts.connectWithKey(actor, provider, key));
+  }
+
+  disconnectAccount(provider: string): Promise<AccountInfo> {
+    return this.#request((actor) => this.#cms.accounts.disconnect(actor, provider));
   }
 
   getStorageSettings(): Promise<StorageSettings> {

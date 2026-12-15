@@ -13,6 +13,7 @@ import type { SessionUser } from '../client/admin-client.js';
 import { HttpAdminClient } from '../client/http-client.js';
 import { MemoryChallengeRoom, MemoryMailRoom, MemoryStorageRoom } from './memory-mail.js';
 import { MemoryPeople } from './memory-people.js';
+import { MemoryAccountLink } from './memory-accounts.js';
 import { MemoryConnections } from './memory-connections.js';
 import { MemoryTokens } from './memory-tokens.js';
 import { seedForms } from './memory-client.js';
@@ -41,6 +42,7 @@ export async function createHttpServer(seed: AdminClientSeed, user: SessionUser)
   cms.settings.useSite({ defaultName: 'Lakeshore Realty', fixedBy: null });
   cms.settings.useStorage(new MemoryStorageRoom(cms.settings, seed.uploads !== false));
   cms.settings.useChallenge(new MemoryChallengeRoom());
+  cms.accounts.useLink(new MemoryAccountLink());
   await seedForms(cms, seed.forms, seed.submissions);
   await cms.plugins.load(seed.plugins ?? []);
   const passkeys: { id: string; name: string }[] = [];

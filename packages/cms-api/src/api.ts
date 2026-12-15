@@ -35,6 +35,8 @@ export interface CmsApiOptions {
    * another service. Left out, the request's own, which only a site served at one address should rely on.
    */
   readonly origin?: string;
+  /** Where the editor is served, for the address a connected account's sign-in comes back to. Defaults to `/admin`. */
+  readonly adminPath?: string;
   /** Told about every fault (a 500), which the response itself says nothing about. */
   readonly onFault?: (error: unknown, request: Request) => void;
 }
@@ -88,6 +90,15 @@ const emailChange = z.strictObject({ email: z.string().max(1000) });
 const emailConfirm = z.strictObject({ token: z.string().max(200) });
 const words = z.record(z.string(), z.string());
 const settings = z.record(z.string(), z.unknown());
+// What the browser came back from another service with, as the relay sent it.
+const accountReturn = z.strictObject({
+  state: z.string().max(200),
+  provider: z.string().max(40).optional(),
+  code: z.string().max(4000).optional(),
+  sealed: z.string().max(20_000).optional(),
+  error: z.string().max(200).optional(),
+});
+const accountKey = z.strictObject({ key: z.string().max(4000) });
 const typePlace = z.enum(['content', 'site', 'settings']);
 const newType = z.strictObject({ key: z.string(), kind: z.enum(['collection', 'single']), label: words, urlPattern: z.string().optional(), place: typePlace.optional() });
 const path = z.array(z.string()).min(1);
@@ -280,12 +291,14 @@ const publishRequest = z.strictObject({ expectedRevision: z.number().int().posit
 export class CmsApi {
   readonly #options: CmsApiOptions;
   readonly #basePath: string;
+  readonly #adminPath: string;
   readonly #router = new Router<Handler>();
 
   constructor(options: CmsApiOptions) {
     this.#options = options;
     this.#basePath = `/${(options.basePath ?? '/api/cms').split('/').filter(Boolean).join('/')}`;
-    const { schema, content, presence, likes, fields, media, previews, plugins, forms, submissions, contacts, pipeline, deals, customFields, settings } = options.cms;
+    this.#adminPath = `/${(options.adminPath ?? '/admin').split('/').filter(Boolean).join('/')}`;
+    const { schema, content, presence, likes, fields, media, previews, plugins, forms, submissions, contacts, pipeline, deals, customFields, settings, accounts } = options.cms;
     const defaultLocale = options.defaultLocale ?? 'en';
 
     this.#router
@@ -494,6 +507,24 @@ export class CmsApi {
         await settings.testForms(actor(call));
         return json({});
       })
+      .add('GET', '/accounts', async (call) => json({ items: await accounts.list(actor(call)) }))
+      .add('POST', '/accounts/finish', async (call) => {
+        const who = actor(call);
+        const body = parse(accountReturn, await this.#body(call.request));
+        return json(await accounts.finish(who, given<Record<string, string>>(body)));
+      })
+      .add('POST', '/accounts/:provider/start', async (call) => {
+        const who = actor(call);
+        // The sign-in comes back to the configured site's own editor, never to an address a request names.
+        const back = `${this.#site(call.url)}${this.#adminPath}/settings/accounts`;
+        return json(await accounts.start(who, param(call, 'provider'), back));
+      })
+      .add('PUT', '/accounts/:provider/key', async (call) => {
+        const who = actor(call);
+        const { key } = parse(accountKey, await this.#body(call.request));
+        return json(await accounts.connectWithKey(who, param(call, 'provider'), key));
+      })
+      .add('DELETE', '/accounts/:provider', async (call) => json(await accounts.disconnect(actor(call), param(call, 'provider'))))
       .add('GET', '/pipeline', async (call) => json(await pipeline.get(actor(call))))
       .add('PUT', '/pipeline', async (call) => {
         const who = actor(call);

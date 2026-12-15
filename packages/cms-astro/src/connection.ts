@@ -11,6 +11,7 @@ import { bucketFromEnv, folderFromEnv } from './media-store.js';
 import { r2FromEnv } from './r2-store.js';
 import { SiteMediaStore } from './site-storage.js';
 import { SiteChallenge } from './challenge.js';
+import { DEFAULT_ACCOUNT_RELAY, RelayAccountLink } from '@velocity-astro/cms-api';
 import { siteSecret } from './secret.js';
 import { allPlugins } from './site-plugins.js';
 import { demoVisitor } from './demo.js';
@@ -106,6 +107,8 @@ export async function connect(options: ConnectionOptions): Promise<Connection> {
   });
   cms.settings.useStorage(store.room());
   cms.settings.useChallenge(new SiteChallenge({ account: () => cms.settings.challengeAccount() }));
+  const relay = accountRelay();
+  if (relay !== undefined) cms.accounts.useLink(relay);
   return {
     cms,
     search: new SqliteSearchIndex(database.db),
@@ -137,4 +140,19 @@ export function sharedConnection(options: ConnectionOptions): Promise<Connection
     connection.catch(() => shared.delete(url));
   }
   return connection;
+}
+
+/**
+ * How the site connects accounts on other services: through Velocity's relay, or the one
+ * `VELOCITY_CMS_CONNECT_RELAY` names (a self-hosted `AccountRelay`). An address that is not
+ * `https` leaves connecting by signing in off, and keys can still be pasted.
+ */
+function accountRelay(): RelayAccountLink | undefined {
+  const relay = process.env.VELOCITY_CMS_CONNECT_RELAY || DEFAULT_ACCOUNT_RELAY;
+  try {
+    return new RelayAccountLink({ relay });
+  } catch {
+    console.warn('[velocity-cms] VELOCITY_CMS_CONNECT_RELAY must be an https address, so accounts can only be connected with a key.');
+    return undefined;
+  }
 }

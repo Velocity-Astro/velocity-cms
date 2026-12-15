@@ -1,4 +1,4 @@
-import type { FormsSettings, FormsSettingsChanges, GeneralSettings, GeneralSettingsChanges, EmailSettings, EmailSettingsChanges, StorageSettings, StorageSettingsChanges, ContactImportReport, ContactImportRow, CustomFields, CustomFieldsChanges, Contact, ContactChanges, Deal, DealChanges, DealSubject, Forecast, LikeCount, NewDeal, Pipeline, PipelineChanges, TeamMember, ContactNote, NewContact, TimelineItem, PluginSettings, PluginTask, PluginInfo, PluginEditorInfo, PluginRouteMethod, ContentTypeChanges, ContentTypeDef, ContentTypeKind, Entry, EntryData, EntryPresence, PresenceSaid, FieldArrangement, FieldChanges, FieldSection, FormChanges, FormDef, LocalizedText, NewForm, Submission, SubmissionStatus, NewField, NewUpload, Page, PreviewLink, Revision, Role, SiteImage, TypePlace } from '@velocity-astro/cms-core';
+import type { AccountInfo, FormsSettings, FormsSettingsChanges, GeneralSettings, GeneralSettingsChanges, EmailSettings, EmailSettingsChanges, StorageSettings, StorageSettingsChanges, ContactImportReport, ContactImportRow, CustomFields, CustomFieldsChanges, Contact, ContactChanges, Deal, DealChanges, DealSubject, Forecast, LikeCount, NewDeal, Pipeline, PipelineChanges, TeamMember, ContactNote, NewContact, TimelineItem, PluginSettings, PluginTask, PluginInfo, PluginEditorInfo, PluginRouteMethod, ContentTypeChanges, ContentTypeDef, ContentTypeKind, Entry, EntryData, EntryPresence, PresenceSaid, FieldArrangement, FieldChanges, FieldSection, FormChanges, FormDef, LocalizedText, NewForm, Submission, SubmissionStatus, NewField, NewUpload, Page, PreviewLink, Revision, Role, SiteImage, TypePlace } from '@velocity-astro/cms-core';
 
 /** The person who is signed in. */
 export interface SessionUser {
@@ -352,6 +352,16 @@ export interface AdminClient {
   saveFormsSettings(changes: FormsSettingsChanges): Promise<FormsSettings>;
   /** Asks the challenge service whether it knows the saved secret key. */
   testFormsSettings(): Promise<void>;
+  /** The services the site can be connected to, and which are. Tokens are never part of it. Owners only. */
+  listAccounts(): Promise<AccountInfo[]>;
+  /** Starts connecting a service: answers with where the browser goes to sign in there. */
+  startAccount(provider: string): Promise<{ readonly url: string }>;
+  /** Finishes a sign-in with what the browser came back with (its `state`, and a code or an error). */
+  finishAccount(returned: Readonly<Record<string, string>>): Promise<AccountInfo>;
+  /** Connects a service with a key an owner pasted, where the service takes one. */
+  connectAccountWithKey(provider: string, key: string): Promise<AccountInfo>;
+  /** Disconnects a service, and tells it to forget the connection where it can. */
+  disconnectAccount(provider: string): Promise<AccountInfo>;
   /** The stages a contact moves through, in order. */
   getPipeline(): Promise<Pipeline>;
   /** Replaces the stages. Contacts in a stage that is removed move to the first. */
