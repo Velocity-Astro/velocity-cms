@@ -2,12 +2,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { AccessTokens, CmsAuth } from '@velocity-astro/cms-auth';
 import { loadDatabaseFile } from '@velocity-astro/cms-db';
-import { CmsError, TOKEN_ROLES, type Actor, type ContentTypeDef, type Role } from '@velocity-astro/cms-core';
+import { CmsError, NotFoundError, TOKEN_ROLES, type Actor, type ContentTypeDef, type Role } from '@velocity-astro/cms-core';
 import { installAgentFiles } from './agent-files.js';
 import { checkSite, formatCheck } from './check.js';
 import { CONTENT_COMMANDS, CONTENT_USAGE, parseArgs, runContentCommand, type Parsed } from './cli-content.js';
 import { connect } from './connection.js';
-import { deployToCloudflare, processRunner, readConfig, contentDatabase, REMOTE_CONFIG, SECRET_FILE, writeRemoteConfig, type DataSteps } from './cloudflare.js';
+import { deployToCloudflare, processRunner, readConfig, contentDatabase, isPlaceholder, REMOTE_CONFIG, SECRET_FILE, writeRemoteConfig, type DataSteps } from './cloudflare.js';
 import { LogMailer } from './editor.js';
 import { initSite, readEnvFile, runScript } from './init.js';
 
@@ -108,12 +108,17 @@ export async function runCli(args: readonly string[], environment: CliEnvironmen
   });
   try {
     const auth = new CmsAuth({ db: connection.db, secret, origin, siteName: 'Velocity CMS', mailer: new LogMailer(print), access: connection.cms.access });
+    // A site deployed to Cloudflare keeps its people there: the database here is only for working on it.
+    const hint = deployedToCloudflare(dir) ? `\n\nThis looked in the database on this computer. For the site deployed to Cloudflare, add --cloudflare: velocity-cms ${command} ${email}${name ? ` "${name}"` : ''} --cloudflare` : '';
     if (command === 'owner') {
-      const { user, link } = await auth.createFirstOwner({ email, name });
+      const { user, link } = await auth.createFirstOwner({ email, name }).catch(async (error: unknown) => {
+        if (error instanceof CmsError && error.code === 'conflict' && hint) throw new NobodyByThatEmailError(`${error.message}${hint}`);
+        throw error;
+      });
       print(`${user.name} <${user.email}> is the site's owner.\n\nOpen this link to sign in. It works once, for 10 minutes:\n\n${link}\n${origin.includes('localhost') ? `\nStart the site first (\`${dev}\`), so the link has somewhere to land.\n` : ''}`);
     } else {
       // Whoever holds the link is that person, so it is only ever printed here, for whoever runs the site.
-      print(`Open this link to sign in as ${email}. It works once, for 10 minutes:\n\n${await auth.createSignInLink(email)}\n`);
+      print(`Open this link to sign in as ${email}. It works once, for 10 minutes:\n\n${await signInLink(auth, email, 'the database on this computer', hint)}\n`);
     }
     return 0;
   } catch (error) {
@@ -123,6 +128,40 @@ export async function runCli(args: readonly string[], environment: CliEnvironmen
   } finally {
     connection.close();
   }
+}
+
+/** Whoever runs the command holds the site's database, so they act as its owner. */
+const COMMAND_OWNER: Actor = { kind: 'cli', id: 'velocity-cms', role: 'owner' };
+
+/** Nobody with that address can sign in to the database the command opened. */
+class NobodyByThatEmailError extends CmsError {
+  readonly code = 'not_found';
+}
+
+/**
+ * A sign-in link for `email`. When nobody has that address, the error says which database was
+ * looked in and who can sign in there, since the person running this holds that database anyway.
+ */
+async function signInLink(auth: CmsAuth, email: string, where: string, hint = ''): Promise<string> {
+  try {
+    return await auth.createSignInLink(email);
+  } catch (error) {
+    if (!(error instanceof NotFoundError)) throw error;
+    const people = await auth.listUsers(COMMAND_OWNER).catch(() => []);
+    const listed = people.map((person) => `  ${person.email} (${person.role})`).join('\n');
+    throw new NobodyByThatEmailError(
+      people.length === 0
+        ? `Nobody can sign in to ${where} yet, so there is no link for ${email.trim()}. Make the first owner: velocity-cms owner <email> <name>${where.includes('Cloudflare') ? ' --cloudflare' : ''}.${hint}`
+        : `Nobody with the email ${email.trim()} can sign in to ${where}. These people can:\n\n${listed}\n\nAsk for a link for one of them.${hint}`,
+    );
+  }
+}
+
+/** Whether this folder holds a site deployed to Cloudflare, which a command reaches with --cloudflare. */
+function deployedToCloudflare(dir: string): boolean {
+  if (fs.existsSync(path.join(dir, SECRET_FILE))) return true;
+  const config = readConfig(dir);
+  return config !== null && !isPlaceholder(contentDatabase(config)?.database_id);
 }
 
 /** Where the site's database is, for the commands that open it on this computer. */
@@ -180,9 +219,7 @@ async function makeToken(parsed: Parsed, dir: string, env: CliEnvironment['env']
   }
   const connection = await connect({ url, ...(env.VELOCITY_CMS_DATABASE_TOKEN && { authToken: env.VELOCITY_CMS_DATABASE_TOKEN }) });
   try {
-    // Whoever runs this on the site's own computer holds its database, so they act as its owner.
-    const owner: Actor = { kind: 'cli', id: 'velocity-cms', role: 'owner' };
-    const made = await new AccessTokens(connection.db, connection.cms.access).createToken(owner, { name, role, publish: parsed.flags['publish'] === true, personalData: parsed.flags['personal-data'] === true, days });
+    const made = await new AccessTokens(connection.db, connection.cms.access).createToken(COMMAND_OWNER, { name, role, publish: parsed.flags['publish'] === true, personalData: parsed.flags['personal-data'] === true, days });
     const what = `"${made.token.name}" acts as ${role}${made.token.publish ? ', may publish' : ''}${made.token.personalData ? ', may read personal data' : ''}, and works until ${made.token.expiresAt.slice(0, 10)}.`;
     if (parsed.flags['save'] === true) {
       saveEnvValue(dir, 'VELOCITY_CMS_TOKEN', made.secret);
@@ -259,13 +296,14 @@ function cloudflareData(dir: string, print: (line: string) => void, linkOnly = f
       const { target, connection } = await open();
       try {
         const auth = new CmsAuth({ db: connection.db, secret: target.secret, origin: target.origin, siteName: 'Velocity CMS', mailer: new LogMailer(print), access: connection.cms.access });
-        if (linkOnly) return await auth.createSignInLink(email);
+        const where = `the database deployed to Cloudflare (${target.origin})`;
+        if (linkOnly) return await signInLink(auth, email, where);
         try {
           return (await auth.createFirstOwner({ email, name })).link;
         } catch (error) {
           // Someone can sign in already: a new link, for someone who has access.
           if (!(error instanceof CmsError)) throw error;
-          return await auth.createSignInLink(email);
+          return await signInLink(auth, email, where);
         }
       } finally {
         connection.close();

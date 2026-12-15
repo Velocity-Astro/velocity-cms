@@ -27,6 +27,6 @@ const client = new HttpAdminClient({
 
 createRoot(document.getElementById('root') as HTMLElement).render(
   <StrictMode>
-    <AdminApp client={client} siteName={config.siteName} basePath={config.adminPath} {...(config.demoBar && { demoBar: config.demoBar })} />
+    <AdminApp client={client} siteName={config.siteName} basePath={config.adminPath} {...(config.demoBar && { demoBar: config.demoBar })} {...(config.sendsEmail === false && { sendsEmail: false })} />
   </StrictMode>,
 );

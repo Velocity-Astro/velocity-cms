@@ -19,6 +19,11 @@ export interface EditorHostOptions {
   readonly siteName: string;
   /** What an owner called the site in the editor's settings, or `null`. Asked each time the editor's page is served. */
   readonly siteNameNow?: () => Promise<string | null>;
+  /**
+   * Whether email is sent now, asked each time the editor's page is served. When it says no, the
+   * sign-in screen says that links go to the server's log and how to get one from the command.
+   */
+  readonly sendsEmailNow?: () => Promise<boolean>;
   readonly mailer: Mailer;
   /** The site's images, for image fields to choose from. */
   readonly images?: ImageLibrary;
@@ -73,6 +78,7 @@ export class EditorHost {
   readonly #content: Connection['cms']['content'];
   readonly #onFault: ((error: unknown) => void) | undefined;
   readonly #siteNameNow: (() => Promise<string | null>) | undefined;
+  readonly #sendsEmailNow: (() => Promise<boolean>) | undefined;
   /** When entries due to be published were last looked for. */
   #lookedAt = 0;
   /** Whether anything was published or taken down since `takePublished` was last called. */
@@ -116,6 +122,7 @@ export class EditorHost {
     this.#content = cms.content;
     this.#onFault = options.onFault;
     this.#siteNameNow = options.siteNameNow;
+    this.#sendsEmailNow = options.sendsEmailNow;
     // `/admin/plugins/<name>.js`: what a running plugin adds to the editor.
     this.#pluginFile = new RegExp(`^${adminPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/plugins/([a-z][a-z0-9-]{0,39})\\.js$`);
     this.#files = new AdminFiles(options.editorDirectory ?? builtEditorDirectory(), {
@@ -202,7 +209,11 @@ export class EditorHost {
   async admin(request: Request): Promise<Response> {
     const name = this.#pluginFile.exec(new URL(request.url).pathname)?.[1];
     // A name that cannot be read leaves the page with the one it started with: the editor still opens.
-    if (name === undefined) return this.#files.respond(request, await this.#siteNameNow?.().catch(() => null));
+    if (name === undefined) {
+      // Neither may stop the editor opening: a question that fails leaves the page as it started.
+      const [siteName, sendsEmail] = await Promise.all([this.#siteNameNow?.().catch(() => null), this.#sendsEmailNow?.().catch(() => undefined)]);
+      return this.#files.respond(request, siteName, sendsEmail);
+    }
     if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405, headers: { allow: 'GET, HEAD' } });
     const file = await this.#plugins.editorFile(name);
     // Not the editor's page: a browser asked for a script, and would try to run it.

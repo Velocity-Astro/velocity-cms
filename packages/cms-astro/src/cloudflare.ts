@@ -123,8 +123,8 @@ export function stripJsonComments(text: string): string {
   return out.replace(/,(\s*[\]}])/g, '$1');
 }
 
-/** A database id that is a placeholder, or no id at all. */
-const isPlaceholder = (id: unknown): boolean => typeof id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) || /^0{8}-/.test(id);
+/** Whether a D1 database id in a Wrangler config is still one to fill in. */
+export const isPlaceholder = (id: unknown): boolean => typeof id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) || /^0{8}-/.test(id);
 
 /** A name Cloudflare takes for a Worker, a database and a bucket: lower case letters, digits and dashes. */
 export const workerName = (from: string): string =>
@@ -423,7 +423,7 @@ export async function deployToCloudflare(options: DeployOptions): Promise<number
     const link = await options.data.signIn(options.owner);
     print(`\nOpen this link to sign in to the editor as ${options.owner.email}. It works once, for 10 minutes:\n\n${link}\n`);
   } else {
-    print('\nTo get a link that signs you in, run: velocity-cms link you@example.com --cloudflare (or, if nobody has an account yet, run this again with your email and name).');
+    print('\nNobody was made an owner. To make yourself the first owner and get a link that signs you in, run: velocity-cms owner you@example.com "Your Name" --cloudflare. Once someone can sign in, a new link is: velocity-cms link you@example.com --cloudflare.');
   }
   print(`To deploy a change, run this command again. To put the site on your own domain, add it to the Worker in the Cloudflare dashboard (Settings, Domains & Routes), then run this again with --url https://your-domain.`);
   return 0;

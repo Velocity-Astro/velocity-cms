@@ -14,6 +14,8 @@ import { useLoadPluginEditors, usePluginExtensions } from '../plugins/plugin-edi
 import type { EditorDemoBar } from './demo-bar.js';
 import { paths } from './paths.js';
 import { ErrorState } from './RequestState.js';
+import { canMakePasskeys, wasAskedForPasskey } from './passkey-ask.js';
+import { PasskeyAsk } from './PasskeyAsk.js';
 import { PasskeysDialog } from './PasskeysDialog.js';
 import { SearchPalette } from './SearchPalette.js';
 
@@ -315,6 +317,8 @@ export function AdminLayout({ siteName, demoBar }: AdminLayoutProps) {
         onCreate={(typeKey) => go(paths.newEntry(typeKey))}
       />
       {isShowingPasskeys && <PasskeysDialog onClose={() => setShowingPasskeys(false)} />}
+      {/* The demo's shared person is never asked: a passkey would sign in whoever opens it next. */}
+      {!isDemo && canMakePasskeys() && !wasAskedForPasskey(session.data.id) && <PasskeyAsk userId={session.data.id} />}
     </>
   );
 }

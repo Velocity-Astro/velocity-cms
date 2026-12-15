@@ -6,6 +6,7 @@
  *
  * Add `?signed-out` to the address to start at the sign-in screen, `?dark` for the dark theme, and
  * `?slow` to make every request take a while, to see what each screen shows while it waits.
+ * `?no-email` is a site that sends no email yet, as the sign-in screen says.
  * `?demo` signs in as a public demo's shared person, with the strip a demo shows across the top.
  * `?search` adds a stand-in for Google Search Console (`search-stand-in.ts`) and switches SEO on.
  * `?sales` switches Analytics and Sales on, with three months of orders from Polar (`sales-stand-in.ts`).
@@ -133,7 +134,7 @@ if (isRich) {
 
 createRoot(document.getElementById('root') as HTMLElement).render(
   <StrictMode>
-    <AdminApp
+    <AdminApp {...(options.has('no-email') && { sendsEmail: false })}
       client={client}
       siteName="Lakeshore Realty"
       basePath="/"

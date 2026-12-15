@@ -52,7 +52,9 @@ It signs in through Wrangler (a browser window: the person's step, not yours), m
 and the bucket, fills in `wrangler.jsonc`, keeps the secret in `.env.cloudflare` (never commit it),
 builds with `DEPLOY_TARGET=cloudflare`, deploys, loads the starting content into the empty database
 (`cms/seed.db` with `velocity-cms load`, or the site's `seed` script) and prints a sign-in link.
-`velocity-cms link <email> --cloudflare` prints another. There is no `main` in the Wrangler config:
+`velocity-cms link <email> --cloudflare` prints another; deployed with no email and name, nobody is
+an owner yet, so `velocity-cms owner <email> "<name>" --cloudflare` makes the first. Without
+`--cloudflare` these act on the database on this computer, not the deployed one. There is no `main` in the Wrangler config:
 `astro build` writes the Worker, so always build before `wrangler deploy`, from the site's folder.
 
 By hand, in place of the database and bucket settings above:
