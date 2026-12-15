@@ -187,6 +187,7 @@ export type {
   MailRoom,
   StorageRoom,
   ChallengeRoom,
+  AccountLink,
   CustomFieldsStore,
   DealRepository,
   DealQuery,
@@ -203,6 +204,8 @@ export type {
   NameLookup,
 } from './ports.js';
 export { isPrivateAddress } from './net.js';
+export { ACCOUNT_PROVIDERS, isAccountProvider, type AccountAnswer, type AccountGrant, type AccountInfo, type AccountProvider, type AccountRequest, type AccountTokens, type PluginAccountDef } from './accounts.js';
+export { ACCOUNT_SIGN_IN_MS, AccountEndedError, AccountService, type AccountWants } from './services/account-service.js';
 export { PREVIEW_PARAMETER, PreviewLinks } from './preview.js';
 export { hasOwnPages, pageAddress, urlPatternFor, type AddressedVersion } from './page-address.js';
 export { PreviewService, type PreviewLink, type PreviewServiceOptions } from './services/preview-service.js';

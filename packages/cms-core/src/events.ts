@@ -1,5 +1,6 @@
 import type { Actor } from './access.js';
 import type { Permission } from './access.js';
+import type { AccountProvider } from './accounts.js';
 import type { Contact, CustomFields, Deal, ContentTypeDef, Entry, FormDef, MediaFile, Pipeline, SettingsArea, Submission } from './model.js';
 
 /** Everything the CMS announces, and what each announcement carries. */
@@ -54,6 +55,8 @@ export interface CmsEvents {
   'plugin.changed': { plugin: string; actor: Actor };
   /** A plugin says the site's pages would now come out differently, so kept copies are stale. */
   'pages.changed': { plugin: string };
+  /** The site was connected to an account on another service, or disconnected from it. Never the tokens. */
+  'account.changed': { provider: AccountProvider; connected: boolean; actor: Actor };
 }
 
 /**
