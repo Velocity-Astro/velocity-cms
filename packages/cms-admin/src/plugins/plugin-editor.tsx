@@ -120,9 +120,10 @@ export interface PluginEditorApi {
   /**
    * Addresses in the editor, for a `ui.Link`. `screen` is one of the plugin's own screens, by its
    * id; `contact` is a contact's screen, for those who may read contacts; `settings` opens the
-   * plugin's own settings window.
+   * plugin's own settings window; `accounts` is Settings, Connected accounts, where an owner
+   * connects the services the plugin named in its `accounts`.
    */
-  readonly links: { entry(typeKey: string, entryId: string): string; screen(id: string): string; contact(contactId: string): string; settings(): string };
+  readonly links: { entry(typeKey: string, entryId: string): string; screen(id: string): string; contact(contactId: string): string; settings(): string; accounts(): string };
   readonly register: {
     /** The control for a kind of field the plugin brought, under the name its field type gives as `editor`. */
     control(control: FieldControl): void;
@@ -247,7 +248,7 @@ export class PluginExtensions {
         put: (path, body) => client.callPlugin(name, 'PUT', path, { body }),
         delete: (path, body) => client.callPlugin(name, 'DELETE', path, { body }),
       },
-      links: { entry: (typeKey, entryId) => paths.entry(typeKey, entryId), screen: (id) => paths.pluginScreen(name, id), contact: (contactId) => paths.contact(contactId), settings: () => paths.pluginSettings(name) },
+      links: { entry: (typeKey, entryId) => paths.entry(typeKey, entryId), screen: (id) => paths.pluginScreen(name, id), contact: (contactId) => paths.contact(contactId), settings: () => paths.pluginSettings(name), accounts: () => paths.settings('accounts') },
       register: {
         // A control registered before, when the plugin was last active, is still there.
         control: (control) => void (controls.has(control.type) || controls.register(control)),

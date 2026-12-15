@@ -46,7 +46,9 @@ export class MemoryAccountLink implements AccountLink {
 
   async send(provider: AccountProvider, _tokens: AccountTokens, request: { readonly method: string; readonly path: string }): Promise<AccountAnswer> {
     this.sent.push({ provider, method: request.method, path: request.path });
-    return { status: 200, data: {} };
+    // Polar makes a webhook and hands over its signing secret, as the Sales plugin asks it to.
+    if (provider === 'polar' && request.method === 'POST' && request.path === '/v1/webhooks/endpoints') return { status: 201, data: { id: `we_${this.sent.length}`, secret: ['whsec', btoa('a webhook the memory Polar made')].join('_') } };
+    return { status: 200, data: { items: [] } };
   }
 
   async revoke(): Promise<void> {}

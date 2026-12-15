@@ -15,7 +15,6 @@ interface Seen {
 /** Polar, Slack and the relay, answering one fetch: what each service was asked is kept. */
 function world(options: { readonly refuseRenew?: boolean } = {}) {
   const seen: Seen[] = [];
-  let relay: AccountRelay;
   const fetch: typeof globalThis.fetch = async (input, init) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
     seen.push({ url, init });
@@ -41,7 +40,7 @@ function world(options: { readonly refuseRenew?: boolean } = {}) {
     }
     return new Response('not here', { status: 404 });
   };
-  relay = new AccountRelay({ secret: SECRET, origin: RELAY, clients: { polar: { id: 'polar-client' }, slack: { id: 'slack-client', secret: 'slack-secret' }, stripe: { id: 'stripe-client' } }, fetch });
+  const relay = new AccountRelay({ secret: SECRET, origin: RELAY, clients: { polar: { id: 'polar-client' }, slack: { id: 'slack-client', secret: 'slack-secret' }, stripe: { id: 'stripe-client' } }, fetch });
   const link = new RelayAccountLink({ relay: RELAY, fetch });
   return { seen, relay, link, fetch };
 }
