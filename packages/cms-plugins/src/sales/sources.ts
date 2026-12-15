@@ -135,7 +135,14 @@ export function polarSaleOf(body: Uint8Array): SaleNotice | undefined {
   if (!isRecord(event) || !isRecord(event['data'])) return undefined;
   const kind = event['type'] === 'order.paid' ? 'paid' : event['type'] === 'order.refunded' ? 'refunded' : undefined;
   if (kind === undefined) return undefined;
-  const order = event['data'];
+  return polarOrderOf(event['data'], kind);
+}
+
+/**
+ * One of Polar's orders, as its webhooks and its API (`GET /v1/orders/`) both give it, read as a
+ * sale. An order that is not paid is passed over.
+ */
+export function polarOrderOf(order: Readonly<Record<string, unknown>>, kind: SaleNotice['kind']): SaleNotice | undefined {
   const orderId = text(order['id'], 100);
   const currency = text(order['currency'], 10).toUpperCase();
   if (orderId === '' || !/^[A-Z]{3}$/.test(currency)) return undefined;

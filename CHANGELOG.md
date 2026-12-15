@@ -6,6 +6,8 @@ Every package is released together under one version. While versions are `0.x`, 
 
 - **Cleaner settings windows.** A plugin's settings are short labels in named groups, with each setting's help behind an (i) beside its label (steps where there are some), and its keys as rows: Saved with a menu to replace or remove one, or Add, and Optional where one is. Sales opens with a short status of orders, Google Analytics and contacts, and its webhook address and checkout script have Copy buttons. Analytics shows its Google connection as rows, and a form's settings put their help behind the same (i). The long key names no longer push the window sideways.
 - **Plugins can group their settings.** `definePlugin({ settingsSections: [{ key, label, caption?, fields }] })` puts settings under a heading, by key; a secret may say `optional: true`. Plugin editor files get `InfoTip`, `CopyField`, `StatusList`, `SettingsSection`, `SettingsStack`, `SettingsList` and `SettingsRow` from `ui`.
+- **Bring in past orders from Polar.** With Polar connected under Settings, Connected accounts (by signing in, or by pasting an organization access token that may read orders), the Sales settings have "Import past orders from Polar": every order Polar has comes onto the Sales screen, and each buyer into Contacts with the sale on their timeline. Orders already here are left as they are, a refund Polar knows of is taken, and nothing is sent to Google Analytics or moves a deal for an order from before. The Sales plugin now asks Polar for `orders:read` too.
+- **A post to the Sales address with no signature no longer shows a problem.** Anyone can post to it: only a notice signed with another secret, like Polar's would be, is worth telling the owner about.
 
 ## 0.1.0-beta.41
 

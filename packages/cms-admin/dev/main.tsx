@@ -97,6 +97,22 @@ const client = new MemoryAdminClient({
 if (options.has('search')) await client.setPluginEnabled('seo', true);
 if (options.has('sales')) await fillSales(client);
 if (options.has('catalogue')) for (const plugin of catalogue) await client.setPluginEnabled(plugin.name, true).catch(() => undefined);
+// `?past`: the memory Polar lists orders from November, for "Import past orders".
+if (options.has('past')) {
+  client.accounts.orders = ['Velocity Premium', 'Velocity UI Pro', 'Velocity Premium', 'Velocity Premium'].map((name, index) => ({
+    id: `ord_past_${index}`,
+    status: 'paid',
+    paid: true,
+    currency: 'usd',
+    net_amount: name === 'Velocity Premium' ? 19900 : 7900,
+    tax_amount: 0,
+    refunded_amount: 0,
+    product: { id: `prod_${name}`, name },
+    items: [{ label: name, amount: name === 'Velocity Premium' ? 19900 : 7900 }],
+    customer: { email: `early${index}@example.com`, name: ['Mara Quinn', 'Tom Alvarez', 'Priya Shah', 'Leo Brandt'][index] },
+    created_at: `2026-11-${String(5 + index * 6).padStart(2, '0')}T15:00:00Z`,
+  }));
+}
 if (options.has('accounts')) {
   // A sign-in that leaves the page would start the preview afresh: it is finished here instead.
   const { url } = await client.startAccount('polar');

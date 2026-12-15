@@ -1,7 +1,7 @@
 import { ConflictError, definePlugin, NotFoundError, type Contact, type PluginContext, type PluginMove } from '@velocity-astro/cms-core';
 import { salesEditor } from './editor.js';
 import { buyerSummary, isKeptOrder, isRangeDays, productsOf, salesReport, type BuyerSummary, type KeptOrder, type SalesReport } from './orders.js';
-import { measurementAddress, measurementOf, referenceFrom, SALE_SOURCES, type SaleBuyer, type SaleNotice, type VisitorReference } from './sources.js';
+import { measurementAddress, measurementOf, polarOrderOf, referenceFrom, SALE_SOURCES, type SaleBuyer, type SaleNotice, type VisitorReference } from './sources.js';
 
 /** What the plugin's part of its settings window is told. Never a secret: only whether one is saved. */
 export interface SalesStatus {
@@ -52,6 +52,20 @@ interface ToGoogle {
 interface ToContact {
   readonly order: string;
   readonly buyer: SaleBuyer;
+  /** An order brought in from before: noted on the buyer's timeline, and no deal is moved for it. */
+  readonly past?: boolean;
+}
+
+/** What one step of bringing in past orders did. The editor asks again, from `page`, while `more` says so. */
+export interface SalesImport {
+  /** Orders the site did not have. */
+  readonly added: number;
+  /** Orders it had, with a refund it had not heard of now taken. */
+  readonly refunded: number;
+  /** Orders it had already, and orders not paid. */
+  readonly passed: number;
+  /** The page of the provider's list to ask for next, while there is one. */
+  readonly next?: number;
 }
 
 const ORDER = 'order:';
@@ -68,6 +82,9 @@ const CALLBACKS_AT = 'callbacks-at';
 const POLAR_HOOK = 'polar-hook';
 const POLAR_HOOK_NAME = 'Velocity CMS sales';
 const POLAR_EVENTS = ['order.paid', 'order.refunded'] as const;
+/** How many of Polar's orders one page holds (its most), and how many pages one step of an import reads. */
+const ORDERS_A_PAGE = 100;
+const PAGES_A_STEP = 5;
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const isToGoogle = (value: unknown): value is ToGoogle => isRecord(value) && isRecord(value['notice']) && typeof value['notice']['orderId'] === 'string' && typeof value['refundedBefore'] === 'number';
@@ -116,7 +133,7 @@ export const sales = definePlugin({
   permissions: ['entry:read', 'contact:read', 'contact:manage'],
   enabledByDefault: false,
   // Connected under Settings, Connected accounts: the plugin makes its own webhook there and keeps its secret.
-  accounts: [{ provider: 'polar', scopes: ['webhooks:read', 'webhooks:write'], why: 'Sets up the webhook that tells the site of each order.' }],
+  accounts: [{ provider: 'polar', scopes: ['webhooks:read', 'webhooks:write', 'orders:read'], why: 'Sets up the webhook that tells the site of each order, and brings in orders from before.' }],
   settings: [
     {
       key: 'keepOutOfContacts',
@@ -243,6 +260,9 @@ function run(cms: PluginContext): void {
         return { status: 503 };
       }
       if (!(await source.verify(request.headers, request.body, secret, Date.now()))) {
+        // Only a notice that carries a signature, like the provider's, is worth the owner's notice:
+        // anyone can post to this address, and an unsigned post is simply refused.
+        if ((request.headers['webhook-signature'] ?? '') === '') return { status: 400 };
         await noteProblem(`A notice came that was not signed with the saved secret. Check that the signing secret is the one ${source.label} shows for this webhook.`);
         return { status: 400 };
       }
@@ -343,7 +363,8 @@ function run(cms: PluginContext): void {
       await cms.contacts.addNote(cms.actor, contact.id, `Bought ${productsOf(order)} for ${money(order.value, order.currency)} (${label} order ${order.orderId}).`);
       order = { ...order, contactId: contact.id, noted: true };
       await cms.store.set(payload.order, order);
-      if ((await settings()).winDeals) await winDeal(contact, order);
+      // An order from before says what happened then: today's deals are left as they are.
+      if (payload.past !== true && (await settings()).winDeals) await winDeal(contact, order);
     }
     const toTell = order.refunded - (order.notedRefund ?? 0);
     if (toTell > 0) {
@@ -373,6 +394,74 @@ function run(cms: PluginContext): void {
       if (callbacks === undefined) throw new ConflictError('The site does not know its own address yet. Set the site’s address, then try again.');
       await setUpPolar(callbacks);
       return status(callbacks);
+    },
+    { requires: 'plugin:manage' },
+  );
+
+  /**
+   * Brings in the orders a provider has from before the site heard of them, a few pages at a time
+   * (`PAGES_A_STEP` of `ORDERS_A_PAGE`), through the connection an owner made. An order the site has
+   * is left as it is, unless the provider now says more of it was refunded. Each buyer is added to
+   * Contacts with the sale on their timeline, as for a new order, but no deal is moved and nothing is
+   * sent to Google Analytics: those orders were counted, or not, when they were made.
+   */
+  cms.routes.add(
+    'POST',
+    '/import',
+    async ({ body }): Promise<SalesImport> => {
+      const { provider, addBuyers } = await settings();
+      if (provider !== 'polar') throw new ConflictError('Bringing in past orders works with Polar only.');
+      if (!(await cms.accounts.isConnected('polar'))) throw new ConflictError('Connect Polar under Settings, Connected accounts, then bring in past orders.');
+      const from = isRecord(body) && typeof body['page'] === 'number' && Number.isInteger(body['page']) && body['page'] >= 1 && body['page'] <= 10_000 ? body['page'] : 1;
+      let added = 0;
+      let refunded = 0;
+      let passed = 0;
+      for (let page = from; page < from + PAGES_A_STEP; page += 1) {
+        const answer = await cms.accounts.request('polar', { method: 'GET', path: '/v1/orders/', query: { page: String(page), limit: String(ORDERS_A_PAGE), sorting: 'created_at' } });
+        if (answer.status === 401 || answer.status === 403) throw new ConflictError('Polar did not let the site read its orders. Connect Polar again under Settings, Connected accounts, and allow orders.');
+        if (answer.status >= 300 || !isRecord(answer.data)) throw new ConflictError(`Polar did not list its orders (${answer.status}). Try again in a minute.`);
+        const items = Array.isArray(answer.data['items']) ? answer.data['items'].filter(isRecord) : [];
+        for (const item of items) {
+          const notice = polarOrderOf(item, 'paid');
+          if (notice === undefined) {
+            passed += 1;
+            continue;
+          }
+          const key = `${ORDER}polar:${notice.orderId}`;
+          const known = await orderAt(key);
+          if (known !== undefined) {
+            if (notice.refunded <= known.refunded) {
+              passed += 1;
+              continue;
+            }
+            await cms.store.set(key, { ...known, refunded: notice.refunded, refundedAt: new Date().toISOString() });
+            refunded += 1;
+          } else {
+            const now = new Date().toISOString();
+            const order: KeptOrder = {
+              source: 'polar',
+              orderId: notice.orderId,
+              at: notice.at !== undefined && notice.at < now ? notice.at : now,
+              currency: notice.currency,
+              value: notice.value,
+              tax: notice.tax,
+              refunded: notice.refunded,
+              ...(notice.refunded > 0 && { refundedAt: now }),
+              items: notice.items.map((line) => ({ name: line.name, quantity: line.quantity, price: line.price })),
+            };
+            await cms.store.set(key, order);
+            added += 1;
+          }
+          if (addBuyers && notice.buyer !== undefined) {
+            await cms.tasks.add(CONTACT, { order: key, buyer: notice.buyer, past: true } satisfies ToContact, { label: 'An order from before, to the buyer’s contact' });
+          }
+        }
+        const pagination = isRecord(answer.data['pagination']) ? answer.data['pagination'] : {};
+        const last = typeof pagination['max_page'] === 'number' ? pagination['max_page'] : page;
+        if (items.length === 0 || page >= last) return { added, refunded, passed };
+        if (page === from + PAGES_A_STEP - 1) return { added, refunded, passed, next: page + 1 };
+      }
+      return { added, refunded, passed };
     },
     { requires: 'plugin:manage' },
   );
