@@ -59,6 +59,12 @@ export function SignInScreen({ siteName, sendsEmail = true }: SignInScreenProps)
         {messages.signIn.noEmailCommand}
       </Text>
       <Text tone="muted" size="sm">
+        {messages.signIn.noEmailCloudflare}
+      </Text>
+      <Text size="sm" mono>
+        {messages.signIn.noEmailCloudflareCommand}
+      </Text>
+      <Text tone="muted" size="sm">
         {messages.signIn.noEmailMore}
       </Text>
     </Stack>

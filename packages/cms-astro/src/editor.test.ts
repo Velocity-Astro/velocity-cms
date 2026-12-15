@@ -348,6 +348,18 @@ describe('the velocity-cms command', () => {
     }
   });
 
+  it('takes --cloudflare before the address too, as the sign-in screen writes it', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'velocity-cms-flag-'));
+    try {
+      const lines: string[] = [];
+      const code = await runCli(['link', '--cloudflare', 'hayden@example.com'], { env, dir, print: (line) => lines.push(line) });
+      expect(code).toBe(1);
+      expect(lines.join('\n')).toContain('not deployed to Cloudflare yet');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('says what is missing instead of guessing', async () => {
     expect((await run(['owner', 'dana@example.com'])).code).toBe(1);
     expect((await run(['owner', 'not-an-address', 'Dana'])).output).toContain('email address');
