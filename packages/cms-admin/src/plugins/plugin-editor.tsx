@@ -81,6 +81,17 @@ export interface PluginFormPanel {
 }
 
 /**
+ * A part of a plugin's own at the top of its settings window, above the settings it declared:
+ * what the plugin knows of how it is set up, and what an owner does outside the editor (an
+ * address to paste into another service, a connection to make). Drawn only while the plugin
+ * runs, for owners, who alone open the window. It draws no card of its own: the window is one.
+ */
+export interface PluginSettingsPanel {
+  readonly id: string;
+  readonly Component: ComponentType;
+}
+
+/**
  * A part of a plugin's own on the editor's Home, under the figures at the top: what a person
  * should see first thing, such as how many visitors the site had. It draws its own `ui.Card`,
  * and draws nothing (`null`) when it has nothing to show the person signed in.
@@ -106,8 +117,12 @@ export interface PluginEditorApi {
   /** The editor's design system, so a plugin's screens look and behave like the rest. */
   readonly ui: PluginUi;
   readonly client: PluginEditorClient;
-  /** Addresses in the editor, for a `ui.Link`. `screen` is one of the plugin's own screens, by its id. */
-  readonly links: { entry(typeKey: string, entryId: string): string; screen(id: string): string };
+  /**
+   * Addresses in the editor, for a `ui.Link`. `screen` is one of the plugin's own screens, by its
+   * id; `contact` is a contact's screen, for those who may read contacts; `settings` opens the
+   * plugin's own settings window.
+   */
+  readonly links: { entry(typeKey: string, entryId: string): string; screen(id: string): string; contact(contactId: string): string; settings(): string };
   readonly register: {
     /** The control for a kind of field the plugin brought, under the name its field type gives as `editor`. */
     control(control: FieldControl): void;
@@ -116,6 +131,7 @@ export interface PluginEditorApi {
     homeCard(card: PluginHomeCard): void;
     contactPanel(panel: PluginContactPanel): void;
     formPanel(panel: PluginFormPanel): void;
+    settingsPanel(panel: PluginSettingsPanel): void;
   };
 }
 
@@ -150,6 +166,9 @@ export interface PlacedContactPanel extends PluginContactPanel {
 export interface PlacedFormPanel extends PluginFormPanel {
   readonly plugin: string;
 }
+export interface PlacedSettingsPanel extends PluginSettingsPanel {
+  readonly plugin: string;
+}
 
 interface Extensions {
   readonly screens: readonly PlacedScreen[];
@@ -157,6 +176,7 @@ interface Extensions {
   readonly homeCards: readonly PlacedHomeCard[];
   readonly contactPanels: readonly PlacedContactPanel[];
   readonly formPanels: readonly PlacedFormPanel[];
+  readonly settingsPanels: readonly PlacedSettingsPanel[];
   /** Why a plugin's editor file added nothing, by plugin. */
   readonly problems: ReadonlyMap<string, string>;
   /** The plugins whose file has been run, or has failed. */
@@ -167,7 +187,7 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
 
 /** Everything plugins have added to this editor. One per app. */
 export class PluginExtensions {
-  #state: Extensions = { screens: [], panels: [], homeCards: [], contactPanels: [], formPanels: [], problems: new Map(), settled: new Set() };
+  #state: Extensions = { screens: [], panels: [], homeCards: [], contactPanels: [], formPanels: [], settingsPanels: [], problems: new Map(), settled: new Set() };
   readonly #started = new Set<string>();
   readonly #listeners = new Set<() => void>();
 
@@ -195,6 +215,7 @@ export class PluginExtensions {
         homeCards: this.#state.homeCards.filter((card) => wanted.has(card.plugin)),
         contactPanels: this.#state.contactPanels.filter((panel) => wanted.has(panel.plugin)),
         formPanels: this.#state.formPanels.filter((panel) => wanted.has(panel.plugin)),
+        settingsPanels: this.#state.settingsPanels.filter((panel) => wanted.has(panel.plugin)),
         problems: new Map([...this.#state.problems].filter(([name]) => wanted.has(name))),
         settled: new Set([...this.#state.settled].filter((name) => wanted.has(name))),
       });
@@ -212,6 +233,7 @@ export class PluginExtensions {
     const homeCards: PlacedHomeCard[] = [];
     const contactPanels: PlacedContactPanel[] = [];
     const formPanels: PlacedFormPanel[] = [];
+    const settingsPanels: PlacedSettingsPanel[] = [];
     const named = (what: string, id: unknown) => {
       if (typeof id !== 'string' || !PART.test(id)) throw new Error(`A ${what} needs an id of lower-case letters, digits and dashes, and "${String(id)}" is not one.`);
     };
@@ -225,7 +247,7 @@ export class PluginExtensions {
         put: (path, body) => client.callPlugin(name, 'PUT', path, { body }),
         delete: (path, body) => client.callPlugin(name, 'DELETE', path, { body }),
       },
-      links: { entry: (typeKey, entryId) => paths.entry(typeKey, entryId), screen: (id) => paths.pluginScreen(name, id) },
+      links: { entry: (typeKey, entryId) => paths.entry(typeKey, entryId), screen: (id) => paths.pluginScreen(name, id), contact: (contactId) => paths.contact(contactId), settings: () => paths.pluginSettings(name) },
       register: {
         // A control registered before, when the plugin was last active, is still there.
         control: (control) => void (controls.has(control.type) || controls.register(control)),
@@ -251,6 +273,10 @@ export class PluginExtensions {
           named('panel', panel.id);
           formPanels.push({ ...panel, plugin: name });
         },
+        settingsPanel: (panel) => {
+          named('panel', panel.id);
+          settingsPanels.push({ ...panel, plugin: name });
+        },
       },
     };
     let problem: string | null = null;
@@ -265,7 +291,7 @@ export class PluginExtensions {
     if (!this.#started.has(name)) return;
     this.#set({
       // A file that failed part of the way adds nothing, so a plugin is never half there.
-      ...(problem === null && { screens: [...this.#state.screens, ...screens], panels: [...this.#state.panels, ...panels], homeCards: [...this.#state.homeCards, ...homeCards], contactPanels: [...this.#state.contactPanels, ...contactPanels], formPanels: [...this.#state.formPanels, ...formPanels] }),
+      ...(problem === null && { screens: [...this.#state.screens, ...screens], panels: [...this.#state.panels, ...panels], homeCards: [...this.#state.homeCards, ...homeCards], contactPanels: [...this.#state.contactPanels, ...contactPanels], formPanels: [...this.#state.formPanels, ...formPanels], settingsPanels: [...this.#state.settingsPanels, ...settingsPanels] }),
       ...(problem !== null && { problems: new Map([...this.#state.problems, [name, problem]]) }),
       settled: new Set([...this.#state.settled, name]),
     });

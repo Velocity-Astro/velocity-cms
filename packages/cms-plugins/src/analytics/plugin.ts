@@ -27,7 +27,6 @@ import {
   type SitemapState,
 } from './google.js';
 import { isSearchView, keyOf, LONGEST_PAGE, searchViewFrom, searchViewQueries, type SearchAnswer } from './search.js';
-import { sales } from './sales-plugin.js';
 import { analyticsRequests, isRange, periodsOf, searchFrom, searchQueries, trafficFrom, type Periods, type RangeDays, type SearchReport, type TrafficReport } from './reports.js';
 
 const textOf = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
@@ -449,9 +448,9 @@ export const analytics = definePlugin({
   apiVersion: 1,
   label: { en: 'Analytics' },
   description: {
-    en: 'Measure the site with Google Analytics or Tag Manager, and ask visitors first with a cookie banner. Connect Google to see visitors, top pages, sources and search traffic from Search Console on Home and in an Analytics screen. Sales made on Polar’s checkout reach Google Analytics as purchases.',
+    en: 'Measure the site with Google Analytics or Tag Manager, and ask visitors first with a cookie banner. Connect Google to see visitors, top pages, sources and search traffic from Search Console on Home and in an Analytics screen.',
   },
-  version: '2.2.0',
+  version: '3.0.0',
   permissions: [],
   enabledByDefault: false,
   settings: [
@@ -495,7 +494,11 @@ export const analytics = definePlugin({
   editor: `const editor = ${analyticsEditor.toString()};\nexport default (api) => editor(api);\n`,
   setup(cms) {
     google(cms);
-    sales(cms);
+    // The measurement ID, which every page carries anyway, for a plugin that sends Google Analytics events of its own (Sales).
+    cms.routes.add('GET', '/measurement', async () => {
+      const { googleAnalytics } = analyticsFrom(await cms.settings.get());
+      return googleAnalytics === undefined ? {} : { measurementId: googleAnalytics };
+    });
     cms.pages.head(async () => {
       const ids = analyticsFrom(await cms.settings.get());
       return Object.keys(ids).length === 0 ? undefined : { analytics: ids };

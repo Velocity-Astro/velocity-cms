@@ -224,6 +224,7 @@ export {
   type PluginDefinition,
   type PluginEditorInfo,
   type PluginFault,
+  type PluginMove,
   type PluginInfo,
   type PluginStatus,
   type PluginSecretDef,

@@ -743,6 +743,65 @@ describe('what a plugin says about its settings', () => {
   });
 });
 
+describe('a part that moved from one plugin to another', () => {
+  const site = 'https://site.example';
+  const plain = { query: {}, headers: {}, body: new Uint8Array(), address: '203.0.113.9', site };
+  const move = { from: 'old', to: 'new', secrets: { apiKey: 'key' }, forget: ['config', 'kept:*'], callbacks: { '/hooks/pay': '/pay' } };
+  const seen: (string | undefined)[] = [];
+  const old = (keep?: (plugin: PluginContext) => Promise<void>) =>
+    definePlugin({
+      name: 'old',
+      apiVersion: 1,
+      label: { en: 'Old' },
+      secrets: [{ key: 'apiKey', label: { en: 'API key' } }],
+      setup: async (plugin) => {
+        await keep?.(plugin);
+      },
+    });
+  const fresh = definePlugin({
+    name: 'new',
+    apiVersion: 1,
+    label: { en: 'New' },
+    enabledByDefault: false,
+    secrets: [{ key: 'key', label: { en: 'Key' } }],
+    setup: (plugin) => {
+      plugin.callbacks.add('POST', '/pay', async () => {
+        seen.push(await plugin.secrets.get('key'));
+        return { status: 200 };
+      });
+    },
+  });
+
+  it('carries the saved secret over once, switches the new plugin on and keeps the old address working', async () => {
+    await cms.plugins.load([
+      old(async (plugin) => {
+        await plugin.store.set('config', { provider: 'polar' });
+        await plugin.store.set('kept:1', 1);
+        await plugin.store.set('other', 2);
+      }),
+    ]);
+    await cms.plugins.setSecret(owner, 'old', 'apiKey', 'sk-moved');
+    await cms.plugins.load([old(), fresh], { moves: [move] });
+    expect((await cms.plugins.list(owner)).find((one) => one.name === 'new')?.status).toBe('on');
+    expect((await cms.plugins.settings(owner, 'old')).secrets).toEqual([expect.objectContaining({ key: 'apiKey', isSet: false })]);
+    expect((await cms.plugins.settings(owner, 'new')).secrets).toEqual([expect.objectContaining({ key: 'key', isSet: true })]);
+    expect(await store.list('old', 'data:')).toEqual([['data:other', 2]]);
+    expect(await cms.plugins.callback('old', 'POST', '/hooks/pay', plain)).toEqual({ status: 200 });
+    expect(seen.at(-1)).toBe('sk-moved');
+
+    // Done once: an owner who switches it off, or a secret saved again in the old place, is left alone.
+    await cms.plugins.setEnabled(owner, 'new', false);
+    await cms.plugins.load([old(), fresh], { moves: [move] });
+    expect((await cms.plugins.list(owner)).find((one) => one.name === 'new')?.status).toBe('off');
+  });
+
+  it('switches nothing on when there was nothing to carry', async () => {
+    await cms.plugins.load([old(), fresh], { moves: [move] });
+    expect((await cms.plugins.list(owner)).find((one) => one.name === 'new')?.status).toBe('off');
+    await expect(cms.plugins.callback('old', 'POST', '/hooks/pay', plain)).rejects.toThrow(NotFoundError);
+  });
+});
+
 describe('addresses others call, and a step after a form', () => {
   const site = 'https://site.example';
   const plain = { query: {}, headers: {}, body: new Uint8Array(), address: '203.0.113.9', site };

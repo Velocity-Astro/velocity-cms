@@ -12,7 +12,7 @@ import { r2FromEnv } from './r2-store.js';
 import { SiteMediaStore } from './site-storage.js';
 import { SiteChallenge } from './challenge.js';
 import { siteSecret } from './secret.js';
-import { allPlugins } from './site-plugins.js';
+import { allPlugins, pluginMoves } from './site-plugins.js';
 import { demoVisitor } from './demo.js';
 
 export interface ConnectionOptions {
@@ -129,7 +129,7 @@ export function sharedConnection(options: ConnectionOptions): Promise<Connection
     // The site's plugins, and the ones that come with the CMS, start with its one connection, so a field type they add is known
     // before the first page or the editor reads content.
     connection = connect(options).then(async (opened) => {
-      await opened.cms.plugins.load(allPlugins());
+      await opened.cms.plugins.load(allPlugins(), { moves: pluginMoves() });
       return opened;
     });
     shared.set(url, connection);

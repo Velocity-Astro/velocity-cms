@@ -1,8 +1,9 @@
 /**
- * Sales in Google Analytics: a payment provider tells the site an order was paid (or refunded),
- * and the site tells Google Analytics, over the Measurement Protocol, with the visitor's own
- * Google Analytics id where the checkout link carried it. Nothing here keeps or sends who bought:
- * no email, no name, no address. Google is told the order's id, its amounts and what was in it.
+ * Where sales come from, and how they reach Google Analytics: a payment provider tells the site
+ * an order was paid (or refunded), and the site keeps the order, tells the buyer's contact, and
+ * tells Google Analytics over the Measurement Protocol, with the visitor's own Google Analytics
+ * id where the checkout link carried it. Google is told the order's id, its amounts and what was
+ * in it, and never who bought: the buyer's email and name are for their contact alone.
  *
  * Each provider is a `SaleSource`: how its notice is checked and read. Polar is the first.
  */
@@ -23,6 +24,16 @@ export interface SaleNotice {
   readonly items: readonly SaleItem[];
   /** What the checkout link carried (`reference_id`), read by `referenceFrom`. */
   readonly reference?: string;
+  /** When the order was made, as the provider says, in ISO 8601. */
+  readonly at?: string;
+  /** Who bought, as the provider says: for their contact, never for Google or the plugin's own record. */
+  readonly buyer?: SaleBuyer;
+}
+
+export interface SaleBuyer {
+  /** In lower case. */
+  readonly email: string;
+  readonly name?: string;
 }
 
 export interface SaleItem {
@@ -35,7 +46,7 @@ export interface SaleItem {
 
 /** A payment provider that can tell the site about sales. */
 export interface SaleSource {
-  /** The part of the callback's address: `/api/cms/plugins/analytics/callbacks/sales/<name>`. */
+  /** The part of the callback's address: `/api/cms/plugins/sales/callbacks/<name>`. */
   readonly name: string;
   readonly label: string;
   /** Whether the notice was signed with the secret the owner saved. */
@@ -108,6 +119,11 @@ export async function standardWebhookSigned(headers: Readonly<Record<string, str
 
 /* --- Polar ------------------------------------------------------------------------------------ */
 
+/** Enough of an address to be one. The contact service checks it again. */
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const isTime = (value: unknown): value is string => typeof value === 'string' && value.length <= 40 && !Number.isNaN(Date.parse(value));
+
 /** Reads Polar's `order.paid` and `order.refunded`. Everything else Polar sends is passed over. */
 export function polarSaleOf(body: Uint8Array): SaleNotice | undefined {
   let event: unknown;
@@ -135,6 +151,9 @@ export function polarSaleOf(body: Uint8Array): SaleNotice | undefined {
   const discount = isRecord(order['discount']) ? text(order['discount']['code'], 100) : '';
   const metadata = isRecord(order['metadata']) ? order['metadata'] : {};
   const reference = text(metadata['reference_id'], 200);
+  const customer = isRecord(order['customer']) ? order['customer'] : {};
+  const email = text(customer['email'], 254).toLowerCase();
+  const name = text(customer['name'], 200) || text(order['billing_name'], 200);
   return {
     kind,
     orderId,
@@ -145,6 +164,8 @@ export function polarSaleOf(body: Uint8Array): SaleNotice | undefined {
     ...(discount !== '' && { coupon: discount }),
     items,
     ...(reference !== '' && { reference }),
+    ...(isTime(order['created_at']) && { at: new Date(order['created_at']).toISOString() }),
+    ...(EMAIL.test(email) && { buyer: { email, ...(name !== '' && { name }) } }),
   };
 }
 
