@@ -218,3 +218,18 @@ it('says on the Plugins screen that a plugin adds to contacts and forms', async 
   const row = within(await screen.findByRole('region', { name: /Ledger/ }));
   expect(await row.findByText('Adds the "Paid" panel on contacts, the "Price" tab on forms.')).toBeTruthy();
 });
+
+it('draws a plugin\'s own part at the top of its settings, with links to a contact and its settings', async () => {
+  const shop = definePlugin({ name: 'shop', apiVersion: 1, label: { en: 'Shop' }, editor: 'served by the site', secrets: [{ key: 'apiKey', label: { en: 'API key' } }], setup: () => undefined });
+  const shopEditors: PluginEditorLoader = async () => ({
+    default: ({ React, ui, links, register }: PluginEditorApi) => {
+      const h = React.createElement;
+      register.settingsPanel({ id: 'address', Component: () => h(ui.Stack, { gap: 2 }, h(ui.Text, null, 'Paste this address into the shop.'), h(ui.Link, { href: links.contact('c1'), children: 'A buyer' }), h(ui.Text, null, links.settings())) });
+    },
+  });
+  renderApp('/plugins?settings=shop', { ...crm, plugins: [shop] }, shopEditors);
+  expect(await screen.findByText('Paste this address into the shop.')).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'A buyer' }).getAttribute('href')).toMatch(/\/contacts\/c1$/);
+  expect(screen.getByText('/plugins?settings=shop')).toBeTruthy();
+  expect(screen.getByText('API key')).toBeTruthy();
+});

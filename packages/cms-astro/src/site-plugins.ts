@@ -1,4 +1,5 @@
-import { catalogue } from '@velocity-astro/cms-plugins';
+import { catalogue, catalogueMoves } from '@velocity-astro/cms-plugins';
+import type { PluginMove } from '@velocity-astro/cms-core';
 
 /**
  * The plugins a site named in its config. They are the site's own files, so the site's bundler
@@ -29,4 +30,13 @@ export function allPlugins(): readonly unknown[] {
   const taken = new Set(plugins.map(nameOf));
   const shipped = catalogue.filter((plugin) => !taken.has(plugin.name)).map((plugin) => (startOn.has(plugin.name) ? { ...plugin, enabledByDefault: true } : plugin));
   return [...plugins, ...shipped];
+}
+
+/**
+ * What moved between the plugins that come with the CMS, for the host to carry over once. A move
+ * to a plugin the site put its own in place of is left alone.
+ */
+export function pluginMoves(): readonly PluginMove[] {
+  const taken = new Set(plugins.map(nameOf));
+  return catalogueMoves.filter((move) => !taken.has(move.to));
 }

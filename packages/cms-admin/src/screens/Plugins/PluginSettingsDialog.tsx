@@ -9,6 +9,8 @@ import { FieldEditor } from '../../fields/FieldEditor.js';
 import { localized } from '../../lib/content.js';
 import { useClosing } from '../../lib/use-closing.js';
 import { useLocale, useMessages } from '../../messages/messages-context.js';
+import { PluginBoundary } from '../../plugins/PluginBoundary.js';
+import { usePluginExtensions } from '../../plugins/plugin-editor.js';
 import { PluginSecrets } from './PluginSecrets.js';
 
 const NO_PROBLEMS: ReadonlyMap<string, string> = new Map();
@@ -23,6 +25,8 @@ export function PluginSettingsDialog({ plugin, onClose }: { readonly plugin: Plu
   const locale = useLocale();
   const name = localized(plugin.label, locale);
   const settings = usePluginSettings(plugin.name);
+  // What the plugin draws of its own, above its settings, while it runs.
+  const panels = usePluginExtensions().settingsPanels.filter((panel) => panel.plugin === plugin.name && plugin.status === 'on');
   const save = useSavePluginSettings(plugin.name);
   // What was typed since the window opened. What is saved stays the server's.
   const [typed, setTyped] = useState<EntryData>({});
@@ -79,6 +83,11 @@ export function PluginSettingsDialog({ plugin, onClose }: { readonly plugin: Plu
       {settings.isSuccess && (
         <Form label={messages.plugins.settingsTitle(name)} gap={4} onSubmit={send}>
           {failure !== null && <Text tone="danger">{`${messages.plugins.settingsNotSaved}. ${failure}`}</Text>}
+          {panels.map((panel) => (
+            <PluginBoundary key={panel.id}>
+              <panel.Component />
+            </PluginBoundary>
+          ))}
           {settings.data.fields
             .filter((field) => isUnfolded || !isFolded(field.key, field.id))
             .map((field) => {

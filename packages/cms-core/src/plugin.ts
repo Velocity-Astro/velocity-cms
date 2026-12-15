@@ -95,6 +95,26 @@ export interface PluginSecretInfo extends PluginSecretDef {
   readonly isSet: boolean;
 }
 
+/**
+ * Part of one plugin that another now does, such as sales tracking, which began in Analytics and
+ * is a plugin of its own since. The host moves what an owner saved for that part once, when the
+ * site starts, so nobody pastes a key again and an address a provider was given keeps working.
+ * It is the host's: a plugin cannot ask for another's secrets, and a site names its moves when it
+ * loads its plugins (`PluginHost.load`).
+ */
+export interface PluginMove {
+  /** The plugin the part was in. */
+  readonly from: string;
+  /** The plugin that does it now. */
+  readonly to: string;
+  /** Secrets of `from`, by their key there, and the key they are kept under in `to`. Each goes only where `to` holds none yet. */
+  readonly secrets?: Readonly<Record<string, string>>;
+  /** `from`'s own values that belonged to the part, and are taken away from it: a key, or a prefix ending in `*`. */
+  readonly forget?: readonly string[];
+  /** Callbacks of `from` (by path) that `to` answers now (at its path), so an address given out before still works. */
+  readonly callbacks?: Readonly<Record<string, string>>;
+}
+
 /** `waiting`: to be tried, or tried again. `done`: it worked. `failed`: given up on after the last try. */
 export type PluginTaskStatus = 'waiting' | 'done' | 'failed';
 
@@ -514,6 +534,8 @@ const FIELDS = 'fields';
 const SECRET = 'secret:';
 const TASK = 'task:';
 const OWN = 'data:';
+/** Set on the plugin a part moved to, once the move is done. */
+const MOVED = 'moved:';
 /** How often waiting work is looked for, and how much of it one look takes on. */
 const WORK_EVERY_MS = 30_000;
 const WORK_AT_ONCE = 5;
@@ -580,6 +602,7 @@ export class PluginHost {
   #workedAt = 0;
   #working: Promise<void> | null = null;
   readonly #seal: SecretSeal;
+  #moves: readonly PluginMove[] = [];
 
   constructor(parts: PluginHostParts) {
     this.#parts = parts;
@@ -591,7 +614,12 @@ export class PluginHost {
    * is given comes from the site's own files, so anything may be in it: each is checked before
    * it is trusted with a name.
    */
-  async load(plugins: readonly unknown[]): Promise<void> {
+  async load(plugins: readonly unknown[], options: { readonly moves?: readonly PluginMove[] } = {}): Promise<void> {
+    this.#moves = options.moves ?? [];
+    const named = new Set(plugins.map((plugin) => (isRecord(plugin) && typeof plugin['name'] === 'string' ? plugin['name'] : undefined)));
+    for (const move of this.#moves) {
+      if (named.has(move.to)) await this.#move(move);
+    }
     for (const [index, plugin] of plugins.entries()) {
       const held = this.#take(plugin, index);
       if (!held?.definition) continue;
@@ -601,6 +629,36 @@ export class PluginHost {
       await this.#describeSettings(held);
     }
     this.#syncedAt = Date.now();
+  }
+
+  /**
+   * Does a move once: what an owner saved in `from` for the part is kept in `to`, which starts
+   * switched on when something came over and nobody has switched it yet, and `from` forgets it.
+   * A move that fails half way is tried again at the next start; nothing is lost, since a value
+   * is taken from `from` only after `to` holds it.
+   */
+  async #move(move: PluginMove): Promise<void> {
+    const { store } = this.#parts;
+    const done = `${MOVED}${move.from}`;
+    try {
+      if ((await store.get(move.to, done)) === true) return;
+      let isCarried = false;
+      for (const [key, as] of Object.entries(move.secrets ?? {})) {
+        const sealed = await store.get(move.from, `${SECRET}${key}`);
+        if (sealed === undefined) continue;
+        if ((await store.get(move.to, `${SECRET}${as}`)) === undefined) await store.set(move.to, `${SECRET}${as}`, sealed);
+        await store.remove(move.from, `${SECRET}${key}`);
+        isCarried = true;
+      }
+      for (const key of move.forget ?? []) {
+        if (!key.endsWith('*')) await store.remove(move.from, `${OWN}${key}`);
+        else for (const [found] of await store.list(move.from, `${OWN}${key.slice(0, -1)}`)) await store.remove(move.from, found);
+      }
+      if (isCarried && (await store.get(move.to, ENABLED)) === undefined) await store.set(move.to, ENABLED, true);
+      await store.set(move.to, done, true);
+    } catch (error) {
+      this.#parts.onFault?.(move.to, error);
+    }
   }
 
   /** Every plugin the site has, by name, whether or not it is running. Owners only. */
@@ -784,9 +842,14 @@ export class PluginHost {
    */
   async callback(name: string, method: string, path: string, input: { readonly query: Readonly<Record<string, string>>; readonly headers: Readonly<Record<string, string>>; readonly body: Uint8Array; readonly address: string; readonly site: string }): Promise<{ readonly status: number } | { readonly redirect: string }> {
     await this.#sync();
+    const segments = segmentsOf(path);
+    // An address given out before a part moved to another plugin is answered by that plugin.
+    for (const move of this.#moves) {
+      const now = move.from === name ? move.callbacks?.[`/${segments.join('/')}`] : undefined;
+      if (now !== undefined) return this.callback(move.to, method, now, input);
+    }
     const held = this.#plugins.get(name);
     if (!held || held.info.status !== 'on') throw new NotFoundError('Plugin', name);
-    const segments = segmentsOf(path);
     for (const callback of held.callbacks) {
       if (callback.method !== method) continue;
       const params = capture(callback.segments, segments);

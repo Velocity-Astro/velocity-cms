@@ -144,8 +144,9 @@ nothing, so the template keeps its own values as the fallback.
   ids are never scripts: the template's own tags use them, with Google's host added through
   `Astro.csp.insertScriptResource()`.
 - An old address goes in the Redirects plugin, not in the host's config, so the owner can change it.
-- Sales on a payment provider's checkout (Polar) reach Google Analytics through the Analytics
-  plugin's Sales tracking, which an owner turns on. Don't fire a `purchase` from a thank-you page.
+- Sales on a payment provider's checkout (Polar) reach the site through the Sales plugin, which an
+  owner turns on: it keeps each order, adds the buyer to Contacts and sends Google Analytics a
+  `purchase`. Don't fire a `purchase` from a thank-you page.
   Load `CHECKOUT_SCRIPT` (`/cms-checkout.js`) on pages with buy buttons, so each sale is credited
   to its visit; a route that sends a visitor on to a checkout uses `checkoutLink(Astro.request, url)`.
 

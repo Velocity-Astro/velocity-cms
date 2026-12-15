@@ -1,13 +1,12 @@
 import type { PluginEditorApi } from '@velocity-astro/cms-admin';
 import type { AnalyticsReport, AnalyticsStatus, ReportPart } from './plugin.js';
-import type { SalesStatus } from './sales-plugin.js';
 import type { AnalyticsProperty, SearchConsoleSite } from './google.js';
 import type { Ranked, SearchReport, SearchRow, TopPage, TrafficReport } from './reports.js';
 
 /**
  * The Analytics plugin's part of the editor: a card on Home with the last four weeks of visitors
- * and search clicks, and an Analytics screen with the whole report, where an owner also connects
- * Google, step by step.
+ * and search clicks, and an Analytics screen with the whole report, where an owner first connects
+ * Google, step by step. The connection is then looked after in the plugin's settings window.
  *
  * This function is sent to the browser as text (see `plugin.ts`), so it must stand alone: it may
  * use nothing but its argument, and no helper from this file or any other.
@@ -530,7 +529,7 @@ export function analyticsEditor({ React, ui, client, links, register }: PluginEd
     });
   }
 
-  function ConnectionCard({ status, onChange }: { status: AnalyticsStatus; onChange: (next: AnalyticsStatus | null, choose?: boolean) => void }): ReactNode {
+  function ConnectionCard({ status, onChange }: { status: AnalyticsStatus; onChange: (next: AnalyticsStatus) => void }): ReactNode {
     const [isAsking, setAsking] = React.useState(false);
     const [isPending, setPending] = React.useState(false);
     const disconnect = () => {
@@ -549,14 +548,14 @@ export function analyticsEditor({ React, ui, client, links, register }: PluginEd
     };
     const missing = status.missing.map((part) => (part === 'analytics' ? 'Google Analytics' : 'Search Console'));
     return h(Card, {
-      title: 'Connection',
+      title: 'Google connection',
       description: `Connected as ${status.email ?? 'a Google account'}${status.connectedAt ? ` since ${new Date(status.connectedAt).toLocaleDateString()}` : ''}.`,
       footer: h(Inline, {
         gap: 2,
         wrap: true,
         children: [
-          h(Button, { key: 'choose', variant: 'secondary', size: 'sm', onPress: () => onChange(null, true), children: 'Change property or site' }),
-          h(Button, { key: 'client', variant: 'ghost', size: 'sm', onPress: () => onChange(null, false), children: 'Change the OAuth client' }),
+          h(Link, { key: 'choose', href: `${links.screen(SCREEN)}?change=sources`, children: 'Change property or site' }),
+          h(Link, { key: 'client', href: `${links.screen(SCREEN)}?change=client`, children: 'Change the OAuth client' }),
           h(Button, { key: 'disconnect', variant: 'ghost', size: 'sm', onPress: () => setAsking(true), children: 'Disconnect Google' }),
           h(ConfirmDialog, {
             key: 'ask',
@@ -591,162 +590,26 @@ export function analyticsEditor({ React, ui, client, links, register }: PluginEd
     });
   }
 
-  /* --- Sales ---------------------------------------------------------------------------- */
-
-  /** Where each provider keeps its webhooks, and what to tick there. */
-  const SALE_STEPS: Readonly<Record<string, { readonly where: string; readonly link: string; readonly events: string; readonly secret: string }>> = {
-    polar: {
-      where: 'In Polar: Settings, Webhooks, Add Endpoint. Paste this address as the URL, keep the format Raw, and tick order.paid and order.refunded.',
-      link: 'https://polar.sh/dashboard',
-      events: 'order.paid, order.refunded',
-      secret: 'Polar shows the endpoint\'s secret once it is made (it starts with whsec_). Paste it here.',
-    },
-  };
-  const money = (minor: number, currency: string) => {
-    try {
-      return new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(minor / 100);
-    } catch {
-      return `${(minor / 100).toFixed(2)} ${currency}`;
-    }
-  };
-  const OFF = 'off';
-
-  function SalesCard(): ReactNode {
-    const [loaded, reload] = useLoaded<SalesStatus>('/sales');
-    const [shown, setShown] = React.useState<SalesStatus | null>(null);
-    const [provider, setProvider] = React.useState<string | null>(null);
-    const [apiSecret, setApiSecret] = React.useState('');
-    const [signingSecret, setSigningSecret] = React.useState('');
-    const [errors, setErrors] = React.useState<Record<string, string>>({});
-    const [isSaving, setSaving] = React.useState(false);
+  /**
+   * The Google connection, in the plugin's settings window, so the Analytics screen shows only
+   * figures. Connecting for the first time happens on the screen, where Google sends the owner
+   * back to.
+   */
+  function GoogleSettings(): ReactNode {
+    const [loaded, reload] = useLoaded<AnalyticsStatus>('/status');
+    const [shown, setShown] = React.useState<AnalyticsStatus | null>(null);
     const current = shown ?? (loaded.status === 'done' ? loaded.value : null);
-    const title = 'Sales';
-    const description = 'Send each order paid on your checkout to Google Analytics as a purchase, with its revenue, so sales show in your reports beside the visits, ads and pages that led to them.';
-    if (current === null) {
-      return h(Card, { title, description, children: loaded.status === 'failed' ? failedPart('Sales tracking could not be read', loaded.message, () => reload({})) : loading('Loading sales tracking', 2) });
+    if (current === null) return loaded.status === 'failed' ? failedPart('The Google connection could not be read', loaded.message, () => reload({})) : loading('Loading the Google connection', 2);
+    if (!current.canManage) return null;
+    if (!current.isConnected) {
+      return h(Card, {
+        title: 'Google connection',
+        description: current.problem ?? 'Connect Google Analytics and Search Console to see visitors and searches on Home and the Analytics screen.',
+        actions: h(Link, { href: links.screen(SCREEN), children: current.problem !== undefined ? 'Connect again' : 'Connect Google' }),
+      });
     }
-    const chosen = provider ?? current.provider ?? OFF;
-    const steps = SALE_STEPS[chosen];
-    const label = current.providers.find((one) => one.name === chosen)?.label ?? chosen;
-    const isChanged = chosen !== (current.provider ?? OFF) || apiSecret.trim() !== '' || signingSecret.trim() !== '';
-    const save = () => {
-      setSaving(true);
-      setErrors({});
-      client.put('/sales', { provider: chosen === OFF ? '' : chosen, apiSecret, signingSecret }).then(
-        (answer) => {
-          const next = answer as SalesStatus;
-          ui.toast({ title: next.provider === undefined ? 'Sales tracking is off' : 'Sales tracking is saved', description: next.provider === undefined ? 'No sale is sent to Google Analytics.' : `Sales from ${label} go to Google Analytics as they are paid.`, tone: 'success' });
-          setShown(next);
-          setProvider(null);
-          setApiSecret('');
-          setSigningSecret('');
-          setSaving(false);
-        },
-        (error: unknown) => {
-          const issues = (error as { issues?: readonly { path: readonly (string | number)[]; message: string }[] }).issues ?? [];
-          setErrors(Object.fromEntries(issues.map((issue) => [String(issue.path[0] ?? ''), issue.message])));
-          ui.toast({ title: 'Sales tracking was not saved', description: messageOf(error), tone: 'danger' });
-          setSaving(false);
-        },
-      );
-    };
-    const state = (isSet: boolean, words: string) => h(Inline, { gap: 2, align: 'center', children: [h(Tag, { key: 'tag', tone: isSet ? 'success' : 'warning', children: isSet ? 'Saved' : 'Needed' }), h(Text, { key: 'words', size: 'sm', children: words })] });
-    const step = (key: string, heading: string, words: string, ...rest: (ReactNode | false | undefined)[]) =>
-      h(Stack, { key, gap: 2, children: [h(Text, { key: 'title', weight: 'semibold', children: heading }), h(Text, { key: 'words', size: 'sm', tone: 'secondary', children: words }), ...rest.map((node, index) => (node ? h(React.Fragment, { key: `r${index}` }, node) : null))] });
-    return h(Card, {
-      title,
-      description,
-      footer: h(Inline, { gap: 2, children: [h(Button, { key: 'save', variant: 'brand', isPending: isSaving, isDisabled: isSaving || !isChanged, onPress: save, children: 'Save' })] }),
-      children: h(Stack, {
-        gap: 6,
-        children: [
-          h(Select, {
-            key: 'provider',
-            label: 'Where people pay',
-            value: chosen,
-            onChange: setProvider,
-            options: [{ id: OFF, label: 'Off' }, ...current.providers.map((one) => ({ id: one.name, label: one.label }))],
-            description: 'The payment provider whose checkout your buy buttons lead to.',
-            ...(errors['provider'] !== undefined && { errorMessage: errors['provider'] }),
-          }),
-          steps &&
-            h(Stack, {
-              key: 'steps',
-              gap: 5,
-              children: [
-                current.measurementId === undefined
-                  ? h(Inline, { key: 'id', gap: 2, align: 'center', children: [h(Tag, { key: 'tag', tone: 'warning', children: 'Needed' }), h(Text, { key: 'words', size: 'sm', children: 'Save your Google Analytics measurement ID (G-…) in this plugin\'s settings, under Plugins. Sales are sent to it.' })] })
-                  : state(true, `Sales go to ${current.measurementId}.`),
-                step(
-                  'api',
-                  '1. A Measurement Protocol API secret',
-                  'In Google Analytics: Admin, Data streams, your site\'s stream, Measurement Protocol API secrets, Create. Paste the secret here.',
-                  h(TextField, {
-                    key: 'field',
-                    label: 'Measurement Protocol API secret',
-                    type: 'password',
-                    autoComplete: 'off',
-                    value: apiSecret,
-                    onChange: setApiSecret,
-                    description: current.hasApiSecret ? 'Saved and sealed. Leave empty to keep it, or paste a new one.' : 'Kept sealed on the site and never shown again.',
-                    ...(errors['apiSecret'] !== undefined && { errorMessage: errors['apiSecret'] }),
-                  }),
-                ),
-                step(
-                  'hook',
-                  `2. A webhook in ${label}`,
-                  current.provider === chosen ? steps.where : `Save first: the address appears here once ${label} is chosen.`,
-                  current.provider === chosen && current.address !== undefined && h(TextField, { key: 'address', label: 'Webhook address', value: current.address, isReadOnly: true, description: `Events: ${steps.events}.` }),
-                  h(Link, { key: 'open', href: steps.link, opensInNewTab: true, children: `Open ${label}` }),
-                ),
-                step(
-                  'signing',
-                  '3. The webhook\'s secret',
-                  steps.secret,
-                  h(TextField, {
-                    key: 'field',
-                    label: 'Webhook secret',
-                    type: 'password',
-                    autoComplete: 'off',
-                    value: signingSecret,
-                    onChange: setSigningSecret,
-                    description: current.hasSigningSecret ? 'Saved and sealed. Leave empty to keep it, or paste a new one.' : 'Kept sealed on the site and never shown again.',
-                    ...(errors['signingSecret'] !== undefined && { errorMessage: errors['signingSecret'] }),
-                  }),
-                ),
-                step(
-                  'visit',
-                  '4. Credit each sale to its visit',
-                  'Pages with buy buttons load the site\'s checkout script, which adds the visitor\'s Google Analytics ids to the checkout link, so Google knows which visit, ad and page led to the sale. Without it, sales are still counted, for nobody. A developer adds it once:',
-                  h(Text, { key: 'code', size: 'sm', mono: true, children: '<script src="/cms-checkout.js" defer></script>' }),
-                ),
-                current.provider !== undefined &&
-                  h(Stack, {
-                    key: 'received',
-                    gap: 2,
-                    children: [
-                      h(Text, { key: 'title', weight: 'semibold', children: 'Received' }),
-                      h(Text, {
-                        key: 'words',
-                        size: 'sm',
-                        children:
-                          current.last === undefined
-                            ? `No sale has come in from ${label} yet.`
-                            : `${plural(current.count, 'sale or refund', 'sales and refunds')} sent to Google Analytics. The last, ${current.last.kind === 'paid' ? 'a sale' : 'a refund'} of ${money(current.last.value, current.last.currency)}, on ${new Date(current.last.at).toLocaleString()}.`,
-                      }),
-                      current.problem !== undefined &&
-                        h(Inline, { key: 'problem', gap: 2, align: 'center', children: [h(Tag, { key: 'tag', tone: 'danger', children: 'Problem' }), h(Text, { key: 'words', size: 'sm', children: current.problem.message })] }),
-                    ],
-                  }),
-              ],
-            }),
-        ],
-      }),
-    });
+    return h(ConnectionCard, { status: current, onChange: setShown });
   }
-
-  /** The screen's own part, with sales tracking under it for an owner, who may set it up with or without Google connected. */
-  const withSales = (status: AnalyticsStatus, node: ReactNode): ReactNode => (status.canManage ? h(Stack, { gap: 8, children: [h(React.Fragment, { key: 'main' }, node), h(SalesCard, { key: 'sales' })] }) : node);
 
   /* --- The screen ------------------------------------------------------------------ */
 
@@ -756,8 +619,17 @@ export function analyticsEditor({ React, ui, client, links, register }: PluginEd
     const [days, setDays] = React.useState('28');
     const [status, reloadStatus] = useLoaded<AnalyticsStatus>('/status');
     const [shown, setShown] = React.useState<AnalyticsStatus | null>(null);
-    const [mode, setMode] = React.useState<Mode>('report');
+    // The settings window's buttons lead here to change the property, the site or the client.
+    const [mode, setMode] = React.useState<Mode>(() => {
+      const change = new URLSearchParams(location.search).get('change');
+      return change === 'sources' || change === 'client' ? change : 'report';
+    });
     const [isFinishing, setFinishing] = React.useState(() => new URLSearchParams(location.search).has('state'));
+
+    // Asked for once: a reload shows the report.
+    React.useEffect(() => {
+      if (new URLSearchParams(location.search).has('change')) history.replaceState(history.state, '', location.pathname);
+    }, []);
 
     // Google sends the owner back here with a code, or with why not.
     React.useEffect(() => {
@@ -809,10 +681,10 @@ export function analyticsEditor({ React, ui, client, links, register }: PluginEd
       });
     }
     if (current.canManage && (mode === 'client' || !current.hasClient)) {
-      return withSales(current, h(ClientForm, { status: current, onSaved: setShown, ...(current.hasClient && { onCancel: () => setMode('report') }) }));
+      return h(ClientForm, { status: current, onSaved: setShown, ...(current.hasClient && { onCancel: () => setMode('report') }) });
     }
     if (current.canManage && !current.isConnected) {
-      return withSales(current, h(Card, {
+      return h(Card, {
         title: current.problem !== undefined ? 'Connect Google again' : 'Connect Google',
         description: current.problem ?? 'The OAuth client is saved. Sign in with the Google account that can see your Analytics property and Search Console site, and allow both.',
         footer: h(Inline, {
@@ -831,7 +703,7 @@ export function analyticsEditor({ React, ui, client, links, register }: PluginEd
             h(Button, { key: 'client', variant: 'ghost', onPress: () => setMode('client'), children: 'Change the OAuth client' }),
           ],
         }),
-      }));
+      });
     }
     if (current.canManage && (mode === 'sources' || !isReady)) {
       return h(SourcesForm, { status: current, onSaved: (next: AnalyticsStatus) => changed(next), ...(isReady && { onCancel: () => setMode('report') }) });
@@ -868,6 +740,7 @@ export function analyticsEditor({ React, ui, client, links, register }: PluginEd
                 children: [
                   h(Text, { key: 'at', size: 'sm', tone: 'muted', children: `${shortDay.format(dateOf(value.periods.now.start))} to ${shortDay.format(dateOf(value.periods.now.end))}, from Google at ${clock.format(new Date(value.at))}` }),
                   h(Button, { key: 'again', variant: 'ghost', size: 'sm', onPress: () => reloadReport({ fresh: '1' }), children: 'Refresh' }),
+                  current.canManage && h(Link, { key: 'settings', href: links.settings(), children: 'Settings' }),
                 ],
               }),
           ],
@@ -893,8 +766,6 @@ export function analyticsEditor({ React, ui, client, links, register }: PluginEd
             gap: 4,
             children: [h(Heading, { key: 'heading', level: 2, children: 'Google search' }), h(SearchPart, { key: 'part', part: value.search, days: range, onRetry: () => reloadReport({ fresh: '1' }) })],
           }),
-        current.canManage && h(ConnectionCard, { key: 'connection', status: current, onChange: changed }),
-        current.canManage && h(SalesCard, { key: 'sales' }),
       ],
     });
   }
@@ -983,6 +854,7 @@ export function analyticsEditor({ React, ui, client, links, register }: PluginEd
 
   // A screen people open every day: beside Home in the sidebar, not under Plugins.
   register.screen({ id: SCREEN, label: 'Analytics', description: 'Visitors from Google Analytics and searches from Google Search Console.', place: 'main', icon: 'chart-line', Component: AnalyticsScreen });
+  register.settingsPanel({ id: 'google', Component: GoogleSettings });
   register.homeCard({ id: 'visitors', Component: HomeCard });
   register.homeCard({ id: 'top-pages', size: 'half', Component: TopPagesCard });
   register.homeCard({ id: 'sources', size: 'half', Component: SourcesCard });
