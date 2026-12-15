@@ -1,5 +1,6 @@
 import { act, render, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
+import type { LucideIcon } from 'lucide-react';
 import { expect, it, vi } from 'vitest';
 import { expectAccessible } from '../../testing/accessible.js';
 import { SectionList, type SectionListProps } from './SectionList.js';
@@ -133,4 +134,29 @@ it('moves a section up the same way', async () => {
 it('has no accessibility violations', async () => {
   const { container } = render(<SectionList {...props({ openIds: ['a'], description: 'What the page is made of, top to bottom.' })} />);
   await expectAccessible(container);
+});
+
+it('draws again only the rows whose words or fields changed, and calls what it is given now', async () => {
+  const drawn: string[] = [];
+  // An icon is drawn with its row, so it counts the row's drawings.
+  const counted = (name: string) =>
+    function Counted() {
+      drawn.push(name);
+      return null;
+    } as unknown as LucideIcon;
+  const icons = { a: counted('a'), b: counted('b'), c: counted('c') };
+  const items = (typed: string): SectionListProps['items'] => [
+    { id: 'a', title: 'Page opening', icon: icons.a, content: <span>{typed}</span>, actions: [...actions] },
+    { id: 'b', title: 'Questions', icon: icons.b, content: <span>Question fields</span>, actions: [...actions] },
+    { id: 'c', title: 'Call to action', icon: icons.c, summary: typed, content: <span>Action fields</span>, actions: [...actions] },
+  ];
+  const { rerender } = render(<SectionList {...props({ items: items('One'), openIds: ['a'] })} />);
+  drawn.length = 0;
+  const onMove = vi.fn();
+  // Every key typed in an open section draws the list again, with new words and new functions.
+  rerender(<SectionList {...props({ items: items('Two'), openIds: ['a'], onMove })} />);
+  expect(screen.getAllByText('Two')).toHaveLength(2);
+  expect(drawn.sort()).toEqual(['a', 'c']);
+  await userEvent.setup().click(screen.getByRole('button', { name: 'Move section 2 down' }));
+  expect(onMove).toHaveBeenCalledWith(1, 2);
 });

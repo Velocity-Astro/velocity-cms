@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Ellipsis, GripVertical, Plus, type LucideIcon } from 'lucide-react';
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { memo, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Button as AriaButton, Disclosure, DisclosurePanel, Heading, isTextDropItem, useDrag, useDrop } from 'react-aria-components';
 import { Button } from '../../components/Button/index.js';
 import { IconButton } from '../../components/IconButton/index.js';
@@ -105,6 +105,16 @@ export function SectionList({
   const labelId = useId();
   const ids = items.map((item) => item.id);
   const list = useRef<HTMLOListElement>(null);
+  // What a row calls, as the list is given it now. The same for a row from one drawing to the next,
+  // so a closed row nothing changed in is not drawn again with every key typed in an open one.
+  const latest = useRef({ ids, onOpenChange, onMove, onAction });
+  latest.current = { ids, onOpenChange, onMove, onAction };
+  const [said] = useState<RowCalls>(() => ({
+    ids: () => latest.current.ids,
+    openChange: (id, isOpen) => latest.current.onOpenChange(id, isOpen),
+    move: (from, to) => latest.current.onMove(from, to),
+    act: (id, action) => latest.current.onAction(id, action),
+  }));
   useEffect(() => {
     if (revealId === undefined) return;
     const section = [...(list.current?.children ?? [])].find((item) => item instanceof HTMLElement && item.dataset['section'] === revealId);
@@ -126,15 +136,10 @@ export function SectionList({
               key={item.id}
               item={item}
               index={index}
-              ids={ids}
+              isLast={index === items.length - 1}
               isOpen={openIds.includes(item.id)}
-              onOpenChange={onOpenChange}
-              onMove={onMove}
-              onAction={onAction}
-              moveUpLabel={moveUpLabel}
-              moveDownLabel={moveDownLabel}
-              moreLabel={moreLabel}
-              dragLabel={dragLabel}
+              said={said}
+              labels={{ up: moveUpLabel(index + 1), down: moveDownLabel(index + 1), more: moreLabel(index + 1), drag: dragLabel(index + 1) }}
             />
           ))}
         </ol>
@@ -152,16 +157,56 @@ export function SectionList({
 /** What a dragged section is carried as. Only a section of a list like this one is taken. */
 const SECTION = 'application/x-velocity-cms-section';
 
-interface SectionRowProps extends Pick<SectionListProps, 'onOpenChange' | 'onMove' | 'onAction' | 'moveUpLabel' | 'moveDownLabel' | 'moreLabel' | 'dragLabel'> {
-  readonly item: SectionListItem;
-  readonly index: number;
-  /** The id of every section, in order. */
-  readonly ids: readonly string[];
-  readonly isOpen: boolean;
+/** What every row calls: the same from one drawing to the next. */
+interface RowCalls {
+  /** The id of every section, in order, as the list is now. */
+  readonly ids: () => readonly string[];
+  readonly openChange: (id: string, isOpen: boolean) => void;
+  readonly move: (from: number, to: number) => void;
+  readonly act: (id: string, action: string) => void;
 }
 
+interface SectionRowProps {
+  readonly item: SectionListItem;
+  readonly index: number;
+  readonly isLast: boolean;
+  readonly isOpen: boolean;
+  readonly said: RowCalls;
+  /** The names of its buttons. */
+  readonly labels: { readonly up: string; readonly down: string; readonly more: string; readonly drag: string };
+}
+
+const sameActions = (one: readonly MenuAction[], other: readonly MenuAction[]): boolean =>
+  one.length === other.length &&
+  one.every((action, at) => {
+    const twin = other[at];
+    return twin !== undefined && (Object.keys(action) as (keyof MenuAction)[]).every((key) => action[key] === twin[key]) && Object.keys(twin).length === Object.keys(action).length;
+  });
+
+/**
+ * A row is drawn again only when what it shows changed. A closed row's fields are not drawn, so
+ * what it is given to hold (`content`) counts only while it is open.
+ */
+const sameRow = (before: SectionRowProps, after: SectionRowProps): boolean => {
+  if (before.index !== after.index || before.isLast !== after.isLast || before.isOpen !== after.isOpen || before.said !== after.said) return false;
+  if ((Object.keys(before.labels) as (keyof SectionRowProps['labels'])[]).some((key) => before.labels[key] !== after.labels[key])) return false;
+  const was = before.item;
+  const now = after.item;
+  if (after.isOpen && was.content !== now.content) return false;
+  return (
+    was.id === now.id &&
+    was.title === now.title &&
+    was.summary === now.summary &&
+    was.icon === now.icon &&
+    was.tag === now.tag &&
+    was.presence === now.presence &&
+    was.problem === now.problem &&
+    sameActions(was.actions, now.actions)
+  );
+};
+
 /** One section: it is dragged by its heading, and takes a section dropped on it before or after itself. */
-function SectionRow({ item, index, ids, isOpen, onOpenChange, onMove, onAction, moveUpLabel, moveDownLabel, moreLabel, dragLabel }: SectionRowProps) {
+const SectionRow = memo(function SectionRow({ item, index, isLast, isOpen, said, labels }: SectionRowProps) {
   const { id, title, summary, icon: Icon, tag, presence, problem, content, actions } = item;
   const row = useRef<HTMLLIElement>(null);
   // Where a section held over this one would land. With the keyboard there is no "where": it takes this one's place.
@@ -178,11 +223,11 @@ function SectionRow({ item, index, ids, isOpen, onOpenChange, onMove, onAction, 
       setLanding(null);
       const [dropped] = event.items.filter(isTextDropItem);
       void dropped?.getText(SECTION).then((moved) => {
-        const from = ids.indexOf(moved);
+        const from = said.ids().indexOf(moved);
         if (from === -1) return;
         const gap = where === 'before' ? index : where === 'after' ? index + 1 : from < index ? index + 1 : index;
         const to = from < gap ? gap - 1 : gap;
-        if (to !== from) onMove(from, to);
+        if (to !== from) said.move(from, to);
       });
     },
   });
@@ -194,10 +239,10 @@ function SectionRow({ item, index, ids, isOpen, onOpenChange, onMove, onAction, 
       <Disclosure
         className={sectionVariants({ state: problem !== undefined ? 'problem' : landing === 'here' ? 'target' : isDragging ? 'dragging' : 'default' })}
         isExpanded={isOpen}
-        onExpandedChange={(next) => onOpenChange(id, next)}
+        onExpandedChange={(next) => said.openChange(id, next)}
       >
         <div className={sectionHeaderClass} {...dragProps}>
-          <AriaButton {...dragButtonProps} aria-label={dragLabel(index + 1)} className={sectionGripClass}>
+          <AriaButton {...dragButtonProps} aria-label={labels.drag} className={sectionGripClass}>
             <GripVertical aria-hidden size={sectionIconSize} />
           </AriaButton>
           <Heading level={3} className={sectionHeadingClass}>
@@ -221,9 +266,9 @@ function SectionRow({ item, index, ids, isOpen, onOpenChange, onMove, onAction, 
             </AriaButton>
           </Heading>
           <div className={sectionActionsClass}>
-            <IconButton size="sm" icon={ArrowUp} label={moveUpLabel(index + 1)} isDisabled={index === 0} onPress={() => onMove(index, index - 1)} />
-            <IconButton size="sm" icon={ArrowDown} label={moveDownLabel(index + 1)} isDisabled={index === ids.length - 1} onPress={() => onMove(index, index + 1)} />
-            <Menu trigger={<IconButton size="sm" icon={Ellipsis} label={moreLabel(index + 1)} />} actions={actions} onAction={(action) => onAction(id, action)} />
+            <IconButton size="sm" icon={ArrowUp} label={labels.up} isDisabled={index === 0} onPress={() => said.move(index, index - 1)} />
+            <IconButton size="sm" icon={ArrowDown} label={labels.down} isDisabled={isLast} onPress={() => said.move(index, index + 1)} />
+            <Menu trigger={<IconButton size="sm" icon={Ellipsis} label={labels.more} />} actions={actions} onAction={(action) => said.act(id, action)} />
           </div>
         </div>
         {problem !== undefined && !isOpen && <p className={sectionProblemClass}>{problem}</p>}
@@ -233,4 +278,4 @@ function SectionRow({ item, index, ids, isOpen, onOpenChange, onMove, onAction, 
       {landing === 'after' && <div className={sectionDropLineClass} />}
     </li>
   );
-}
+}, sameRow);

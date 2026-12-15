@@ -1148,3 +1148,64 @@ it('says the page must be drawn whole when it cannot be changed in place', async
   Object.assign(page, { fetch: vi.fn(async () => new Response('Not found', { status: 404 })) });
   expect(await drawn()).toBe('whole');
 });
+
+it("holds the page's own motion while the editor says someone is typing, and lets it go on after", () => {
+  vi.useFakeTimers();
+  try {
+    const ran: number[] = [];
+    // The page's own animation, and a script that draws on every frame.
+    const animation = { playState: 'running', pause: vi.fn(function (this: { playState: string }) { this.playState = 'paused'; }), play: vi.fn() };
+    page.document.getAnimations = () => [animation as unknown as Animation];
+    hear({ source: 'velocity-cms', type: 'busy' });
+    expect(animation.pause).toHaveBeenCalledOnce();
+    const asked = page.requestAnimationFrame((time) => ran.push(time));
+    const dropped = page.requestAnimationFrame(() => ran.push(-1));
+    page.cancelAnimationFrame(dropped);
+    expect(asked).toBeLessThan(0);
+    expect(ran).toEqual([]);
+    // More typing keeps it waiting.
+    vi.advanceTimersByTime(1000);
+    hear({ source: 'velocity-cms', type: 'busy' });
+    vi.advanceTimersByTime(1000);
+    expect(ran).toEqual([]);
+    expect(animation.play).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(300);
+    expect(animation.play).toHaveBeenCalledOnce();
+    expect(ran).toEqual([0]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('lets the page move again at once when it is pressed or scrolled', () => {
+  const animation = { playState: 'running', pause: vi.fn(function (this: { playState: string }) { this.playState = 'paused'; }), play: vi.fn() };
+  page.document.getAnimations = () => [animation as unknown as Animation];
+  hear({ source: 'velocity-cms', type: 'busy' });
+  page.dispatchEvent(new page.WheelEvent('wheel'));
+  expect(animation.play).toHaveBeenCalledOnce();
+  const ran: number[] = [];
+  page.requestAnimationFrame((time) => ran.push(time));
+  expect(ran).toEqual([0]);
+});
+
+it('puts its layer out of sight while the page scrolls, and looks for what the pointer is over once it stops', () => {
+  vi.useFakeTimers();
+  try {
+    let now = 1000;
+    vi.spyOn(page.performance, 'now').mockImplementation(() => now);
+    const layer = $('[data-cms-layer]');
+    page.dispatchEvent(new page.Event('scroll'));
+    expect(layer.style.visibility).toBe('hidden');
+    // The page moves under a pointer that stands still: the browser says it is over something new.
+    $('h1').dispatchEvent(new page.MouseEvent('mouseover', { bubbles: true }));
+    expect(box('over').style.display).not.toBe('block');
+    expect($('h1').style.cursor).toBe('');
+    now += 200;
+    vi.advanceTimersByTime(200);
+    expect(layer.style.visibility).toBe('');
+    expect(box('over').style.display).toBe('block');
+    expect($('h1').style.cursor).toBe('pointer');
+  } finally {
+    vi.useRealTimers();
+  }
+});
