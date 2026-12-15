@@ -16,7 +16,7 @@ export { amountDue, ruleFrom, type PaymentRule } from './payments/money.js';
 export { stripeSigned } from './payments/stripe.js';
 export { checkoutWithVisitor, isCheckoutAddress, polarSaleOf, referenceFrom, standardWebhookSigned, visitorFromCookies, type SaleNotice, type SaleSource } from './sales/sources.js';
 export { buyerSummary, salesReport, type KeptOrder, type SalesReport } from './sales/orders.js';
-export type { SalesAnswer, SalesCustomer, SalesStatus } from './sales/plugin.js';
+export type { SalesAnswer, SalesCustomer, SalesImport, SalesStatus } from './sales/plugin.js';
 export { analyse, type SeoAnalysis, type SeoConfig, type SeoProblem } from './seo/analyse.js';
 
 /**

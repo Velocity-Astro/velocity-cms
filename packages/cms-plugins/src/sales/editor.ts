@@ -1,7 +1,7 @@
 import type { PluginEditorApi } from '@velocity-astro/cms-admin';
 import type { Contact } from '@velocity-astro/cms-core';
 import type { BuyerSummary } from './orders.js';
-import type { SalesAnswer, SalesCustomer, SalesStatus } from './plugin.js';
+import type { SalesAnswer, SalesCustomer, SalesImport, SalesStatus } from './plugin.js';
 
 /**
  * The Sales plugin's part of the editor: a Sales screen beside Home with revenue, orders, top
@@ -350,6 +350,28 @@ export function salesEditor({ React, ui, client, links, register }: PluginEditor
         (error: unknown) => setSetting({ busy: false, problem: messageOf(error) }),
       );
     };
+    const [past, setPast] = React.useState<{ busy: boolean; added: number; refunded: number; passed: number; done: boolean; problem?: string }>({ busy: false, added: 0, refunded: 0, passed: 0, done: false });
+    /** Asks for a few pages at a time until the provider has no more, adding up what each step did. */
+    const bringIn = () => {
+      setPast({ busy: true, added: 0, refunded: 0, passed: 0, done: false });
+      const step = (page: number, sum: { added: number; refunded: number; passed: number }) => {
+        client.post('/import', { page }).then(
+          (answer: unknown) => {
+            const got = answer as SalesImport;
+            const total = { added: sum.added + got.added, refunded: sum.refunded + got.refunded, passed: sum.passed + got.passed };
+            if (got.next !== undefined) {
+              setPast({ busy: true, ...total, done: false });
+              step(got.next, total);
+            } else {
+              setPast({ busy: false, ...total, done: true });
+              reload();
+            }
+          },
+          (error: unknown) => setPast({ busy: false, ...sum, done: false, problem: messageOf(error) }),
+        );
+      };
+      step(1, { added: 0, refunded: 0, passed: 0 });
+    };
     if (loaded.status === 'loading') return loading('Loading how sales are set up', 3);
     if (loaded.status === 'failed') return failed('How sales are set up could not be read', loaded.message, reload);
     const status = loaded.value;
@@ -407,6 +429,35 @@ export function salesEditor({ React, ui, client, links, register }: PluginEditor
             line('contacts', status.addsBuyers ? 'success' : 'neutral', status.addsBuyers ? 'On' : 'Off', status.addsBuyers ? 'Buyers become contacts, with each purchase on their timeline.' : 'Buyers are kept out of Contacts.'),
           ],
         }),
+        status.provider === 'polar' &&
+          h(Stack, {
+            key: 'past',
+            gap: 2,
+            children: [
+              h(Text, { key: 'title', size: 'sm', weight: 'medium', children: 'Orders from before' }),
+              status.isConnected
+                ? h(Text, { key: 'words', size: 'sm', children: 'Bring in every order Polar has, so the Sales screen and each buyer’s contact show them too. Orders already here are left as they are. No deal is moved and nothing is sent to Google Analytics for them.' })
+                : h(Text, { key: 'words', size: 'sm', children: 'To bring in orders made before sales were set up, connect Polar under Settings, Connected accounts: by signing in, or by pasting an organization access token that may read orders.' }),
+              h(Inline, {
+                key: 'go',
+                gap: 2,
+                children: status.isConnected
+                  ? [h(Button, { key: 'import', size: 'sm', variant: 'secondary', isPending: past.busy, onPress: bringIn, children: 'Import past orders from Polar' })]
+                  : [h(Link, { key: 'open', href: links.accounts(), children: 'Connect Polar' })],
+              }),
+              past.busy && h(Text, { key: 'busy', size: 'sm', tone: 'muted', children: `Reading Polar’s orders… ${plural(past.added, 'order', 'orders')} brought in so far.` }),
+              past.done &&
+                line(
+                  'done',
+                  'success',
+                  'Done',
+                  past.added + past.refunded === 0
+                    ? 'Every order Polar has was here already.'
+                    : `${plural(past.added, 'order', 'orders')} brought in${past.refunded > 0 ? `, ${plural(past.refunded, 'refund', 'refunds')} taken` : ''}${status.addsBuyers ? '. Their buyers are being added to Contacts.' : '.'}`,
+                ),
+              past.problem !== undefined && h(Text, { key: 'problem', size: 'sm', tone: 'danger', children: past.problem }),
+            ],
+          }),
         h(Text, { key: 'script', size: 'sm', tone: 'muted', children: 'To credit each sale to the visit that led to it, pages with buy buttons load the site’s checkout script: <script src="/cms-checkout.js" defer></script>.' }),
       ],
     });
