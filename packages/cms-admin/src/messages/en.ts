@@ -1266,7 +1266,7 @@ export const en = {
       usedBy: (plugins: string) => `Used by ${plugins}`,
       unused: 'No plugin uses it yet',
       connectedAs: (account: string) => `Connected to ${account}`,
-      connectedWith: (how: 'link' | 'key', when: string) => `${how === 'link' ? 'Signed in' : 'Key pasted'} ${when}`,
+      connectedVia: (account: string, how: 'link' | 'key') => `Connected to ${account} ${how === 'link' ? 'by signing in' : 'with a key'}`,
       notConnected: 'Not connected',
       ended: 'Needs connecting again',
       needsMore: 'Needs more access',

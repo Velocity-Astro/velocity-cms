@@ -93,12 +93,12 @@ const client = new MemoryAdminClient({
 });
 
 if (options.has('search')) await client.setPluginEnabled('seo', true);
+if (options.has('sales')) await fillSales(client);
 if (options.has('accounts')) {
   // A sign-in that leaves the page would start the preview afresh: it is finished here instead.
   const { url } = await client.startAccount('polar');
   await client.finishAccount(Object.fromEntries(new URL(url, window.location.origin).searchParams));
 }
-if (options.has('sales')) await fillSales(client);
 
 if (isRich) {
   // Deals for whoever wrote in, one in each stage, worth what a listing might be.

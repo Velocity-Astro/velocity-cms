@@ -1,3 +1,4 @@
+/* global process, URL, Request */
 import { AccountRelay } from '@velocity-astro/cms-api';
 
 /**

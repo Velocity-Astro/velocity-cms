@@ -81,14 +81,15 @@ export class AccountService {
     this.#wants = wants;
   }
 
-  /** Every service the site can connect to, uses or is connected to, for the settings screen. Owners only. */
+  /** Every service a running plugin uses or the site is connected to, for the settings screen. Owners only. */
   async list(actor: Actor): Promise<AccountInfo[]> {
     this.access.require(actor, 'settings:manage');
     const available = new Set(await this.#available());
     const listed: AccountInfo[] = [];
     for (const provider of Object.keys(ACCOUNT_PROVIDERS) as AccountProvider[]) {
       const info = await this.#info(provider, available);
-      if (info.available || info.connection !== undefined || info.usedBy.length > 0) listed.push(info);
+      // A service nothing uses is not offered: connecting it would do nothing.
+      if (info.connection !== undefined || info.usedBy.length > 0) listed.push(info);
     }
     return listed;
   }

@@ -366,7 +366,7 @@ export function salesEditor({ React, ui, client, links, register }: PluginEditor
       gap: 4,
       children: [
         status.provider === 'polar' &&
-          !status.isSetUpForYou &&
+          !status.hasSigningSecret &&
           h(Stack, {
             key: 'connect',
             gap: 2,
@@ -387,7 +387,7 @@ export function salesEditor({ React, ui, client, links, register }: PluginEditor
             key: 'hook',
             gap: 2,
             children: [
-              status.provider === 'polar' && h(Text, { key: 'or', size: 'sm', tone: 'muted', children: 'Or add the webhook by hand:' }),
+              status.provider === 'polar' && !status.hasSigningSecret && h(Text, { key: 'or', size: 'sm', tone: 'muted', children: 'Or add the webhook by hand:' }),
               status.address !== undefined && h(TextField, { key: 'address', label: `Address to give ${status.providerLabel}`, value: status.address, isReadOnly: true, description: steps.where }),
               h(Link, { key: 'open', href: steps.link, opensInNewTab: true, children: `Open ${status.providerLabel}` }),
             ],

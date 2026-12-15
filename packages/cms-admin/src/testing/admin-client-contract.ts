@@ -361,9 +361,8 @@ export function adminClientContract(name: string, make: (seed: AdminClientSeed) 
     });
 
     it('connects another service by signing in there or with a key, and never sends a token back', async () => {
-      const listed = await client.listAccounts();
-      expect(listed.map((account) => account.provider)).toEqual(['polar', 'google', 'slack']);
-      expect(listed[0]).toEqual({ provider: 'polar', name: 'Polar', available: true, takesKey: true, usedBy: [] });
+      // No plugin uses a service yet, so none is offered; one can still be connected.
+      expect(await client.listAccounts()).toEqual([]);
       await expect(client.startAccount('dropbox')).rejects.toMatchObject({ code: 'not_found' });
 
       const { url } = await client.startAccount('polar');
@@ -372,6 +371,7 @@ export function adminClientContract(name: string, make: (seed: AdminClientSeed) 
       await expect(client.finishAccount({ ...returned, state: 'not-a-state-of-this-site' })).rejects.toMatchObject({ code: 'conflict' });
       const connected = await client.finishAccount(returned);
       expect(connected.connection).toMatchObject({ accountId: 'org_lakeshore', accountName: 'Lakeshore Realty', via: 'link', missingScopes: [] });
+      expect((await client.listAccounts()).map((account) => account.provider)).toEqual(['polar']);
       expect(JSON.stringify(await client.listAccounts())).not.toContain('memory-polar-token');
       // A sign-in is finished once.
       await expect(client.finishAccount(returned)).rejects.toMatchObject({ code: 'conflict' });

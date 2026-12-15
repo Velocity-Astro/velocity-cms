@@ -7,9 +7,8 @@ import { ErrorState, LoadingState } from '../../app/RequestState.js';
 import { AdminRequestError } from '../../client/errors.js';
 import { useAccounts, useConnectAccountWithKey, useDisconnectAccount, useFinishAccount, useStartAccount } from '../../client/queries.js';
 import { leaveFor } from '../../lib/leave-for.js';
-import { relativeTime } from '../../lib/relative-time.js';
 import { useClosing, useLast } from '../../lib/use-closing.js';
-import { useLocale, useMessages } from '../../messages/messages-context.js';
+import { useMessages } from '../../messages/messages-context.js';
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 /** What a service's sign-in brings back to this screen, as the relay sends it. */
@@ -23,7 +22,6 @@ const RETURNED = ['state', 'provider', 'code', 'sealed', 'error'] as const;
 export function AccountsPanel() {
   const messages = useMessages();
   const words = messages.settings.accounts;
-  const locale = useLocale();
   const accounts = useAccounts();
   const start = useStartAccount();
   const disconnect = useDisconnectAccount();
@@ -54,7 +52,7 @@ export function AccountsPanel() {
     const { connection } = account;
     const needsAgain = connection !== undefined && (connection.problem !== undefined || connection.missingScopes.length > 0);
     const details = connection
-      ? [words.connectedAs(connection.accountName), words.connectedWith(connection.via, relativeTime(connection.connectedAt, locale))]
+      ? [words.connectedVia(connection.accountName, connection.via)]
       : [account.usedBy.length > 0 ? words.usedBy(account.usedBy.join(', ')) : words.unused, ...(account.available ? [] : [words.notOffered])];
     return {
       id: account.provider,
