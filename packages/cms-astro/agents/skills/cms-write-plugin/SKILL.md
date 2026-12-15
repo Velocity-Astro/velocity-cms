@@ -89,6 +89,9 @@ Rules:
   plugin's own actor, with the permissions it declared (`contact:manage` to note on a contact).
 - **In the editor**, `register.contactPanel` and `register.formPanel` add a card to a contact and a
   tab to a form, beside `screen`, `entryPanel` and `homeCard`. The Payments plugin uses all of it.
+  `register.settingsPanel` draws a part of the plugin's own at the top of its settings window (an
+  address to paste into another service, how the setup stands), so setup stays off its screens;
+  `links.settings()` opens that window and `links.contact(id)` a contact.
 - A plugin's failure never stops a save or a publish; don't catch and hide errors to "help".
 - To change a page's head, use `pages.head` rules and call `pages.changed()`; nothing else of a
   page is a plugin's.

@@ -1,15 +1,15 @@
 import { createCms, type Actor, type Cms } from '@velocity-astro/cms-core';
 import { FakeClock, InMemoryEntryRepository, InMemoryPluginStore, InMemorySchemaRepository, SequentialIds } from '@velocity-astro/cms-core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { catalogue } from '../index.js';
-import type { SalesStatus } from './sales-plugin.js';
-import { checkoutWithVisitor, measurementOf, polarSaleOf, referenceFrom, standardWebhookSigned, visitorFromCookies } from './sales.js';
+import { catalogue, catalogueMoves } from '../index.js';
+import type { SalesAnswer, SalesCustomer, SalesStatus } from './plugin.js';
+import { checkoutWithVisitor, measurementOf, polarSaleOf, referenceFrom, standardWebhookSigned, visitorFromCookies } from './sources.js';
 
 const owner: Actor = { kind: 'user', id: 'maya', role: 'owner' };
 const editor: Actor = { kind: 'user', id: 'daniel', role: 'editor' };
 const demo: Actor = { kind: 'user', id: 'guest', role: 'owner', demo: true };
 const SITE = 'https://shop.example';
-const CALLBACKS = `${SITE}/api/cms/plugins/analytics/callbacks`;
+const CALLBACKS = `${SITE}/api/cms/plugins/sales/callbacks`;
 // A Standard Webhooks secret: `whsec_` and a key in base64. Put together here so no scanner takes it for a real one.
 const SECRET = ['whsec', btoa('a made-up signing key for tests')].join('_');
 const encoder = new TextEncoder();
@@ -67,7 +67,7 @@ describe('a notice from Polar', () => {
     expect(await standardWebhookSigned({ ...headers, 'webhook-signature': `v1,bm90IGl0 ${headers['webhook-signature']}` }, bytes, SECRET, now)).toBe(true);
   });
 
-  it('is read for the order\'s id, amounts and what was bought, and nothing about who bought it', () => {
+  it('is read for the order\'s id, amounts, what was bought, and the buyer for their contact', () => {
     const sale = polarSaleOf(encoder.encode(notice('order.paid', order())));
     expect(sale).toEqual({
       kind: 'paid',
@@ -79,9 +79,12 @@ describe('a notice from Polar', () => {
       coupon: 'LAUNCH',
       items: [{ id: 'prod_1', name: 'Velocity Premium', price: 49900, quantity: 1 }],
       reference: 'ga:1234567890.1700000000:1765700000',
+      buyer: { email: 'buyer@example.com', name: 'A Buyer' },
     });
-    expect(JSON.stringify(sale)).not.toContain('buyer@example.com');
-    expect(JSON.stringify(sale)).not.toContain('A Buyer');
+    // Google is never told who bought.
+    if (!sale) throw new Error('no sale');
+    expect(JSON.stringify(measurementOf(sale, undefined, Date.now()))).not.toContain('buyer@example.com');
+    expect(polarSaleOf(encoder.encode(notice('order.paid', order({ customer: { email: 'not an address' } }))))?.buyer).toBeUndefined();
     expect(polarSaleOf(encoder.encode(notice('order.refunded', order({ refunded_amount: 5000 }))))).toMatchObject({ kind: 'refunded', refunded: 5000 });
     expect(polarSaleOf(encoder.encode(notice('order.created', order())))).toBeUndefined();
     expect(polarSaleOf(encoder.encode(notice('order.paid', order({ paid: false }))))).toBeUndefined();
@@ -128,9 +131,11 @@ describe('the visitor a sale is credited to', () => {
   });
 });
 
-describe('sales tracking in the Analytics plugin', () => {
+describe('the Sales plugin', () => {
   let cms: Cms;
   let sent: { url: URL; body: Record<string, unknown> }[];
+
+  const fieldId = async (plugin: string, key: string) => (await cms.plugins.settings(owner, plugin)).fields.find((field) => field.key === key)?.id ?? '';
 
   beforeEach(async () => {
     sent = [];
@@ -140,44 +145,61 @@ describe('sales tracking in the Analytics plugin', () => {
       return new Response(null, { status: 204 });
     });
     cms = createCms({ pluginStore: new InMemoryPluginStore(), secret: 'a-test-secret-that-is-long-enough-0123456789', entries: new InMemoryEntryRepository(), types: new InMemorySchemaRepository(), clock: new FakeClock(), ids: new SequentialIds() });
-    await cms.plugins.load(catalogue);
+    await cms.plugins.load(catalogue, { moves: catalogueMoves });
     await cms.plugins.setEnabled(owner, 'analytics', true);
-    const { fields } = await cms.plugins.settings(owner, 'analytics');
-    await cms.plugins.saveSettings(owner, 'analytics', { [fields.find((field) => field.key === 'googleAnalytics')?.id ?? '']: 'G-XSXKTE2W15' });
+    await cms.plugins.saveSettings(owner, 'analytics', { [await fieldId('analytics', 'googleAnalytics')]: 'G-XSXKTE2W15' });
+    await cms.plugins.setEnabled(owner, 'sales', true);
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  const call = (actor: Actor, method: string, body: unknown = {}) => cms.plugins.call(actor, 'analytics', method, '/sales', { query: {}, body, site: SITE, callbacks: CALLBACKS });
-  const post = async (body: string, headers?: Record<string, string>) =>
-    cms.plugins.callback('analytics', 'POST', '/sales/polar', { query: {}, headers: headers ?? (await signed(body)), body: encoder.encode(body), address: `${CALLBACKS}/sales/polar`, site: SITE });
+  const setUp = async (withGoogle = true) => {
+    await cms.plugins.setSecret(owner, 'sales', 'signingSecret', SECRET);
+    if (withGoogle) await cms.plugins.setSecret(owner, 'sales', 'measurementApiSecret', 'ga-api-secret');
+  };
+  const call = (actor: Actor, path: string, query: Record<string, string> = {}) => cms.plugins.call(actor, 'sales', 'GET', path, { query, body: undefined, site: SITE, callbacks: CALLBACKS });
+  const post = async (body: string, headers?: Record<string, string>, plugin = 'sales', path = '/polar') =>
+    cms.plugins.callback(plugin, 'POST', path, { query: {}, headers: headers ?? (await signed(body)), body: encoder.encode(body), address: `${CALLBACKS}/polar`, site: SITE });
+  const buyer = async () => (await cms.contacts.find(owner, { search: 'buyer@example.com' })).items[0];
 
-  it('is set up by an owner, who is told the address and never a secret back', async () => {
-    expect(((await call(owner, 'GET')) as SalesStatus).provider).toBeUndefined();
-    const saved = (await call(owner, 'PUT', { provider: 'polar', apiSecret: 'ga-api-secret', signingSecret: SECRET })) as SalesStatus;
-    expect(saved).toMatchObject({ provider: 'polar', address: `${CALLBACKS}/sales/polar`, measurementId: 'G-XSXKTE2W15', hasApiSecret: true, hasSigningSecret: true, count: 0 });
-    expect(JSON.stringify(saved)).not.toContain('ga-api-secret');
-    expect(JSON.stringify(saved)).not.toContain(SECRET);
-    await expect(call(editor, 'GET')).rejects.toThrow();
-    await expect(call(owner, 'PUT', { provider: 'paypal' })).rejects.toThrow(/Choose where sales are made/);
-    await expect(call(demo, 'PUT', { provider: 'polar', apiSecret: 'x' })).rejects.toThrow(/demo/i);
+  it('tells an owner the address to give Polar and how each part stands, and never a secret', async () => {
+    let status = (await call(owner, '/status')) as SalesStatus;
+    expect(status).toMatchObject({ provider: 'polar', address: `${CALLBACKS}/polar`, hasSigningSecret: false, hasApiSecret: false, measurementId: 'G-XSXKTE2W15', isAnalyticsOn: true, addsBuyers: true, count: 0 });
+    await setUp();
+    status = (await call(owner, '/status')) as SalesStatus;
+    expect(status).toMatchObject({ hasSigningSecret: true, hasApiSecret: true });
+    expect(JSON.stringify(status)).not.toContain('ga-api-secret');
+    expect(JSON.stringify(status)).not.toContain(SECRET);
+    await expect(call(editor, '/status')).rejects.toThrow();
+    await expect(cms.plugins.setSecret(demo, 'sales', 'signingSecret', SECRET)).rejects.toThrow(/demo/i);
   });
 
-  it('sends a paid order to Google Analytics once, in the visit that led to it, and a refund after it', async () => {
-    // Off until an owner chooses where people pay.
-    expect(await post(notice('order.paid', order()))).toEqual({ status: 404 });
-    await call(owner, 'PUT', { provider: 'polar', apiSecret: 'ga-api-secret', signingSecret: SECRET });
-
+  it('keeps a paid order once, tells the buyer\'s contact and Google, and a refund after it', async () => {
+    await setUp();
     const body = notice('order.paid', order());
     expect(await post(body)).toEqual({ status: 200 });
     // Polar sends a notice again when it is not sure it arrived.
     expect(await post(body, await signed(body, { id: 'msg_2' }))).toEqual({ status: 200 });
     await cms.plugins.work({ now: true });
+
     expect(sent).toHaveLength(1);
-    expect(sent[0]?.url.origin + (sent[0]?.url.pathname ?? '')).toBe('https://www.google-analytics.com/mp/collect');
     expect(sent[0]?.url.searchParams.get('measurement_id')).toBe('G-XSXKTE2W15');
     expect(sent[0]?.url.searchParams.get('api_secret')).toBe('ga-api-secret');
     expect(sent[0]?.body).toMatchObject({ client_id: '1234567890.1700000000', events: [{ name: 'purchase', params: { transaction_id: 'ord_123', value: 199, currency: 'USD', session_id: '1765700000' } }] });
     expect(JSON.stringify(sent[0]?.body)).not.toContain('buyer@example.com');
+
+    const contact = await buyer();
+    expect(contact).toMatchObject({ email: 'buyer@example.com', name: 'A Buyer' });
+    if (!contact) throw new Error('no contact');
+    const notes = (await cms.contacts.timeline(owner, contact.id)).flatMap((item) => (item.kind === 'note' ? [item.note.text] : []));
+    expect(notes).toEqual(['Bought Velocity Premium for $199.00 (Polar order ord_123).']);
+
+    let report = (await call(editor, '/report', { days: '7' })) as SalesAnswer;
+    expect(report).toMatchObject({ currency: 'USD', count: 1, isSetUp: true, canManage: false, totals: { revenue: 19900, orders: 1, average: 19900, refunded: 0, refunds: 0 }, products: [{ name: 'Velocity Premium', orders: 1, revenue: 19900 }] });
+    expect(report.recent[0]).toMatchObject({ products: 'Velocity Premium', value: 19900 });
+    expect(JSON.stringify(report)).not.toContain('buyer@example.com');
+    const customers = (await call(editor, '/customers')) as { products: string[]; customers: SalesCustomer[] };
+    expect(customers.customers).toEqual([expect.objectContaining({ contactId: contact.id, email: 'buyer@example.com', products: ['Velocity Premium'], spent: [{ currency: 'USD', value: 19900 }] })]);
+    expect(await call(editor, `/contact/${contact.id}`)).toMatchObject({ products: ['Velocity Premium'], orders: [{ value: 19900 }] });
 
     const refund = notice('order.refunded', order({ refunded_amount: 19900 }));
     expect(await post(refund)).toEqual({ status: 200 });
@@ -185,21 +207,65 @@ describe('sales tracking in the Analytics plugin', () => {
     await cms.plugins.work({ now: true });
     expect(sent).toHaveLength(2);
     expect(sent[1]?.body).toMatchObject({ events: [{ name: 'refund', params: { transaction_id: 'ord_123', value: 199 } }] });
+    const after = (await cms.contacts.timeline(owner, contact.id)).flatMap((item) => (item.kind === 'note' ? [item.note.text] : []));
+    expect(after).toContain('Refunded $199.00 of the Polar order ord_123 (Velocity Premium).');
+    report = (await call(editor, '/report', { days: '7' })) as SalesAnswer;
+    expect(report.totals).toMatchObject({ revenue: 0, refunded: 19900, refunds: 1 });
+    // Given back in full: no longer owned.
+    expect(await call(editor, `/contact/${contact.id}`)).toMatchObject({ products: [] });
+    await expect(call({ kind: 'user', id: 'ann', role: 'author' }, '/report')).rejects.toThrow();
+  });
 
-    const status = (await call(owner, 'GET')) as SalesStatus;
-    expect(status.count).toBe(2);
-    expect(status.last).toMatchObject({ kind: 'refunded', value: 19900, currency: 'USD' });
+  it('marks the buyer\'s open deal won, worth at least what they paid', async () => {
+    await setUp(false);
+    const contact = await cms.contacts.create(owner, { email: 'buyer@example.com', name: 'A Buyer' });
+    const deal = await cms.deals.create(owner, { contactId: contact.id, title: 'Premium', value: 50 });
+    expect(await post(notice('order.paid', order()))).toEqual({ status: 200 });
+    await cms.plugins.work({ now: true });
+    const pipeline = await cms.pipeline.current();
+    const now = await cms.deals.get(owner, deal.id);
+    expect(pipeline.stages.find((stage) => stage.id === now.stage)?.kind).toBe('won');
+    expect(now.value).toBe(199);
+    // No API secret: nothing goes to Google, and the sale is kept all the same.
+    expect(sent).toHaveLength(0);
+    expect(((await call(owner, '/report')) as SalesAnswer).count).toBe(1);
+  });
+
+  it('keeps buyers out of Contacts when the owner says so, and forgets the buyer of an erased contact', async () => {
+    await setUp(false);
+    await cms.plugins.saveSettings(owner, 'sales', { [await fieldId('sales', 'keepOutOfContacts')]: true });
+    await post(notice('order.paid', order({ id: 'ord_1' })));
+    await cms.plugins.work({ now: true });
+    expect(await buyer()).toBeUndefined();
+
+    await cms.plugins.saveSettings(owner, 'sales', {});
+    await post(notice('order.paid', order({ id: 'ord_2' })));
+    await cms.plugins.work({ now: true });
+    const contact = await buyer();
+    if (!contact) throw new Error('no contact');
+    await cms.contacts.erase(owner, contact.id);
+    const left = (await call(owner, '/customers')) as { customers: SalesCustomer[] };
+    expect(left.customers).toEqual([]);
+    expect(((await call(owner, '/report', { days: '7' })) as SalesAnswer).totals.orders).toBe(2);
   });
 
   it('refuses a notice that is not signed with the saved secret, and says so to the owner', async () => {
-    await call(owner, 'PUT', { provider: 'polar', apiSecret: 'ga-api-secret', signingSecret: SECRET });
     const body = notice('order.paid', order());
+    expect(await post(body)).toEqual({ status: 503 });
+    await setUp();
     expect(await post(body, await signed(body, { secret: ['whsec', btoa('somebody else')].join('_') }))).toEqual({ status: 400 });
     await cms.plugins.work({ now: true });
     expect(sent).toHaveLength(0);
-    expect(((await call(owner, 'GET')) as SalesStatus).problem?.message).toMatch(/not signed with the saved secret/);
+    expect(((await call(owner, '/status')) as SalesStatus).problem?.message).toMatch(/not signed with the saved secret/);
     // Something Polar says that is not a sale is taken and passed over, and the problem is cleared.
     expect(await post(notice('customer.created', { id: 'cus_1' }))).toEqual({ status: 200 });
-    expect(((await call(owner, 'GET')) as SalesStatus).problem).toBeUndefined();
+    expect(((await call(owner, '/status')) as SalesStatus).problem).toBeUndefined();
+  });
+
+  it('answers at the address Analytics gave Polar before sales had a plugin of their own', async () => {
+    await setUp(false);
+    const body = notice('order.paid', order());
+    expect(await post(body, undefined, 'analytics', '/sales/polar')).toEqual({ status: 200 });
+    expect(((await call(owner, '/report')) as SalesAnswer).count).toBe(1);
   });
 });

@@ -136,6 +136,8 @@ const KNOWN_CODES: ReadonlySet<string> = new Set<RequestErrorCode>(['validation_
  * conflicts and the same publishing rules as on a site.
  */
 /** Signs this stand-in's preview links. Nothing real is behind them. */
+/** The address the in-memory site answers at, as a real site's configured one. */
+const MEMORY_SITE = 'https://lakeshore.example';
 const PREVIEW_SECRET = 'memory-admin-client-preview-secret';
 
 export class MemoryAdminClient implements AdminClient {
@@ -729,9 +731,19 @@ export class MemoryAdminClient implements AdminClient {
   callPlugin(name: string, method: PluginRouteMethod, path: string, input: PluginCall = {}): Promise<unknown> {
     // What a plugin answers crosses the wire as JSON on a real site, so it does here too.
     return this.#request(async (actor) => {
-      const answer = await this.#cms.plugins.call(actor, name, method, path, { query: input.query ?? {}, body: method === 'GET' ? undefined : (input.body ?? {}) });
+      const answer = await this.#cms.plugins.call(actor, name, method, path, { query: input.query ?? {}, body: method === 'GET' ? undefined : (input.body ?? {}), site: MEMORY_SITE, callbacks: `${MEMORY_SITE}/api/cms/plugins/${name}/callbacks` });
       return answer === undefined ? {} : (JSON.parse(JSON.stringify(answer)) as unknown);
     });
+  }
+
+  /** What another service would send one of a plugin's callbacks, for a preview or a test to fill a plugin as a real site's would be. */
+  pluginCallback(name: string, path: string, body: string, headers: Readonly<Record<string, string>> = {}): Promise<unknown> {
+    return this.#ready.then(() => this.#cms.plugins.callback(name, 'POST', path, { query: {}, headers, body: new TextEncoder().encode(body), address: `${MEMORY_SITE}/api/cms/plugins/${name}/callbacks${path}`, site: MEMORY_SITE }));
+  }
+
+  /** Has the plugins' waiting work done now, as a real site does on its next requests. */
+  workPlugins(): Promise<void> {
+    return this.#cms.plugins.work({ now: true });
   }
 
   setPluginEnabled(name: string, enabled: boolean): Promise<PluginInfo> {
