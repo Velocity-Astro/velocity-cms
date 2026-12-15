@@ -94,6 +94,16 @@ jobs:
           ref: ${{ inputs.templates_ref || 'main' }}
           path: templates
 
+      # The templates' Premium Kit and Pro blocks come from Velocity UI Pro, at the commit
+      # velocity-templates' pro.json pins. TEMPLATES_REPO_TOKEN needs read access to it too.
+      - name: Check out Velocity UI Pro
+        working-directory: templates
+        run: |
+          ref=$(node -p "require('./pro.json').ref")
+          git clone --quiet "https://x-access-token:${TEMPLATES_REPO_TOKEN}@github.com/$(node -p "require('./pro.json').repo").git" "$RUNNER_TEMP/velocity-ui-pro"
+          git -C "$RUNNER_TEMP/velocity-ui-pro" checkout --quiet "$ref"
+          echo "VELOCITY_UI_PRO=$RUNNER_TEMP/velocity-ui-pro" >> "$GITHUB_ENV"
+
       - name: Find the demo's project, database and secret
         env:
           DEMO_MAKE_DATABASE: 'true'
