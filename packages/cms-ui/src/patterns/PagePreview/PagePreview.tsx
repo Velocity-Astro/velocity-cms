@@ -253,6 +253,8 @@ export function PagePreview({ label, address, draft, note, toolbar, action, empt
       send();
       return;
     }
+    // Someone is changing the page: its own motion waits until they stop, so it does not hold up their typing.
+    frame.current?.contentWindow?.postMessage({ source: SOURCE, type: 'busy' }, window.location.origin);
     // Words typed on the page are on the page already: drawing it again would take the caret away.
     if (Date.now() - typedAt.current < OWN && !isBehind.current) return;
     isBehind.current = true;

@@ -39,6 +39,59 @@ export function previewBridge(page: Window & typeof globalThis): void {
   // Messaging.
   const say = (message: Record<string, unknown>): void => page.parent.postMessage({ source: SOURCE, ...message }, origin);
 
+  // Motion.
+  // The page shares the editor's one thread, and a page that moves (a looping animation, a canvas
+  // drawn every frame, a script that runs on each frame) takes much of it all the time: every key
+  // typed in the form waits behind it. So while the person types, in the form or on the page, the
+  // page's motion waits: its animations are paused where they are, and what its scripts ask to run
+  // at the next frame is kept until the typing stops (`QUIET_MS`), when everything goes on from
+  // where it was. Nothing of the page is changed, and a press or a turn of the wheel on the page
+  // lets it move again at once, so a page that scrolls with a script of its own still scrolls.
+  const QUIET_MS = 1200;
+  const nextFrame = page.requestAnimationFrame.bind(page);
+  const dropFrame = page.cancelAnimationFrame.bind(page);
+  // What the page asked for while it waited, by the number it was answered with.
+  const waitingFrames = new Map<number, FrameRequestCallback>();
+  let waitingNumber = 0;
+  let stopped: Animation[] = [];
+  let holding = false;
+  let quiet = 0;
+  const moveAgain = (): void => {
+    page.clearTimeout(quiet);
+    if (!holding) return;
+    holding = false;
+    for (const animation of stopped) if (animation.playState === 'paused') animation.play();
+    stopped = [];
+    const asked = [...waitingFrames.values()];
+    waitingFrames.clear();
+    if (asked.length > 0)
+      nextFrame((time) => {
+        for (const callback of asked) callback(time);
+      });
+  };
+  const hold = (): void => {
+    page.clearTimeout(quiet);
+    quiet = page.setTimeout(moveAgain, QUIET_MS);
+    if (holding) return;
+    holding = true;
+    stopped = typeof doc.getAnimations === 'function' ? doc.getAnimations().filter((animation) => animation.playState === 'running') : [];
+    for (const animation of stopped) animation.pause();
+  };
+  page.requestAnimationFrame = (callback: FrameRequestCallback): number => {
+    if (!holding) return nextFrame(callback);
+    // Numbers below zero, which the browser never answers with, so each is known for what it is.
+    waitingNumber -= 1;
+    waitingFrames.set(waitingNumber, callback);
+    return waitingNumber;
+  };
+  page.cancelAnimationFrame = (handle: number): void => {
+    if (handle < 0) waitingFrames.delete(handle);
+    else dropFrame(handle);
+  };
+  for (const sign of ['pointerdown', 'wheel', 'touchstart']) page.addEventListener(sign, moveAgain, { capture: true, passive: true });
+  // Words typed on the page are typing too.
+  doc.addEventListener('beforeinput', hold, { capture: true, passive: true });
+
   // Marks.
   interface Mark {
     readonly element: HTMLElement;
@@ -263,13 +316,48 @@ export function previewBridge(page: Window & typeof globalThis): void {
   const redraw = (): void => {
     if (waiting) return;
     waiting = true;
-    page.requestAnimationFrame(() => {
+    nextFrame(() => {
       waiting = false;
       draw();
     });
   };
   doc.documentElement.append(layer);
-  page.addEventListener('scroll', redraw, { capture: true, passive: true });
+  // Scrolling. While the page scrolls, the layer is put out of sight and nothing on it is placed, and
+  // what the pointer is over is looked for only once the scrolling stops (`SCROLL_REST_MS`), when the
+  // layer comes back where everything now is. A long page moving under a still pointer would
+  // otherwise be searched, and have its styles worked out again, at every frame, and scroll in jumps.
+  // A section being dragged, or the sections laid out by name, keep their layer: they follow the page.
+  const SCROLL_REST_MS = 150;
+  let scrolledAt = -Infinity;
+  let scrollRest: number | undefined;
+  const afterScroll: { over?: EventTarget | null; at?: { readonly x: number; readonly y: number } } = {};
+  const isScrolling = (): boolean => page.performance.now() - scrolledAt < SCROLL_REST_MS;
+  let outOfSight = false;
+  const scrolled = (): void => {
+    scrolledAt = page.performance.now();
+    page.clearTimeout(scrollRest);
+    scrollRest = page.setTimeout(() => {
+      if (outOfSight) {
+        outOfSight = false;
+        layer.style.removeProperty('visibility');
+      }
+      const { over, at: where } = afterScroll;
+      delete afterScroll.over;
+      delete afterScroll.at;
+      if (over !== undefined) overAt(over);
+      else draw();
+      if (where) pointed(where.x, where.y, false);
+    }, SCROLL_REST_MS);
+    if (drag !== null || stacked !== null) {
+      redraw();
+      return;
+    }
+    if (!outOfSight) {
+      outOfSight = true;
+      layer.style.visibility = 'hidden';
+    }
+  };
+  page.addEventListener('scroll', scrolled, { capture: true, passive: true });
   page.addEventListener('resize', redraw);
   // Pictures arrive and fonts change after the page is drawn, and move what is outlined.
   if (typeof page.ResizeObserver === 'function') new page.ResizeObserver(redraw).observe(doc.documentElement);
@@ -1215,6 +1303,10 @@ export function previewBridge(page: Window & typeof globalThis): void {
         resting = undefined;
         return;
       }
+      if (isScrolling()) {
+        afterScroll.at = { x: event.clientX, y: event.clientY };
+        return;
+      }
       pointed(event.clientX, event.clientY, false);
     },
     true,
@@ -1642,18 +1734,32 @@ export function previewBridge(page: Window & typeof globalThis): void {
   }
 
   // Events.
-  doc.addEventListener('mouseover', (event) => {
-    // Over the layer's own bar and buttons, what they are for stays as it was.
-    if (isElement(event.target) && layer.contains(event.target)) return;
-    marks.over = markOf(event.target);
-    if (marks.over) marks.over.element.style.cursor = runFor(marks.over) ? 'text' : 'pointer';
+  const overAt = (target: EventTarget | null): void => {
+    marks.over = markOf(target);
+    if (marks.over) {
+      const cursor = runFor(marks.over) ? 'text' : 'pointer';
+      // Written only when it changes: every word written on the page's own elements has the browser
+      // look over the page's styles again.
+      if (marks.over.element.style.cursor !== cursor) marks.over.element.style.cursor = cursor;
+    }
     // Over what is no section (a header, a gap), the bar stays with the section it was on.
-    const section = isElement(event.target) ? event.target.closest<HTMLElement>('[data-cms-section]') : null;
+    const section = isElement(target) ? target.closest<HTMLElement>('[data-cms-section]') : null;
     if (section && section !== tooled) {
       tooled = section;
       forget();
     }
     draw();
+  };
+  doc.addEventListener('mouseover', (event) => {
+    // Over the layer's own bar and buttons, what they are for stays as it was.
+    if (isElement(event.target) && layer.contains(event.target)) return;
+    // While the page scrolls under a pointer that stands still, the browser says it is over something
+    // new at every frame. Only where it ends up counts, once the scrolling stops.
+    if (isScrolling()) {
+      afterScroll.over = event.target;
+      return;
+    }
+    overAt(event.target);
   });
   doc.documentElement.addEventListener('mouseleave', () => {
     marks.over = null;
@@ -1697,6 +1803,10 @@ export function previewBridge(page: Window & typeof globalThis): void {
   let settled = false;
   page.addEventListener('message', (event: MessageEvent<{ source?: unknown; type?: unknown; id?: unknown; field?: unknown } | null>) => {
     if (event.origin !== origin || event.source !== page.parent || event.data?.source !== SOURCE) return;
+    if (event.data.type === 'busy') {
+      hold();
+      return;
+    }
     if (event.data.type === 'typable') {
       const places = (event.data as { places?: unknown }).places;
       typable = typeof places === 'object' && places !== null ? (places as Record<string, unknown>) : {};
