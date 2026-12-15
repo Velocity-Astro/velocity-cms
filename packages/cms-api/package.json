@@ -16,7 +16,7 @@
     "url": "git+https://github.com/Velocity-Astro/velocity-cms.git",
     "directory": "packages/cms-api"
   },
-  "homepage": "https://docs.deployvelocity.com/cms/",
+  "homepage": "https://deployvelocity.com/cms/",
   "bugs": "https://github.com/Velocity-Astro/velocity-cms/issues",
   "engines": {
     "node": ">=22.23.4"
