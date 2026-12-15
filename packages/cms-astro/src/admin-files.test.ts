@@ -27,3 +27,10 @@ it('keeps a name from ending the block, starting a script or being read as a pat
   expect(page).not.toContain('<script>alert');
   expect(page.match(/<script/g)).toHaveLength(1);
 });
+
+it('tells the sign-in screen when the site sends no email, and says nothing when it does', async () => {
+  const request = new Request('https://site.test/admin');
+  expect((await config(files.respond(request, null, false))).config).toMatchObject({ sendsEmail: false });
+  expect((await config(files.respond(request, null, true))).config).not.toHaveProperty('sendsEmail');
+  expect((await config(files.respond(request))).config).not.toHaveProperty('sendsEmail');
+});

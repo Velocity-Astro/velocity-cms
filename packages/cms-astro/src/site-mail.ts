@@ -96,6 +96,11 @@ export class SiteMail implements Mailer, NoticeMailer {
     await mailer.sendSubmissionNotice(await this.#dressed(mail));
   }
 
+  /** Whether email is sent at all, or sign-in links go only to the server's log. */
+  async sendsEmail(): Promise<boolean> {
+    return (await this.#mailer()) !== undefined;
+  }
+
   /** Whether email is sent in a way that can send a test. */
   async canTest(): Promise<boolean> {
     return sendsTests(await this.#mailer());

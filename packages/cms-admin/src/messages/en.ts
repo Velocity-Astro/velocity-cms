@@ -107,6 +107,11 @@ export const en = {
     linkFailed: 'That sign-in link has expired or was already used. Ask for a new one below.',
     signedIn: (name: string) => `Signed in as ${name}`,
     passkeyFailed: 'The passkey did not work. Try again, or use a sign-in link instead.',
+    noEmailTitle: 'Email is not set up on this site yet',
+    noEmail: 'No sign-in link will arrive by email. Whoever runs the site can print one, in the site\'s folder:',
+    noEmailCommand: 'npx velocity-cms link you@example.com',
+    noEmailMore:
+      'Add --cloudflare for a site on Cloudflare Workers. The link is also written to the server\'s log. Once signed in, an owner sets up email under Settings, Email.',
     toConnect: 'Sign in to connect the app that sent you here. Use a passkey, or get a sign-in link by email.',
   },
   connect: {

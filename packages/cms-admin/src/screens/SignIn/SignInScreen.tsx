@@ -9,6 +9,8 @@ import { useMessages } from '../../messages/messages-context.js';
 
 export interface SignInScreenProps {
   readonly siteName: string;
+  /** `false` when the site sends no email yet, so a link asked for here goes only to the server's log. */
+  readonly sendsEmail?: boolean;
 }
 
 /** An address with something before and after an @, and a dot after it. The server decides the rest. */
@@ -20,7 +22,7 @@ const LINK_FAILED = 'link';
 const NEXT = 'next';
 
 /** Sign in with a passkey, or ask for a sign-in link by email. */
-export function SignInScreen({ siteName }: SignInScreenProps) {
+export function SignInScreen({ siteName, sendsEmail = true }: SignInScreenProps) {
   const messages = useMessages();
   const go = useGo();
   const session = useSession();
@@ -44,12 +46,33 @@ export function SignInScreen({ siteName }: SignInScreenProps) {
     </Inline>
   );
 
+  // Said where the link is asked for and again once it was, since it will not arrive.
+  const noEmail = sendsEmail ? null : (
+    <Stack gap={1}>
+      <Text weight="semibold" size="sm">
+        {messages.signIn.noEmailTitle}
+      </Text>
+      <Text tone="muted" size="sm">
+        {messages.signIn.noEmail}
+      </Text>
+      <Text size="sm" mono>
+        {messages.signIn.noEmailCommand}
+      </Text>
+      <Text tone="muted" size="sm">
+        {messages.signIn.noEmailMore}
+      </Text>
+    </Stack>
+  );
+
   if (sendLink.isSuccess) {
     return (
       <AuthShell brand={brand} title={messages.signIn.linkSentTitle} description={messages.signIn.linkSent(sendLink.variables.email)}>
-        <Button variant="secondary" fullWidth onPress={() => sendLink.reset()}>
-          {messages.signIn.useAnotherEmail}
-        </Button>
+        <Stack gap={3}>
+          {noEmail}
+          <Button variant="secondary" fullWidth onPress={() => sendLink.reset()}>
+            {messages.signIn.useAnotherEmail}
+          </Button>
+        </Stack>
       </AuthShell>
     );
   }
@@ -106,6 +129,7 @@ export function SignInScreen({ siteName }: SignInScreenProps) {
             {failure}
           </Text>
         )}
+        {noEmail}
       </Stack>
     </AuthShell>
   );
