@@ -3,6 +3,7 @@
  * an adapter package implements each one and proves it with the contract tests in `./testing`.
  */
 import type { Actor } from './access.js';
+import type { AccountAnswer, AccountGrant, AccountProvider, AccountRequest, AccountTokens } from './accounts.js';
 import type { ContentTypeDef, Entry, EntryStatus, FormDef, MediaFile, Page, Revision, SiteImage, Submission, SubmissionStatus, Timestamp, Contact, ContactNote, Deal, DealSubject, Pipeline, Presence, TeamMember, CustomFields, MailFixedBy, SettingFixedBy, StorageKeeping, LikeCount } from './model.js';
 
 export interface EntryQuery {
@@ -309,6 +310,32 @@ export interface ChallengeRoom {
    * who asked.
    */
   test(): Promise<void>;
+}
+
+/**
+ * How the site speaks to the services its accounts are on: the sign-in an owner goes through,
+ * renewing tokens and sending a plugin's requests. Only the host can reach them, so it hands one
+ * over with `accounts.useLink`. It never decides who may do what: `AccountService` asks first.
+ */
+export interface AccountLink {
+  /** The services this site can connect to now. */
+  providers(): Promise<readonly AccountProvider[]>;
+  /**
+   * Starts a sign-in: where the owner's browser goes, and what the site must keep to finish it
+   * (`keep`, sealed by the service and handed back to `finish`). `returnTo` is the editor's
+   * page the browser comes back to, with `state` beside whatever the service sent.
+   */
+  begin(input: { readonly provider: AccountProvider; readonly scopes: readonly string[]; readonly returnTo: string; readonly state: string }): Promise<{ readonly url: string; readonly keep: string }>;
+  /** Turns what the browser came back with into tokens and the account they are for. */
+  finish(input: { readonly provider: AccountProvider; readonly returned: Readonly<Record<string, string>>; readonly keep: string }): Promise<AccountGrant>;
+  /** The account a key pasted by hand is for, checked by asking the service. */
+  identify(provider: AccountProvider, key: string): Promise<AccountGrant>;
+  /** New tokens for ones that expired or are about to. Throws `AccountEndedError` when the service ended the connection. */
+  renew(provider: AccountProvider, tokens: AccountTokens): Promise<AccountTokens>;
+  /** Sends a request to the service's own API with the tokens. */
+  send(provider: AccountProvider, tokens: AccountTokens, request: AccountRequest): Promise<AccountAnswer>;
+  /** Asks the service to forget the tokens. One that cannot be asked is let go: the site forgets them anyway. */
+  revoke(provider: AccountProvider, tokens: AccountTokens): Promise<void>;
 }
 
 /** The current time. Passed in so tests can fix it. */

@@ -682,6 +682,28 @@ describe('forms and what they were sent', () => {
     expect((await call('POST', '/settings/email/test')).status).toBe(403);
   });
 
+  it('sends a connected account’s sign-in back to the configured site’s editor, never to the host a request names', async () => {
+    const returns: string[] = [];
+    cms.accounts.useLink({
+      providers: async () => ['polar'],
+      begin: async ({ returnTo }) => (returns.push(returnTo), { url: 'https://connect.example.com/connect', keep: '{}' }),
+      finish: async () => ({ tokens: { access: 'tok' }, accountId: 'o', accountName: 'Org' }),
+      identify: async () => ({ tokens: { access: 'tok' }, accountId: 'o', accountName: 'Org' }),
+      renew: async (_provider, tokens) => tokens,
+      send: async () => ({ status: 200, data: null }),
+      revoke: async () => undefined,
+    });
+    api = new CmsApi({ cms, authenticator, origin: 'https://www.lakeshore.example', adminPath: '/editor/' });
+    authenticator.session = as('owner');
+    expect(await call('POST', '/accounts/polar/start', {}, { host: 'evil.example' })).toEqual({ status: 200, body: { url: 'https://connect.example.com/connect' } });
+    expect(returns).toEqual(['https://www.lakeshore.example/editor/settings/accounts']);
+    expect((await call('POST', '/accounts/finish', { state: 'x', token: 'y' })).status).toBe(400);
+    authenticator.session = as('editor');
+    expect((await call('GET', '/accounts')).status).toBe(403);
+    expect((await call('POST', '/accounts/polar/start', {})).status).toBe(403);
+    expect((await call('DELETE', '/accounts/polar', {})).status).toBe(403);
+  });
+
   it('saves what the site is called, for owners only', async () => {
     authenticator.session = as('owner');
     expect((await call('GET', '/settings/general')).body).toEqual({ siteName: '', defaultSiteName: '', revision: 0 });

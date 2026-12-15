@@ -9,6 +9,7 @@
  * `?demo` signs in as a public demo's shared person, with the strip a demo shows across the top.
  * `?search` adds a stand-in for Google Search Console (`search-stand-in.ts`) and switches SEO on.
  * `?sales` switches Analytics and Sales on, with three months of orders from Polar (`sales-stand-in.ts`).
+ * `?accounts` connects Polar under Settings, Connected accounts, as signing in there would (with `?sales`, before the orders).
  */
 import '@velocity-astro/cms-ui/styles.css';
 import { definePlugin } from '@velocity-astro/cms-core';
@@ -93,6 +94,11 @@ const client = new MemoryAdminClient({
 
 if (options.has('search')) await client.setPluginEnabled('seo', true);
 if (options.has('sales')) await fillSales(client);
+if (options.has('accounts')) {
+  // A sign-in that leaves the page would start the preview afresh: it is finished here instead.
+  const { url } = await client.startAccount('polar');
+  await client.finishAccount(Object.fromEntries(new URL(url, window.location.origin).searchParams));
+}
 
 if (isRich) {
   // Deals for whoever wrote in, one in each stage, worth what a listing might be.

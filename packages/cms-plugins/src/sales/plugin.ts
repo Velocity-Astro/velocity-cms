@@ -1,4 +1,4 @@
-import { definePlugin, NotFoundError, type Contact, type PluginContext, type PluginMove } from '@velocity-astro/cms-core';
+import { ConflictError, definePlugin, NotFoundError, type Contact, type PluginContext, type PluginMove } from '@velocity-astro/cms-core';
 import { salesEditor } from './editor.js';
 import { buyerSummary, isKeptOrder, isRangeDays, productsOf, salesReport, type BuyerSummary, type KeptOrder, type SalesReport } from './orders.js';
 import { measurementAddress, measurementOf, referenceFrom, SALE_SOURCES, type SaleBuyer, type SaleNotice, type VisitorReference } from './sources.js';
@@ -11,6 +11,10 @@ export interface SalesStatus {
   /** Where the provider sends its notices, for the owner to paste into it. */
   readonly address?: string;
   readonly hasSigningSecret: boolean;
+  /** Whether the site is connected to the provider's account, so the plugin can set the webhook up itself. */
+  readonly isConnected: boolean;
+  /** Whether the webhook was set up through that connection, rather than by hand. */
+  readonly isSetUpForYou: boolean;
   /** Whether sales also go to Google Analytics: an API secret is saved, and the Analytics plugin has a measurement ID. */
   readonly hasApiSecret: boolean;
   readonly measurementId?: string;
@@ -58,6 +62,12 @@ const CONTACT = 'contact';
 const SIGNING_SECRET = 'signingSecret';
 const API_SECRET = 'measurementApiSecret';
 const GA_ID = /^G-[A-Z0-9]{4,20}$/;
+/** Where the plugin's callbacks were last served, as the editor saw them: the webhook's address when Polar is connected. */
+const CALLBACKS_AT = 'callbacks-at';
+/** The webhook the plugin made in Polar through the connection, by its id. */
+const POLAR_HOOK = 'polar-hook';
+const POLAR_HOOK_NAME = 'Velocity CMS sales';
+const POLAR_EVENTS = ['order.paid', 'order.refunded'] as const;
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const isToGoogle = (value: unknown): value is ToGoogle => isRecord(value) && isRecord(value['notice']) && typeof value['notice']['orderId'] === 'string' && typeof value['refundedBefore'] === 'number';
@@ -105,6 +115,8 @@ export const sales = definePlugin({
   version: '1.0.0',
   permissions: ['entry:read', 'contact:read', 'contact:manage'],
   enabledByDefault: false,
+  // Connected under Settings, Connected accounts: the plugin makes its own webhook there and keeps its secret.
+  accounts: [{ provider: 'polar', scopes: ['webhooks:read', 'webhooks:write'], why: 'Sets up the webhook that tells the site of each order.' }],
   settings: [
     {
       key: 'keepOutOfContacts',
@@ -164,8 +176,39 @@ function run(cms: PluginContext): void {
   };
   const noteProblem = (message: string) => cms.store.set(PROBLEM, { at: new Date().toISOString(), message });
 
+  /**
+   * Makes the webhook in Polar through the connection an owner made, and keeps its signing secret:
+   * the one in place before, if it was the plugin's, is removed first, so Polar sends each order once.
+   */
+  const setUpPolar = async (callbacks: string): Promise<void> => {
+    const address = `${callbacks}/polar`;
+    const listed = await cms.accounts.request('polar', { method: 'GET', path: '/v1/webhooks/endpoints', query: { limit: '100' } });
+    if (listed.status === 401 || listed.status === 403) throw new ConflictError('Polar did not let the site read its webhooks. Connect Polar again under Settings, Connected accounts, and allow webhooks.');
+    const items = isRecord(listed.data) && Array.isArray(listed.data['items']) ? listed.data['items'] : [];
+    const ours = await cms.store.get(POLAR_HOOK);
+    for (const item of items) {
+      // Only an endpoint for this site's own address is replaced: anything else in the account is someone else's.
+      if (!isRecord(item) || typeof item['id'] !== 'string' || (item['url'] !== address && item['id'] !== ours)) continue;
+      await cms.accounts.request('polar', { method: 'DELETE', path: `/v1/webhooks/endpoints/${encodeURIComponent(item['id'])}` });
+    }
+    const made = await cms.accounts.request('polar', { method: 'POST', path: '/v1/webhooks/endpoints', body: { url: address, format: 'raw', events: [...POLAR_EVENTS], name: POLAR_HOOK_NAME } });
+    const secret = isRecord(made.data) && typeof made.data['secret'] === 'string' ? made.data['secret'] : '';
+    const id = isRecord(made.data) && typeof made.data['id'] === 'string' ? made.data['id'] : '';
+    if (made.status >= 300 || secret === '' || id === '') throw new ConflictError(`Polar did not make the webhook (${made.status}). Try again, or add it by hand with the address below.`);
+    await cms.secrets.set(SIGNING_SECRET, secret);
+    await cms.store.set(POLAR_HOOK, id);
+    await cms.store.remove(PROBLEM);
+  };
+
+  // An owner connected Polar: the webhook is made at once, at the address the editor last saw.
+  cms.accounts.onConnected('polar', async () => {
+    const at = await cms.store.get(CALLBACKS_AT);
+    if (typeof at === 'string' && (await settings()).provider === 'polar') await setUpPolar(at);
+  });
+
   const status = async (callbacks: string | undefined): Promise<SalesStatus> => {
     const { provider, addBuyers } = await settings();
+    if (callbacks !== undefined && (await cms.store.get(CALLBACKS_AT)) !== callbacks) await cms.store.set(CALLBACKS_AT, callbacks);
     const summary = await cms.store.get(SUMMARY);
     const problem = await cms.store.get(PROBLEM);
     const id = await measurementId();
@@ -174,6 +217,8 @@ function run(cms: PluginContext): void {
       providerLabel: SALE_SOURCES[provider]?.label ?? provider,
       ...(callbacks !== undefined && { address: `${callbacks}/${provider}` }),
       hasSigningSecret: (await cms.secrets.get(SIGNING_SECRET)) !== undefined,
+      isConnected: provider === 'polar' && (await cms.accounts.isConnected('polar')),
+      isSetUpForYou: (await cms.store.get(POLAR_HOOK)) !== undefined,
       hasApiSecret: (await cms.secrets.get(API_SECRET)) !== undefined,
       ...(id !== undefined && { measurementId: id }),
       isAnalyticsOn: await cms.plugins.isOn('analytics'),
@@ -317,6 +362,18 @@ function run(cms: PluginContext): void {
   /* --- What the editor asks ------------------------------------------------------------------- */
 
   cms.routes.add('GET', '/status', ({ callbacks }) => status(callbacks), { requires: 'plugin:manage' });
+
+  /** Sets the webhook up again through the connection, such as after it was removed in Polar. */
+  cms.routes.add(
+    'POST',
+    '/polar/webhook',
+    async ({ callbacks }) => {
+      if (callbacks === undefined) throw new ConflictError('The site does not know its own address yet. Set the site’s address, then try again.');
+      await setUpPolar(callbacks);
+      return status(callbacks);
+    },
+    { requires: 'plugin:manage' },
+  );
 
   const rangeOf = (query: Readonly<Record<string, string>>) => {
     const days = Number(query['days'] ?? '28');

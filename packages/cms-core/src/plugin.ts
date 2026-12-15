@@ -1,4 +1,5 @@
 import { DemoRefusedError, type AccessControl, type Actor, type Permission } from './access.js';
+import { ACCOUNT_PROVIDERS, isAccountProvider, type AccountAnswer, type AccountProvider, type AccountRequest, type PluginAccountDef } from './accounts.js';
 import type { PublishCheck, PublishChecks } from './checks.js';
 import { defineFields, type NewField } from './define-fields.js';
 import { CmsError, ConflictError, ForbiddenError, NotFoundError, ValidationError } from './errors.js';
@@ -11,6 +12,7 @@ import type { Clock, IdGenerator, NameLookup, PluginStore } from './ports.js';
 import type { Registry } from './registry.js';
 import { SecretSeal } from './seal.js';
 import { toPublicData, validateData } from './schema-builder.js';
+import type { AccountService, AccountWants } from './services/account-service.js';
 import type { ContactService } from './services/contact-service.js';
 import type { ContentService } from './services/content-service.js';
 import type { DealService } from './services/deal-service.js';
@@ -66,6 +68,13 @@ export interface PluginDefinition {
    * `cms.secrets.get(key)`.
    */
   readonly secrets?: readonly PluginSecretDef[];
+  /**
+   * The accounts on other services it works with, such as Polar or Stripe, and the fewest
+   * scopes it needs of each. An owner connects each once, under Settings, Connected accounts,
+   * by signing in there; the plugin then sends requests through `cms.accounts` and never holds
+   * the tokens.
+   */
+  readonly accounts?: readonly PluginAccountDef[];
   /**
    * Whether it runs before an owner has chosen. A plugin a developer named in the site's config
    * does, which is the default. A plugin that ships with the CMS says `false`: it is listed as
@@ -258,6 +267,18 @@ export interface PluginContext {
    * one back to the editor.
    */
   readonly secrets: { get(key: string): Promise<string | undefined>; set(key: string, value: string): Promise<void>; remove(key: string): Promise<void> };
+  /**
+   * The accounts on other services the site is connected to, for the services the plugin named
+   * in `accounts` and no other. `request` sends a request to the service's own API (a path, never
+   * a host) with the connection's tokens, renewed when they expire: the plugin never sees them.
+   * `isConnected` says whether an owner connected it; `onConnected` runs each time one does, to
+   * set up what the plugin needs there (such as a webhook), and is caught and noted when it fails.
+   */
+  readonly accounts: {
+    isConnected(provider: AccountProvider): Promise<boolean>;
+    request(provider: AccountProvider, request: AccountRequest): Promise<AccountAnswer>;
+    onConnected(provider: AccountProvider, listener: () => void | Promise<void>): () => void;
+  };
   /**
    * The world outside the site. `isPublic` says whether a host's name leads only to public
    * addresses: ask before sending anything to an address a person typed, since a public name can
@@ -484,6 +505,8 @@ export interface PluginInfo {
 }
 
 export interface PluginHostParts {
+  /** The accounts the site is connected to. Without it, a plugin's `accounts` is never connected. */
+  readonly accounts?: AccountService;
   readonly fields: Registry<FieldType>;
   readonly events: EventBus;
   readonly checks: PublishChecks;
@@ -607,6 +630,21 @@ export class PluginHost {
   constructor(parts: PluginHostParts) {
     this.#parts = parts;
     this.#seal = new SecretSeal(parts.secret, 'velocity-cms plugin secrets');
+    parts.accounts?.useWants((provider) => this.accountWants(provider));
+  }
+
+  /** What the running plugins need of a service: every scope any of them named, and who they are. */
+  accountWants(provider: AccountProvider): AccountWants {
+    const scopes = new Set<string>();
+    const usedBy: string[] = [];
+    for (const held of this.#plugins.values()) {
+      if (held.info.status !== 'on') continue;
+      const wanted = (held.definition?.accounts ?? []).filter((account) => account.provider === provider);
+      if (wanted.length === 0) continue;
+      usedBy.push(held.info.label['en'] ?? held.info.name);
+      for (const account of wanted) for (const scope of account.scopes) scopes.add(scope);
+    }
+    return { scopes: [...scopes].sort(), usedBy };
   }
 
   /**
@@ -1022,6 +1060,10 @@ export class PluginHost {
       );
     }
     const definition = plugin as PluginDefinition;
+    const accounts: unknown = given['accounts'] ?? [];
+    if (!Array.isArray(accounts) || accounts.some((account) => !isRecord(account) || !isAccountProvider(account['provider']) || !Array.isArray(account['scopes']) || account['scopes'].some((scope) => typeof scope !== 'string' || !/^[\w.:/-]{1,200}$/.test(scope)))) {
+      return refuse('invalid', `The plugin "${name}" names its accounts in a shape this CMS does not take. Each is \`{ provider, scopes }\`, and the provider one of: ${Object.keys(ACCOUNT_PROVIDERS).join(', ')}.`);
+    }
     const asked = definition.permissions ?? [];
     const refused = asked.filter((permission) => !PLUGIN_PERMISSIONS.includes(permission));
     if (refused.length > 0) {
@@ -1138,6 +1180,8 @@ export class PluginHost {
   #context(held: Held, permissions: readonly Permission[]): PluginContext {
     const { fields, events, checks, pages, store, schema, content, clock, ids } = this.#parts;
     const { name } = held.info;
+    /** Whether the plugin named a service in its `accounts`. */
+    const declared = (provider: AccountProvider) => (held.definition?.accounts ?? []).some((account) => account.provider === provider);
     /** Whether the plugin still runs here, asked just before it is used. */
     const isOn = async () => {
       await this.#sync();
@@ -1213,6 +1257,27 @@ export class PluginHost {
           await store.set(name, `${SECRET}${key}`, await this.#seal.seal(value));
         },
         remove: (key) => store.remove(name, `${SECRET}${key}`),
+      },
+      accounts: {
+        isConnected: async (provider) => (declared(provider) && this.#parts.accounts !== undefined ? this.#parts.accounts.isConnected(provider) : false),
+        request: async (provider, request) => {
+          if (!declared(provider)) throw new ForbiddenError(`The plugin "${name}" did not name ${isAccountProvider(provider) ? ACCOUNT_PROVIDERS[provider] : String(provider)} in its \`accounts\`, so it cannot use that connection.`);
+          if (!this.#parts.accounts) throw new ConflictError(`${ACCOUNT_PROVIDERS[provider]} is not connected. An owner connects it under Settings, Connected accounts.`);
+          return this.#parts.accounts.request(provider, request);
+        },
+        onConnected: (provider, listener) => {
+          if (!declared(provider)) throw new ForbiddenError(`The plugin "${name}" did not name ${isAccountProvider(provider) ? ACCOUNT_PROVIDERS[provider] : String(provider)} in its \`accounts\`, so it cannot hear of that connection.`);
+          const stop = events.on('account.changed', async (payload) => {
+            if (payload.provider !== provider || !payload.connected) return;
+            try {
+              if (await isOn()) await listener();
+            } catch (error) {
+              this.#fault(name, `connected to ${ACCOUNT_PROVIDERS[provider]}`, error);
+            }
+          });
+          held.stops.push(stop);
+          return stop;
+        },
       },
       net: {
         isPublic: async (host) => {

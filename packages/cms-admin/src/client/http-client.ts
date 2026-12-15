@@ -1,4 +1,4 @@
-import { readImage, type EntryPresence, type PresenceSaid, type FormsSettings, type FormsSettingsChanges, type GeneralSettings, type GeneralSettingsChanges, type EmailSettings, type EmailSettingsChanges, type StorageSettings, type StorageSettingsChanges, type ContactImportReport, type ContactImportRow, type CustomFields, type CustomFieldsChanges, type Contact, type ContactChanges, type Deal, type DealChanges, type Forecast, type LikeCount, type NewDeal, type Pipeline, type PipelineChanges, type TeamMember, type ContactNote, type NewContact, type TimelineItem, type Role, type ContentTypeChanges, type ContentTypeDef, type FieldArrangement, type FieldChanges, type FieldSection, type Entry, type NewUpload, type Page, type PluginInfo, type PluginSettings, type PluginTask, type PluginEditorInfo, type PluginRouteMethod, type EntryData, type FormChanges, type FormDef, type NewForm, type PreviewLink, type Revision, type SiteImage, type Submission, type SubmissionStatus } from '@velocity-astro/cms-core';
+import { readImage, type AccountInfo, type EntryPresence, type PresenceSaid, type FormsSettings, type FormsSettingsChanges, type GeneralSettings, type GeneralSettingsChanges, type EmailSettings, type EmailSettingsChanges, type StorageSettings, type StorageSettingsChanges, type ContactImportReport, type ContactImportRow, type CustomFields, type CustomFieldsChanges, type Contact, type ContactChanges, type Deal, type DealChanges, type Forecast, type LikeCount, type NewDeal, type Pipeline, type PipelineChanges, type TeamMember, type ContactNote, type NewContact, type TimelineItem, type Role, type ContentTypeChanges, type ContentTypeDef, type FieldArrangement, type FieldChanges, type FieldSection, type Entry, type NewUpload, type Page, type PluginInfo, type PluginSettings, type PluginTask, type PluginEditorInfo, type PluginRouteMethod, type EntryData, type FormChanges, type FormDef, type NewForm, type PreviewLink, type Revision, type SiteImage, type Submission, type SubmissionStatus } from '@velocity-astro/cms-core';
 import type { AccessToken, AdminClient, AskedConnection, ConnectedApp, ConnectionAnswer, MadeAccessToken, NewAccessToken, ContactListQuery, DealListQuery, EntryChanges, EntryListQuery, FieldTypeInfo, ImageList, NewEntry, NewPerson, NewType, NewTypeField, Passkey, Person, PluginCall, Profile, ProfileChanges, SessionUser, SubmissionCounts, SubmissionListQuery, TrashQuery } from './admin-client.js';
 import { AdminRequestError, type RequestErrorCode, type RequestIssue } from './errors.js';
 
@@ -343,6 +343,26 @@ export class HttpAdminClient implements AdminClient {
 
   async testFormsSettings(): Promise<void> {
     await this.#send('POST', '/settings/forms/test', {});
+  }
+
+  async listAccounts(): Promise<AccountInfo[]> {
+    return (await this.#get<{ items: AccountInfo[] }>('/accounts')).items;
+  }
+
+  startAccount(provider: string): Promise<{ readonly url: string }> {
+    return this.#send('POST', `/accounts/${encodeURIComponent(provider)}/start`, {});
+  }
+
+  finishAccount(returned: Readonly<Record<string, string>>): Promise<AccountInfo> {
+    return this.#send('POST', '/accounts/finish', returned);
+  }
+
+  connectAccountWithKey(provider: string, key: string): Promise<AccountInfo> {
+    return this.#send('PUT', `/accounts/${encodeURIComponent(provider)}/key`, { key });
+  }
+
+  disconnectAccount(provider: string): Promise<AccountInfo> {
+    return this.#send('DELETE', `/accounts/${encodeURIComponent(provider)}`, {});
   }
 
   getStorageSettings(): Promise<StorageSettings> {

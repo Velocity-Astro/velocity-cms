@@ -173,6 +173,40 @@ describe('the Sales plugin', () => {
     await expect(cms.plugins.setSecret(demo, 'sales', 'signingSecret', SECRET)).rejects.toThrow(/demo/i);
   });
 
+  it('sets its own webhook up in Polar once an owner connects Polar, replacing only its own', async () => {
+    const asked: { method: string; path: string; body?: unknown }[] = [];
+    cms.accounts.useLink({
+      providers: async () => ['polar'],
+      begin: async ({ state }) => ({ url: `https://connect.example/connect?state=${state}`, keep: '{}' }),
+      finish: async () => ({ tokens: { access: 'polar-token', scopes: ['organizations:read', 'webhooks:read', 'webhooks:write'] }, accountId: 'org_1', accountName: 'Southwell Media' }),
+      identify: async () => ({ tokens: { access: 'polar-token' }, accountId: 'org_1', accountName: 'Southwell Media' }),
+      renew: async (_provider, tokens) => tokens,
+      revoke: async () => undefined,
+      send: async (_provider, _tokens, request) => {
+        asked.push({ method: request.method, path: request.path, ...(request.body !== undefined && { body: request.body }) });
+        if (request.method === 'GET') return { status: 200, data: { items: [{ id: 'we_old', url: `${CALLBACKS}/polar` }, { id: 'we_other', url: 'https://elsewhere.example/hook' }] } };
+        if (request.method === 'POST') return { status: 201, data: { id: 'we_new', secret: SECRET } };
+        return { status: 204, data: null };
+      },
+    });
+    // The owner opens the Sales settings first, so the plugin knows its own address.
+    expect(await call(owner, '/status')).toMatchObject({ isConnected: false, isSetUpForYou: false });
+    expect((await cms.accounts.list(owner))[0]).toMatchObject({ provider: 'polar', usedBy: ['Sales'] });
+    const { url } = await cms.accounts.start(owner, 'polar', `${SITE}/admin/settings/accounts`);
+    await cms.accounts.finish(owner, { state: new URL(url).searchParams.get('state') ?? '', code: 'yes' });
+
+    expect(asked).toEqual([
+      { method: 'GET', path: '/v1/webhooks/endpoints' },
+      { method: 'DELETE', path: '/v1/webhooks/endpoints/we_old' },
+      { method: 'POST', path: '/v1/webhooks/endpoints', body: { url: `${CALLBACKS}/polar`, format: 'raw', events: ['order.paid', 'order.refunded'], name: 'Velocity CMS sales' } },
+    ]);
+    const status = (await call(owner, '/status')) as SalesStatus;
+    expect(status).toMatchObject({ hasSigningSecret: true, isConnected: true, isSetUpForYou: true });
+    expect(JSON.stringify(status)).not.toContain(SECRET);
+    // Polar's notices are believed with the secret it handed over.
+    expect(await post(notice('order.paid', order()))).toEqual({ status: 200 });
+  });
+
   it('keeps a paid order once, tells the buyer\'s contact and Google, and a refund after it', async () => {
     await setUp();
     const body = notice('order.paid', order());

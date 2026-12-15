@@ -15,6 +15,7 @@ import { PipelineService } from './services/pipeline-service.js';
 import { PresenceService } from './services/presence-service.js';
 import { LikeService } from './services/like-service.js';
 import { SettingsService } from './services/settings-service.js';
+import { AccountService } from './services/account-service.js';
 import { SecretSeal } from './seal.js';
 import { CustomFieldsService } from './services/custom-fields-service.js';
 import { FormService } from './services/form-service.js';
@@ -96,6 +97,8 @@ export interface Cms {
   readonly settings: SettingsService;
   /** What contacts may buy, what each is worth and how far along it is. */
   readonly deals: DealService;
+  /** The accounts on other services the site is connected to, which plugins send their requests through. */
+  readonly accounts: AccountService;
   readonly previews: PreviewService;
   readonly fields: Registry<FieldType>;
   readonly events: EventBus;
@@ -138,7 +141,9 @@ export function createCms(options: CmsOptions): Cms {
   const submissions = new SubmissionService(submissionStore, formStore, fields, access, events, clock, ids, contacts, deals);
   const previews = new PreviewService(content, schema, clock, options.previews);
   const sealWith = options.secret ?? options.previews?.secret;
-  const plugins = new PluginHost({ fields, events, checks, pages, store: options.pluginStore ?? new InMemoryPluginStore(), ids, schema, content, forms, submissions, contacts, deals, pipeline, access, clock, ...(sealWith !== undefined && { secret: sealWith }), ...(options.lookup && { lookup: options.lookup }), ...(options.demo === true && { demo: true }), ...(options.onPluginFault && { onFault: options.onPluginFault }) });
-  const settings = new SettingsService(options.settings ?? new InMemorySettingsStore(), new SecretSeal(sealWith, 'velocity-cms site settings'), access, events);
-  return { settings, schema, content, presence, likes, media, forms, submissions, contacts, pipeline, customFields, deals, previews, fields, events, access, plugins, pages };
+  const settingsStore = options.settings ?? new InMemorySettingsStore();
+  const accounts = new AccountService(settingsStore, new SecretSeal(sealWith, 'velocity-cms connected accounts'), access, events, clock);
+  const plugins = new PluginHost({ accounts, fields, events, checks, pages, store: options.pluginStore ?? new InMemoryPluginStore(), ids, schema, content, forms, submissions, contacts, deals, pipeline, access, clock, ...(sealWith !== undefined && { secret: sealWith }), ...(options.lookup && { lookup: options.lookup }), ...(options.demo === true && { demo: true }), ...(options.onPluginFault && { onFault: options.onPluginFault }) });
+  const settings = new SettingsService(settingsStore, new SecretSeal(sealWith, 'velocity-cms site settings'), access, events);
+  return { settings, accounts, schema, content, presence, likes, media, forms, submissions, contacts, pipeline, customFields, deals, previews, fields, events, access, plugins, pages };
 }

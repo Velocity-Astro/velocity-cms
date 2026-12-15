@@ -2,6 +2,7 @@ import { definePlugin, type ContentTypeDef, type Entry, type Like, type NewForm,
 import { tinyJpeg, tinyPng } from '@velocity-astro/cms-core/in-memory';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { SAMPLE_APP_QUERY } from './memory-connections.js';
+import { MEMORY_ACCOUNT_CODE, MEMORY_ACCOUNT_KEY } from './memory-accounts.js';
 import type { AdminClient, Person } from '../client/admin-client.js';
 import type { SeedSubmission } from './memory-client.js';
 import { sampleContentTypes, sampleEntries, sampleForms, sampleSubmissions } from './sample-content.js';
@@ -357,6 +358,29 @@ export function adminClientContract(name: string, make: (seed: AdminClientSeed) 
       expect(await client.testFormsSettings()).toBeUndefined();
       await expect(client.saveFormsSettings(keys)).rejects.toMatchObject({ code: 'conflict' });
       expect(await client.saveFormsSettings({ siteKey: '', secretKey: null, postsPerAddress: 20, expectedRevision: 1 })).toEqual({ provider: 'turnstile', siteKey: '', hasSecret: false, checking: false, postsPerAddress: 20, revision: 2 });
+    });
+
+    it('connects another service by signing in there or with a key, and never sends a token back', async () => {
+      // No plugin uses a service yet, so none is offered; one can still be connected.
+      expect(await client.listAccounts()).toEqual([]);
+      await expect(client.startAccount('dropbox')).rejects.toMatchObject({ code: 'not_found' });
+
+      const { url } = await client.startAccount('polar');
+      const returned = Object.fromEntries(new URL(url, 'https://site.test').searchParams);
+      expect(returned).toMatchObject({ provider: 'polar', code: MEMORY_ACCOUNT_CODE });
+      await expect(client.finishAccount({ ...returned, state: 'not-a-state-of-this-site' })).rejects.toMatchObject({ code: 'conflict' });
+      const connected = await client.finishAccount(returned);
+      expect(connected.connection).toMatchObject({ accountId: 'org_lakeshore', accountName: 'Lakeshore Realty', via: 'link', missingScopes: [] });
+      expect((await client.listAccounts()).map((account) => account.provider)).toEqual(['polar']);
+      expect(JSON.stringify(await client.listAccounts())).not.toContain('memory-polar-token');
+      // A sign-in is finished once.
+      await expect(client.finishAccount(returned)).rejects.toMatchObject({ code: 'conflict' });
+
+      await expect(client.connectAccountWithKey('polar', 'wrong-key')).rejects.toMatchObject({ code: 'conflict' });
+      await expect(client.connectAccountWithKey('polar', '')).rejects.toMatchObject({ code: 'validation_failed', issues: [{ path: ['key'] }] });
+      expect((await client.connectAccountWithKey('polar', MEMORY_ACCOUNT_KEY)).connection).toMatchObject({ via: 'key' });
+      expect(JSON.stringify(await client.listAccounts())).not.toContain(MEMORY_ACCOUNT_KEY);
+      expect((await client.disconnectAccount('polar')).connection).toBeUndefined();
     });
 
     it('keeps a pipeline of stages, and places a contact in it with someone to look after it and a day to follow up', async () => {

@@ -339,6 +339,17 @@ export function salesEditor({ React, ui, client, links, register }: PluginEditor
 
   function SettingsPanel(): ReactNode {
     const [loaded, reload] = useLoaded<SalesStatus>('/status');
+    const [setting, setSetting] = React.useState<{ busy: boolean; problem?: string }>({ busy: false });
+    const setUpForMe = () => {
+      setSetting({ busy: true });
+      client.post('/polar/webhook').then(
+        () => {
+          setSetting({ busy: false });
+          reload();
+        },
+        (error: unknown) => setSetting({ busy: false, problem: messageOf(error) }),
+      );
+    };
     if (loaded.status === 'loading') return loading('Loading how sales are set up', 3);
     if (loaded.status === 'failed') return failed('How sales are set up could not be read', loaded.message, reload);
     const status = loaded.value;
@@ -354,11 +365,29 @@ export function salesEditor({ React, ui, client, links, register }: PluginEditor
     return h(Stack, {
       gap: 4,
       children: [
+        status.provider === 'polar' &&
+          !status.hasSigningSecret &&
+          h(Stack, {
+            key: 'connect',
+            gap: 2,
+            children: status.isConnected
+              ? [
+                  h(Text, { key: 'words', size: 'sm', children: `Polar is connected. The site can make the webhook there itself and keep its secret.` }),
+                  h(Inline, { key: 'go', gap: 2, children: [h(Button, { key: 'set', size: 'sm', isPending: setting.busy, onPress: setUpForMe, children: 'Set up the webhook in Polar' })] }),
+                  setting.problem !== undefined && h(Text, { key: 'problem', size: 'sm', tone: 'danger', children: setting.problem }),
+                ]
+              : [
+                  h(Text, { key: 'words', size: 'sm', children: 'Connect Polar under Settings, Connected accounts, and the site makes the webhook there itself: nothing to copy or paste.' }),
+                  h(Link, { key: 'open', href: links.accounts(), children: 'Connect Polar' }),
+                ],
+          }),
         steps &&
+          !status.isSetUpForYou &&
           h(Stack, {
             key: 'hook',
             gap: 2,
             children: [
+              status.provider === 'polar' && !status.hasSigningSecret && h(Text, { key: 'or', size: 'sm', tone: 'muted', children: 'Or add the webhook by hand:' }),
               status.address !== undefined && h(TextField, { key: 'address', label: `Address to give ${status.providerLabel}`, value: status.address, isReadOnly: true, description: steps.where }),
               h(Link, { key: 'open', href: steps.link, opensInNewTab: true, children: `Open ${status.providerLabel}` }),
             ],
@@ -370,9 +399,9 @@ export function salesEditor({ React, ui, client, links, register }: PluginEditor
             status.problem !== undefined
               ? line('state', 'danger', 'Problem', status.problem.message)
               : !status.hasSigningSecret
-                ? line('state', 'warning', 'Needed', `Paste the webhook’s signing secret below, so the site believes ${status.providerLabel}.`)
+                ? line('state', 'warning', 'Needed', status.provider === 'polar' ? 'Connect Polar, or paste the webhook’s signing secret below, so the site believes Polar.' : `Paste the webhook’s signing secret below, so the site believes ${status.providerLabel}.`)
                 : status.last === undefined
-                  ? line('state', 'success', 'Ready', `No order has come in from ${status.providerLabel} yet.`)
+                  ? line('state', 'success', 'Ready', status.isSetUpForYou ? `The webhook was made in ${status.providerLabel} through your connection. No order has come in yet.` : `No order has come in from ${status.providerLabel} yet.`)
                   : line('state', 'success', 'Receiving', `${plural(status.count, 'order', 'orders')} so far. The last, ${status.last.kind === 'paid' ? 'a sale' : 'a refund'} of ${money(status.last.value, status.last.currency)}, ${when.format(new Date(status.last.at))}.`),
             google,
             line('contacts', status.addsBuyers ? 'success' : 'neutral', status.addsBuyers ? 'On' : 'Off', status.addsBuyers ? 'Buyers become contacts, with each purchase on their timeline.' : 'Buyers are kept out of Contacts.'),

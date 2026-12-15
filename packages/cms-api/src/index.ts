@@ -6,3 +6,6 @@ export type { AccessToken, MadeAccessToken, NewAccessToken, Tokens } from './tok
 export type { AskedConnection, ConnectedApp, ConnectionAnswer, Connections } from './connections.js';
 export { McpEndpoint, MCP_TOOLS, type McpAsker, type McpTool } from './mcp.js';
 export { SKILLS_EXTENSION, skillsFor, type ListedSkill, type ServedSkill } from './mcp-skills.js';
+export { DEFAULT_ACCOUNT_RELAY, RelayAccountLink, tokensFrom, type RelayAccountLinkOptions, type RelayProvider } from './accounts/link.js';
+export { AccountRelay, isReturnAddress, type AccountRelayOptions, type RelayClient } from './accounts/relay.js';
+export { OAUTH_PROVIDERS, type OAuthProvider } from './accounts/providers.js';
