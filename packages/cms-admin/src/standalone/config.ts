@@ -15,6 +15,8 @@ export interface EditorConfig {
   readonly authPath: string;
   /** The strip across the top for a public demo's shared person, when the site is one and describes it. */
   readonly demoBar?: EditorDemoBar;
+  /** `false` when the site sends no email yet, so sign-in links go only to the server's log. */
+  readonly sendsEmail?: false;
 }
 
 /** The id of the element that holds the config. */
@@ -38,5 +40,9 @@ export function parseEditorConfig(json: string | null | undefined): EditorConfig
     );
   }
   const demoBar = demoBarOf(config['demoBar']);
-  return { ...(Object.fromEntries(KEYS.map((key) => [key, config[key]])) as unknown as EditorConfig), ...(demoBar && { demoBar }) };
+  return {
+    ...(Object.fromEntries(KEYS.map((key) => [key, config[key]])) as unknown as EditorConfig),
+    ...(demoBar && { demoBar }),
+    ...(config['sendsEmail'] === false && { sendsEmail: false as const }),
+  };
 }

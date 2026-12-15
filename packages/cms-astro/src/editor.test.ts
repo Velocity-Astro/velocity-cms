@@ -319,6 +319,47 @@ describe('the velocity-cms command', () => {
     expect(output).not.toContain('token=');
   });
 
+  it('says who can sign in when nobody has the address, and points a deployed site to --cloudflare', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'velocity-cms-link-'));
+    const local = { ...env, VELOCITY_CMS_DATABASE_URL: `file:${path.join(dir, 'data.db')}` };
+    const runIn = async (args: string[]) => {
+      const lines: string[] = [];
+      return { code: await runCli(args, { env: local, dir, print: (line) => lines.push(line) }), output: lines.join('\n') };
+    };
+    try {
+      const empty = await runIn(['link', 'hayden@example.com']);
+      expect(empty.code).toBe(1);
+      expect(empty.output).toContain('Nobody can sign in to the database on this computer yet');
+      expect((await runIn(['owner', 'dana@example.com', 'Dana'])).code).toBe(0);
+      const other = await runIn(['link', 'hayden@example.com']);
+      expect(other.code).toBe(1);
+      expect(other.output).toContain('dana@example.com (owner)');
+      expect(other.output).not.toContain('token=');
+      expect(other.output).not.toContain('--cloudflare');
+      // Once the folder holds a site deployed to Cloudflare, the command says where its people are.
+      fs.writeFileSync(path.join(dir, '.env.cloudflare'), 'VELOCITY_CMS_SECRET=x\n');
+      expect((await runIn(['link', 'hayden@example.com'])).output).toContain('velocity-cms link hayden@example.com --cloudflare');
+      const owner = await runIn(['owner', 'hayden@example.com', 'Hayden']);
+      expect(owner.code).toBe(1);
+      expect(owner.output).toContain('velocity-cms owner hayden@example.com "Hayden" --cloudflare');
+      expect((await runIn(['link', 'DANA@example.com'])).output).toContain('token=');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('takes --cloudflare before the address too, as the sign-in screen writes it', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'velocity-cms-flag-'));
+    try {
+      const lines: string[] = [];
+      const code = await runCli(['link', '--cloudflare', 'hayden@example.com'], { env, dir, print: (line) => lines.push(line) });
+      expect(code).toBe(1);
+      expect(lines.join('\n')).toContain('not deployed to Cloudflare yet');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('says what is missing instead of guessing', async () => {
     expect((await run(['owner', 'dana@example.com'])).code).toBe(1);
     expect((await run(['owner', 'not-an-address', 'Dana'])).output).toContain('email address');

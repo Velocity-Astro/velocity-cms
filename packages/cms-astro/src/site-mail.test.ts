@@ -32,6 +32,7 @@ it('prints sign-in links to the log and sends no notice until email is set up, t
   const { cms, mail, sent, log } = site();
   expect(mail.fixedBy()).toBeNull();
   expect(await mail.canTest()).toBe(false);
+  expect(await mail.sendsEmail()).toBe(false);
   await mail.sendSignInLink(signIn);
   expect(log.sent).toHaveLength(1);
   await expect(mail.sendSubmissionNotice(notice)).rejects.toThrow(/Settings, Email/);
@@ -39,6 +40,7 @@ it('prints sign-in links to the log and sends no notice until email is set up, t
 
   await cms.settings.saveEmail(owner, { from: 'Lakeshore <cms@lakeshore.example>', apiKey: 're_editor', expectedRevision: 0 });
   expect(await mail.canTest()).toBe(true);
+  expect(await mail.sendsEmail()).toBe(true);
   await mail.sendSignInLink(signIn);
   await mail.sendInvitation({ email: 'ben@example.com', name: 'Ben', url: 'https://site.test/admin', siteName: 'Lakeshore' });
   await mail.sendSubmissionNotice(notice);

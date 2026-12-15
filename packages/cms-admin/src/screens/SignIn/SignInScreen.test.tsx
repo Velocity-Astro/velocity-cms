@@ -1,6 +1,8 @@
-import { screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { expect, it } from 'vitest';
+import { AdminApp } from '../../app/AdminApp.js';
+import { MemoryAdminClient } from '../../testing/memory-client.js';
 import { renderApp } from '../../testing/render-app.js';
 import { sampleContentTypes, sampleEntries, sampleUser } from '../../testing/sample-content.js';
 
@@ -86,4 +88,20 @@ it('shows the sign-in screen when the session has ended and the next request is 
   expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeTruthy();
   const message = await screen.findByRole('alertdialog', { name: 'You were signed out' });
   expect(message.textContent).toContain('Your session ended. Sign in again to continue.');
+});
+
+it('says when the site sends no email yet, and how to get a link instead', async () => {
+  const user = userEvent.setup();
+  render(<AdminApp client={new MemoryAdminClient()} siteName="Lakeshore Realty" sendsEmail={false} initialPath="/sign-in" />);
+  expect(await screen.findByText('Email is not set up on this site yet')).toBeTruthy();
+  expect(screen.getByText('npx velocity-cms link you@example.com')).toBeTruthy();
+  await user.type(screen.getByRole('textbox', { name: 'Email' }), 'dana@example.com{Enter}');
+  expect(await screen.findByRole('heading', { level: 1, name: 'Check your email' })).toBeTruthy();
+  expect(screen.getByText('Email is not set up on this site yet')).toBeTruthy();
+});
+
+it('says nothing about email on a site that sends it', async () => {
+  renderApp('/sign-in');
+  await screen.findByRole('heading', { level: 1, name: 'Sign in' });
+  expect(screen.queryByText('Email is not set up on this site yet')).toBeNull();
 });

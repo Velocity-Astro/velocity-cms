@@ -1,6 +1,6 @@
 import { render, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MemoryAdminClient } from '../testing/memory-client.js';
 import { renderApp } from '../testing/render-app.js';
 import { AdminApp } from './AdminApp.js';
@@ -163,4 +163,44 @@ it('shows the demo\'s strip to nobody else', async () => {
   render(demoApp(false));
   await screen.findByRole('navigation', { name: 'Main' });
   expect(screen.queryByRole('navigation', { name: 'This demo' })).toBeNull();
+});
+
+describe('asking for a passkey', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    localStorage.clear();
+  });
+
+  it('asks someone with no passkey to add one, once, and closes once it is added', async () => {
+    vi.stubGlobal('PublicKeyCredential', function PublicKeyCredential() {});
+    const user = userEvent.setup();
+    const first = renderApp('/', signedIn());
+    const ask = await screen.findByRole('dialog', { name: 'Add a passkey to sign in next time' });
+    await user.click(within(ask).getByRole('button', { name: 'Add passkey' }));
+    expect(await screen.findByText('Passkey added')).toBeTruthy();
+    expect(screen.queryByRole('dialog', { name: 'Add a passkey to sign in next time' })).toBeNull();
+    expect(await first.client.listPasskeys()).toHaveLength(1);
+    first.unmount();
+    // Asked once in this browser, even when the passkey is later removed.
+    renderApp('/', signedIn());
+    await screen.findByRole('heading', { level: 1 });
+    expect(screen.queryByRole('dialog', { name: 'Add a passkey to sign in next time' })).toBeNull();
+  });
+
+  it('is put off with "Not now", and never asks the demo\'s shared person or a browser with no passkeys', async () => {
+    vi.stubGlobal('PublicKeyCredential', function PublicKeyCredential() {});
+    const user = userEvent.setup();
+    const first = renderApp('/', signedIn());
+    await user.click(within(await screen.findByRole('dialog', { name: 'Add a passkey to sign in next time' })).getByRole('button', { name: 'Not now' }));
+    first.unmount();
+    localStorage.clear();
+    const demo = render(demoApp(true));
+    await screen.findByRole('heading', { level: 1 });
+    expect(screen.queryByRole('dialog', { name: 'Add a passkey to sign in next time' })).toBeNull();
+    demo.unmount();
+    vi.unstubAllGlobals();
+    renderApp('/', signedIn());
+    await screen.findByRole('heading', { level: 1 });
+    expect(screen.queryByRole('dialog', { name: 'Add a passkey to sign in next time' })).toBeNull();
+  });
 });

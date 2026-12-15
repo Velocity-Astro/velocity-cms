@@ -24,14 +24,14 @@ import { NavigationBridge } from './NavigationBridge.js';
 import { RouteError } from './RouteError.js';
 
 /** Every screen and its address. A new screen is added here and in `paths.ts`. */
-export function createRoutes(siteName: string, demoBar?: EditorDemoBar): RouteObject[] {
+export function createRoutes(siteName: string, demoBar?: EditorDemoBar, sendsEmail?: boolean): RouteObject[] {
   return [
     {
       element: <NavigationBridge />,
       // A fault in the frame itself: the screen says so rather than the router's own page.
       errorElement: <RouteError />,
       children: [
-        { path: 'sign-in', element: <SignInScreen siteName={siteName} /> },
+        { path: 'sign-in', element: <SignInScreen siteName={siteName} {...(sendsEmail === false && { sendsEmail })} /> },
         // An app asking to be connected: one question, outside the editor's frame.
         { path: 'connect', element: <ConnectScreen siteName={siteName} /> },
         {

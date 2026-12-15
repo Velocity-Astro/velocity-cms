@@ -87,6 +87,10 @@ export const en = {
     passkeyAdded: 'Passkey added',
     passkeyAddedDescription: 'Next time, choose "Sign in with a passkey".',
     passkeyNotAdded: 'No passkey was added',
+    passkeyAskTitle: 'Add a passkey to sign in next time',
+    passkeyAskDescription:
+      'You signed in with a link. A passkey lets you sign in again with your fingerprint, face or screen lock, with no email to wait for. It takes a few seconds, and you can add more later from your account menu.',
+    passkeyNotNow: 'Not now',
     somethingWentWrong: 'Something went wrong',
     screenFailed: 'This screen could not be shown. Try again, and if it happens again, reload the page.',
     screenNotFound: 'There is no screen at this address. Choose one from the menu.',
@@ -107,6 +111,12 @@ export const en = {
     linkFailed: 'That sign-in link has expired or was already used. Ask for a new one below.',
     signedIn: (name: string) => `Signed in as ${name}`,
     passkeyFailed: 'The passkey did not work. Try again, or use a sign-in link instead.',
+    noEmailTitle: 'Email is not set up on this site yet',
+    noEmail: 'No sign-in link will arrive by email. Whoever runs the site can print one, in the site\'s folder:',
+    noEmailCommand: 'npx velocity-cms link you@example.com',
+    noEmailCloudflare: 'For a site deployed to Cloudflare Workers:',
+    noEmailCloudflareCommand: 'npx velocity-cms link --cloudflare you@example.com',
+    noEmailMore: 'The link is also written to the server\'s log. Once signed in, an owner sets up email under Settings, Email.',
     toConnect: 'Sign in to connect the app that sent you here. Use a passkey, or get a sign-in link by email.',
   },
   connect: {

@@ -14,6 +14,11 @@ export interface EditorPageConfig {
   readonly authPath: string;
   /** The strip across the top of a public demo's editor. */
   readonly demoBar?: DemoBarConfig;
+  /**
+   * `false` when nothing sends email yet, so sign-in links go to the server's log: the sign-in
+   * screen then says so, and how to get a link instead. Left out when email is sent.
+   */
+  readonly sendsEmail?: false;
 }
 
 interface StaticFile {
@@ -83,16 +88,19 @@ export class AdminFiles {
   }
 
   /** The editor's page with its settings written in, the site called `siteName` when one is given. */
-  #pageFor(siteName: string | null | undefined): string {
-    const config = siteName ? { ...this.#config, siteName } : this.#config;
+  #pageFor(siteName: string | null | undefined, sendsEmail: boolean | undefined): string {
+    const config = { ...this.#config, ...(siteName && { siteName }), ...(sendsEmail === false && { sendsEmail }) };
     // `<` is escaped so nothing in a site's name can end the block and start a script.
     const settings = JSON.stringify(config).replaceAll('<', '\\u003c');
     // A function, so nothing in the name is read as a pattern of the replacement.
     return this.#template.replace(MARKER, () => `<base href="${config.adminPath}/" />\n    <script type="application/json" id="velocity-cms-config">${settings}</script>`);
   }
 
-  /** Answers a request for anything under the editor's address. `siteName` is what an owner called the site, when they did. */
-  respond(request: Request, siteName?: string | null): Response {
+  /**
+   * Answers a request for anything under the editor's address. `siteName` is what an owner called
+   * the site, when they did; `sendsEmail` is `false` when sign-in links go only to the server's log.
+   */
+  respond(request: Request, siteName?: string | null, sendsEmail?: boolean): Response {
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       return new Response(null, { status: 405, headers: { allow: 'GET, HEAD' } });
     }
@@ -108,6 +116,6 @@ export class AdminFiles {
     // A missing file must not be answered with the page: a browser would try to run it.
     if (inside.startsWith('assets/')) return new Response(null, { status: 404 });
     // Every other address is a screen of the editor, which works out which one in the browser.
-    return new Response(this.#pageFor(siteName), { headers: PAGE_HEADERS });
+    return new Response(this.#pageFor(siteName, sendsEmail), { headers: PAGE_HEADERS });
   }
 }

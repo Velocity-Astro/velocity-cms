@@ -113,6 +113,7 @@ async function createHost(origin: string, settings: SiteEditorSettings): Promise
       origin,
       siteName,
       ...(named && { siteNameNow: named }),
+      sendsEmailNow: () => mail.sendsEmail(),
       adminPath: settings.adminPath,
       mailer: mail,
       ...(settings.images && { images: settings.images }),
