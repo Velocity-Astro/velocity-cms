@@ -18,6 +18,8 @@ export class MemoryAccountLink implements AccountLink {
   readonly sent: { provider: AccountProvider; method: string; path: string }[] = [];
   /** Where each sign-in was asked to come back to. */
   readonly returns: string[] = [];
+  /** The orders the memory Polar lists (`GET /v1/orders/`), all on one page. */
+  orders: Record<string, unknown>[] = [];
 
   async providers(): Promise<readonly AccountProvider[]> {
     return this.offered;
@@ -48,6 +50,7 @@ export class MemoryAccountLink implements AccountLink {
     this.sent.push({ provider, method: request.method, path: request.path });
     // Polar makes a webhook and hands over its signing secret, as the Sales plugin asks it to.
     if (provider === 'polar' && request.method === 'POST' && request.path === '/v1/webhooks/endpoints') return { status: 201, data: { id: `we_${this.sent.length}`, secret: ['whsec', btoa('a webhook the memory Polar made')].join('_') } };
+    if (provider === 'polar' && request.method === 'GET' && request.path === '/v1/orders/') return { status: 200, data: { items: this.orders, pagination: { total_count: this.orders.length, max_page: 1 } } };
     return { status: 200, data: { items: [] } };
   }
 

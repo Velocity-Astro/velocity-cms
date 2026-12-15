@@ -287,6 +287,9 @@ describe('the Sales plugin', () => {
     const body = notice('order.paid', order());
     expect(await post(body)).toEqual({ status: 503 });
     await setUp();
+    // Anyone may post to the address: a post with no signature at all is refused and worries nobody.
+    expect(await post(body, {})).toEqual({ status: 400 });
+    expect(((await call(owner, '/status')) as SalesStatus).problem?.message ?? '').not.toMatch(/not signed/);
     expect(await post(body, await signed(body, { secret: ['whsec', btoa('somebody else')].join('_') }))).toEqual({ status: 400 });
     await cms.plugins.work({ now: true });
     expect(sent).toHaveLength(0);
@@ -294,6 +297,63 @@ describe('the Sales plugin', () => {
     // Something Polar says that is not a sale is taken and passed over, and the problem is cleared.
     expect(await post(notice('customer.created', { id: 'cus_1' }))).toEqual({ status: 200 });
     expect(((await call(owner, '/status')) as SalesStatus).problem).toBeUndefined();
+  });
+
+  it('brings in the orders Polar had before, a few pages at a time, once each, with no deal moved and nothing sent to Google', async () => {
+    await setUp();
+    const pipeline = await cms.pipeline.current();
+    const person = await cms.contacts.create(owner, { email: 'buyer@example.com' });
+    const firstStage = pipeline.stages[0]?.id ?? '';
+    const open = await cms.deals.create(owner, { contactId: person.id, title: 'Premium', value: 100, stage: firstStage });
+    const asked: Record<string, string | undefined>[] = [];
+    // 7 pages of Polar's orders: the second order was refunded since, and one was never paid.
+    const all = Array.from({ length: 7 }, (_, page) => [order({ id: `ord_${page}`, created_at: `2026-12-0${page + 1}T10:00:00Z` })]);
+    all[1] = [order({ id: 'ord_1', refunded_amount: 19900, status: 'refunded', customer: { email: 'second@example.com', name: 'Second Buyer' } })];
+    all[6] = [order({ id: 'ord_6', paid: false, status: 'pending' })];
+    cms.accounts.useLink({
+      providers: async () => ['polar'],
+      begin: async ({ state }) => ({ url: `https://connect.example/connect?state=${state}`, keep: '{}' }),
+      finish: async () => ({ tokens: { access: 'polar-token' }, accountId: 'org_1', accountName: 'Southwell Media' }),
+      identify: async () => ({ tokens: { access: 'polar-token' }, accountId: 'org_1', accountName: 'Southwell Media' }),
+      renew: async (_provider, tokens) => tokens,
+      revoke: async () => undefined,
+      send: async (_provider, _tokens, request) => {
+        if (request.path !== '/v1/orders/') return { status: 200, data: { items: [] } };
+        asked.push(request.query ?? {});
+        const page = Number(request.query?.['page'] ?? '1');
+        return { status: 200, data: { items: all[page - 1] ?? [], pagination: { total_count: 7, max_page: 7 } } };
+      },
+    });
+    const importing = (page: number) => cms.plugins.call(owner, 'sales', 'POST', '/import', { query: {}, body: { page }, site: SITE, callbacks: CALLBACKS });
+    // Not connected yet: the owner is told where to connect.
+    await expect(importing(1)).rejects.toThrow(/Connected accounts/);
+    const { url } = await cms.accounts.start(owner, 'polar', `${SITE}/admin/settings/accounts`);
+    await cms.accounts.finish(owner, { state: new URL(url).searchParams.get('state') ?? '', code: 'yes' });
+    // Only an owner brings orders in.
+    await expect(cms.plugins.call(editor, 'sales', 'POST', '/import', { query: {}, body: { page: 1 }, site: SITE, callbacks: CALLBACKS })).rejects.toThrow();
+
+    const first = await importing(1);
+    expect(first).toEqual({ added: 5, refunded: 0, passed: 0, next: 6 });
+    expect(asked.map((query) => query['page'])).toEqual(['1', '2', '3', '4', '5']);
+    expect(asked[0]).toMatchObject({ limit: '100' });
+    expect(await importing(6)).toEqual({ added: 1, refunded: 0, passed: 1 });
+    // Asked again, nothing doubles.
+    expect(await importing(1)).toEqual({ added: 0, refunded: 0, passed: 5, next: 6 });
+    await cms.plugins.work({ now: true });
+
+    const report = (await call(owner, '/report', { days: '90' })) as SalesAnswer;
+    expect(report.count).toBe(6);
+    expect(report.totals.refunded).toBe(19900);
+    const customers = (await call(owner, '/customers')) as { customers: SalesCustomer[] };
+    expect(customers.customers.map((one) => one.email).sort()).toEqual(['buyer@example.com', 'second@example.com']);
+    const theirs = (await call(owner, `/contact/${person.id}`)) as { orders: { at: string }[] };
+    expect(theirs.orders).toHaveLength(5);
+    expect(theirs.orders.at(-1)?.at).toBe('2026-12-01T10:00:00.000Z');
+    // Nothing went to Google, and today's deal was left as it was.
+    expect(sent).toHaveLength(0);
+    expect((await cms.deals.get(owner, open.id)).stage).toBe(firstStage);
+    const notes = (await cms.contacts.timeline(owner, person.id)).flatMap((item) => (item.kind === 'note' ? [item.note.text] : []));
+    expect(notes.filter((text) => text.startsWith('Bought Velocity Premium'))).toHaveLength(5);
   });
 
   it('answers at the address Analytics gave Polar before sales had a plugin of their own', async () => {

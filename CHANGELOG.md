@@ -4,6 +4,9 @@ Every package is released together under one version. While versions are `0.x`, 
 
 ## Unreleased
 
+- **Bring in past orders from Polar.** With Polar connected under Settings, Connected accounts (by signing in, or by pasting an organization access token that may read orders), the Sales settings have "Import past orders from Polar": every order Polar has comes onto the Sales screen, and each buyer into Contacts with the sale on their timeline. Orders already here are left as they are, a refund Polar knows of is taken, and nothing is sent to Google Analytics or moves a deal for an order from before. The Sales plugin now asks Polar for `orders:read` too.
+- **A post to the Sales address with no signature no longer shows a problem.** Anyone can post to it: only a notice signed with another secret, like Polar's would be, is worth telling the owner about.
+
 ## 0.1.0-beta.41
 
 - **Connect Polar by signing in, with no key to paste.** Settings has a new Connected accounts tab: an owner presses Connect beside a service, signs in there, presses Allow and comes back connected. The tokens are sealed on the site and never reach the editor; they are renewed by themselves, and a connection the service ended says so with a Connect again button. Polar is first: once it is connected, the Sales plugin makes its own webhook in Polar and keeps its signing secret, so setting up sales is one click. A service that takes a key (Polar, Stripe, HubSpot, Mailchimp) can still be connected by pasting one. Sign-ins go through Velocity's relay at `connect.deployvelocity.com`, which keeps nothing and, for Polar, never sees a token; `VELOCITY_CMS_CONNECT_RELAY` names another, and `apps/connect-relay` deploys your own. Google, Stripe and Slack follow as their apps are approved.
