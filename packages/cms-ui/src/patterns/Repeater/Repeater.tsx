@@ -14,6 +14,7 @@ import {
   repeaterLabelClass,
   repeaterListClass,
 } from './Repeater.variants.js';
+import { LabelWithTip, useFieldHelp } from '../../components/InfoTip/index.js';
 
 export interface RepeaterItem {
   /** Stays with the item while the list is open. */
@@ -63,13 +64,16 @@ export function Repeater({
   moveDownLabel,
   isFull = false,
 }: RepeaterProps) {
+  const help = useFieldHelp(label, description);
   const labelId = useId();
   return (
     <div role="group" aria-labelledby={labelId} className={repeaterClass}>
-      <span id={labelId} className={repeaterLabelClass}>
-        {label}
-      </span>
-      {description !== undefined && <p className={repeaterDescriptionClass}>{description}</p>}
+      <LabelWithTip tip={help.tip}>
+        <span id={labelId} className={repeaterLabelClass}>
+          {label}
+        </span>
+      </LabelWithTip>
+      {help.below !== undefined && <p className={repeaterDescriptionClass}>{help.below}</p>}
       {items.length === 0 ? (
         <p className={repeaterEmptyClass}>{emptyText}</p>
       ) : (

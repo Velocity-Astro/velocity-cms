@@ -1,5 +1,6 @@
 import { useId } from 'react';
 import { Switch as AriaSwitch } from 'react-aria-components';
+import { LabelWithTip, useFieldHelp } from '../InfoTip/index.js';
 import { switchClass, switchDescriptionClass, switchFieldClass, switchHiddenLabelClass, switchThumbClass, switchTrackClass } from './Switch.variants.js';
 
 export interface SwitchProps {
@@ -19,11 +20,13 @@ export interface SwitchProps {
 /** A setting that is on or off, and takes effect at once. */
 export function Switch({ label, description, isLabelHidden = false, isSelected, defaultSelected, onChange, isDisabled = false, name }: SwitchProps) {
   const descriptionId = useId();
+  const help = useFieldHelp(label, description);
+  const below = help.below;
   const control = (
     <AriaSwitch
       className={switchClass}
       isDisabled={isDisabled}
-      {...(description !== undefined && { 'aria-describedby': descriptionId })}
+      {...(below !== undefined && { 'aria-describedby': descriptionId })}
       {...(isSelected !== undefined && { isSelected })}
       {...(defaultSelected !== undefined && { defaultSelected })}
       {...(onChange && { onChange })}
@@ -35,12 +38,12 @@ export function Switch({ label, description, isLabelHidden = false, isSelected, 
       {isLabelHidden ? <span className={switchHiddenLabelClass}>{label}</span> : label}
     </AriaSwitch>
   );
-  if (description === undefined) return control;
+  if (below === undefined) return <LabelWithTip tip={help.tip}>{control}</LabelWithTip>;
   return (
     <div className={switchFieldClass}>
       {control}
       <p id={descriptionId} className={switchDescriptionClass}>
-        {description}
+        {below}
       </p>
     </div>
   );

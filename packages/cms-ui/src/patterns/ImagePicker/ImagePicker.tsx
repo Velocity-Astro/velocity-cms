@@ -26,6 +26,7 @@ import {
   imagePickerUploadErrorClass,
   imagePickerUploadHintClass,
 } from './ImagePicker.variants.js';
+import { LabelWithTip, useFieldHelp } from '../../components/InfoTip/index.js';
 
 export interface PickableImage {
   /** What is stored when the image is chosen, and what it is called on screen. */
@@ -111,6 +112,7 @@ export function ImagePicker({
   window: held,
   search,
 }: ImagePickerProps) {
+  const help = useFieldHelp(label, description);
   const [query, setQuery] = useState('');
   const words = query.trim().toLowerCase();
   const found = words === '' ? images : images.filter((image) => image.name.toLowerCase().includes(words));
@@ -188,14 +190,16 @@ export function ImagePicker({
 
   return (
     <div role="group" aria-labelledby={labelId} className={imagePickerClass}>
-      <span id={labelId} className={imagePickerLabelVariants({ isLabelHidden })}>
-        {label}
-        {isRequired && (
-          <span aria-hidden="true" className={imagePickerRequiredMarkClass}>
-            {' *'}
-          </span>
-        )}
-      </span>
+      <LabelWithTip tip={help.tip}>
+        <span id={labelId} className={imagePickerLabelVariants({ isLabelHidden })}>
+          {label}
+          {isRequired && (
+            <span aria-hidden="true" className={imagePickerRequiredMarkClass}>
+              {' *'}
+            </span>
+          )}
+        </span>
+      </LabelWithTip>
       <div className={imagePickerRowClass}>
         {chosen ? (
           <img src={chosen.url} alt="" loading="lazy" className={imagePickerThumbClass} />
@@ -209,7 +213,7 @@ export function ImagePicker({
           {value === null ? chooseLabel : changeLabel}
         </Button>
       </div>
-      {description !== undefined && <p className={imagePickerDescriptionClass}>{description}</p>}
+      {help.below !== undefined && <p className={imagePickerDescriptionClass}>{help.below}</p>}
       {errorMessage !== undefined && <p className={imagePickerErrorClass}>{errorMessage}</p>}
       {choosing}
     </div>

@@ -148,6 +148,7 @@ export const sales = definePlugin({
       help: { en: 'Left off, a sale moves the buyer’s open deal to the first won stage, worth at least what they paid.' },
     },
   ],
+  settingsSections: [{ key: 'buyers', label: { en: 'Buyers' }, fields: ['keepOutOfContacts', 'leaveDeals'] }],
   secrets: [
     {
       key: SIGNING_SECRET,
@@ -156,8 +157,9 @@ export const sales = definePlugin({
     },
     {
       key: API_SECRET,
-      label: { en: 'Google Analytics Measurement Protocol API secret' },
-      help: { en: 'Optional: sales go to Google Analytics as purchases. In Google Analytics: Admin, Data streams, your stream, Measurement Protocol API secrets, Create. Sales go to the measurement ID saved in the Analytics plugin.' },
+      label: { en: 'Measurement Protocol secret' },
+      help: { en: 'Sends each sale to Google Analytics as a purchase, to the measurement ID saved in the Analytics plugin. In Google Analytics: Admin, Data streams, your stream, Measurement Protocol API secrets, Create.' },
+      optional: true,
     },
   ],
   editor: `const editor = ${salesEditor.toString()};\nexport default (api) => editor(api);\n`,

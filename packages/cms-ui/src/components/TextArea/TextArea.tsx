@@ -1,5 +1,6 @@
 import { FieldError, Label, Text, TextArea as AriaTextArea, TextField as AriaTextField } from 'react-aria-components';
 import { fieldDescriptionClass, fieldErrorClass, fieldHiddenLabelClass, fieldLabelClass, fieldRequiredMarkClass } from '../field.js';
+import { LabelWithTip, useFieldHelp } from '../InfoTip/index.js';
 import { textAreaDefaultRows, textAreaInputClass, textAreaVariants, type TextAreaVariants } from './TextArea.variants.js';
 
 export interface TextAreaProps extends TextAreaVariants {
@@ -43,6 +44,7 @@ export function TextArea({
   isReadOnly = false,
   width,
 }: TextAreaProps) {
+  const help = useFieldHelp(label, description);
   return (
     <AriaTextField
       className={textAreaVariants({ width })}
@@ -55,18 +57,20 @@ export function TextArea({
       {...(onChange && { onChange })}
       {...(name !== undefined && { name })}
     >
-      <Label className={isLabelHidden ? fieldHiddenLabelClass : fieldLabelClass}>
-        {label}
-        {isRequired && (
-          <span aria-hidden className={fieldRequiredMarkClass}>
-            {' *'}
-          </span>
-        )}
-      </Label>
+      <LabelWithTip tip={help.tip}>
+        <Label className={isLabelHidden ? fieldHiddenLabelClass : fieldLabelClass}>
+          {label}
+          {isRequired && (
+            <span aria-hidden className={fieldRequiredMarkClass}>
+              {' *'}
+            </span>
+          )}
+        </Label>
+      </LabelWithTip>
       <AriaTextArea className={textAreaInputClass} rows={rows} {...(placeholder !== undefined && { placeholder })} />
-      {description !== undefined && (
+      {help.below !== undefined && (
         <Text slot="description" className={fieldDescriptionClass}>
-          {description}
+          {help.below}
         </Text>
       )}
       <FieldError className={fieldErrorClass}>{errorMessage}</FieldError>

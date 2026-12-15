@@ -65,7 +65,16 @@
       "group": "Forms",
       "description": "One line of text, with its label, help and error.",
       "example": "<TextField label=\"Title\" isRequired errorMessage={errors.title} />",
-      "uses": []
+      "uses": ["InfoTip"]
+    },
+    {
+      "name": "CopyField",
+      "layer": "component",
+      "group": "Forms",
+      "description": "A value to take elsewhere, such as an address to give another service or a line of code: read-only, cut short where long, with a button that copies it whole.",
+      "example": "<CopyField label=\"Webhook address\" value={address} copyLabel=\"Copy\" copiedLabel=\"Copied\" look=\"code\" />",
+      "useInstead": "TextField for anything typed.",
+      "uses": ["Button", "InfoTip"]
     },
     {
       "name": "Grid",
@@ -111,7 +120,7 @@
       "description": "A colour, typed as a hex colour or chosen in an area of shades and a slider of hues, or from suggested ones.",
       "example": "<ColorPicker label=\"Brand colour\" pickLabel=\"Choose a colour\" hueLabel=\"Hue\" value={colour} onChange={setColour} />",
       "useInstead": "Segmented with swatches for a choice among a template's named looks.",
-      "uses": []
+      "uses": ["InfoTip"]
     },
     {
       "name": "Select",
@@ -120,7 +129,7 @@
       "description": "One choice from a list, with its label, help and error.",
       "example": "<Select label=\"Status\" options={options} value={status} onChange={setStatus} />",
       "useInstead": "Menu for a list of actions.",
-      "uses": []
+      "uses": ["InfoTip"]
     },
     {
       "name": "Tooltip",
@@ -128,6 +137,15 @@
       "group": "Overlays",
       "description": "A short hint shown when a control is hovered or focused.",
       "example": "<Tooltip content=\"Saves without publishing\"><Button>Save draft</Button></Tooltip>",
+      "uses": []
+    },
+    {
+      "name": "InfoTip",
+      "layer": "component",
+      "group": "Overlays",
+      "description": "Help that waits beside a label until it is asked for: an (i) button that opens a few sentences or numbered steps. Inside FieldHelp, every field's help becomes one.",
+      "example": "<InfoTip label=\"About the signing secret\" title=\"Where to find it\" steps={steps} />",
+      "useInstead": "Tooltip for a hint on a button; a field's own description where everyone must read it.",
       "uses": []
     },
     {
@@ -268,6 +286,15 @@
       "uses": []
     },
     {
+      "name": "StatusList",
+      "layer": "component",
+      "group": "Data",
+      "description": "How a few things stand at a glance: a coloured dot, what it is and where it stands, in a few words each. The top of a settings panel.",
+      "example": "<StatusList label=\"Status\" items={[{ id: 'orders', label: 'Orders', value: 'Receiving', tone: 'success' }]} />",
+      "useInstead": "Text for advice; Table for records.",
+      "uses": []
+    },
+    {
       "name": "Card",
       "layer": "component",
       "group": "Layout",
@@ -283,7 +310,7 @@
       "description": "A list a person builds: add an item, fill it in, put the items in order, take one out.",
       "example": "<Repeater label=\"Photos\" items={items} emptyText=\"No photos yet\" addLabel=\"Add photo\" onAdd={add} onRemove={remove} onMove={move} removeLabel={…} moveUpLabel={…} moveDownLabel={…} />",
       "useInstead": "Select or Checkbox to choose from a fixed set; Table for rows nobody edits.",
-      "uses": ["Button", "IconButton"]
+      "uses": ["Button", "IconButton", "InfoTip"]
     },
     {
       "name": "SectionList",
@@ -292,7 +319,25 @@
       "description": "Sections of different kinds in an order a person chooses. Each opens to show its own fields, and has a menu of what else can be done with it.",
       "example": "<SectionList label=\"Sections\" items={items} openIds={open} onOpenChange={toggle} emptyText=\"No sections yet\" addLabel=\"Add section\" onAdd={pick} onMove={move} onAction={act} moveUpLabel={…} moveDownLabel={…} moreLabel={…} dragLabel={…} />",
       "useInstead": "Repeater for several of the same small thing; Tabs to switch between views of one thing.",
-      "uses": ["Button", "IconButton", "Menu", "Tag"]
+      "uses": ["Button", "IconButton", "InfoTip", "Menu", "Tag"]
+    },
+    {
+      "name": "SettingsList",
+      "layer": "pattern",
+      "group": "Settings",
+      "description": "Rows in one frame split by hairlines, each a SettingsRow: what it is, its state or action at the end, and room under it for a field that opens.",
+      "example": "<SettingsList><SettingsRow icon={KeyRound} label=\"API key\" end={<Tag tone=\"success\">Saved</Tag>} /></SettingsList>",
+      "useInstead": "Table for many records; fields straight in a SettingsSection.",
+      "uses": []
+    },
+    {
+      "name": "SettingsSection",
+      "layer": "pattern",
+      "group": "Settings",
+      "description": "One group of a panel of settings: a short heading, at most one line under it, and the settings. SettingsStack spaces the groups.",
+      "example": "<SettingsSection title=\"Keys\" caption=\"Sealed when saved.\">…</SettingsSection>",
+      "useInstead": "Fieldset for fields that belong together inside a form.",
+      "uses": []
     },
     {
       "name": "Board",
@@ -346,7 +391,7 @@
       "description": "Shows the image a field holds and lets a person choose another from the site's images, or upload a new one, in a window.",
       "example": "<ImagePicker label=\"Cover photo\" value={photo} images={images} onChange={setPhoto} chooseLabel=\"Choose a photo\" changeLabel=\"Change\" noneText=\"No photo chosen\" dialogTitle=\"Choose a photo\" closeLabel=\"Close\" emptyText=\"No photos yet\" />",
       "useInstead": "Select to choose from a short list of words.",
-      "uses": ["Button", "Dialog", "SearchField"]
+      "uses": ["Button", "Dialog", "InfoTip", "SearchField"]
     },
     {
       "name": "PageBody",
@@ -418,7 +463,7 @@
       "description": "Several lines of plain text, with its label, help and error.",
       "example": "<TextArea label=\"Summary\" value={summary} onChange={setSummary} />",
       "useInstead": "TextField for one line.",
-      "uses": []
+      "uses": ["InfoTip"]
     },
     {
       "name": "Switch",
@@ -427,7 +472,7 @@
       "description": "A setting that is on or off, and takes effect at once.",
       "example": "<Switch label=\"Show on homepage\" isSelected={featured} onChange={setFeatured} />",
       "useInstead": "Checkbox for a choice saved later with a form.",
-      "uses": []
+      "uses": ["InfoTip"]
     },
     {
       "name": "Toast",
@@ -571,7 +616,7 @@
       "description": "A number, written in the person's own format, with its label, help and error.",
       "example": "<NumberField label=\"Price\" value={price} onChange={setPrice} minValue={0} />",
       "useInstead": "TextField for numbers that are really names, such as a postcode.",
-      "uses": []
+      "uses": ["InfoTip"]
     },
     {
       "name": "DateField",
@@ -579,7 +624,7 @@
       "group": "Forms",
       "description": "A calendar date, typed in the order the person's language writes it.",
       "example": "<DateField label=\"Listed on\" value={listedOn} onChange={setListedOn} />",
-      "uses": []
+      "uses": ["InfoTip"]
     },
     {
       "name": "Spotlight",
@@ -606,7 +651,7 @@
       "description": "Several fields that belong together, under one name.",
       "example": "<Fieldset legend=\"Address\">\n  <TextField label=\"City\" />\n</Fieldset>",
       "useInstead": "Heading over a Stack to split a long form into sections.",
-      "uses": []
+      "uses": ["InfoTip"]
     },
     {
       "name": "Logo",
@@ -623,7 +668,7 @@
       "description": "A few choices in a row, one always chosen: a filter over a list, or a language.",
       "example": "<Segmented label=\"Show\" options={options} selected={filter} onChange={setFilter} />",
       "useInstead": "Tabs with empty panels to filter a list.",
-      "uses": ["Tooltip"]
+      "uses": ["InfoTip", "Tooltip"]
     },
     {
       "name": "SearchField",

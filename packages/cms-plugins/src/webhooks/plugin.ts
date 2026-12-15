@@ -106,7 +106,8 @@ export const webhooks = definePlugin({
     {
       key: 'signingSecret',
       label: { en: 'Signing secret' },
-      help: { en: 'Optional. With one saved, every message carries an X-Velocity-Signature header (sha256= and the HMAC of the body), so the other side can check it came from this site.' },
+      optional: true,
+      help: { en: 'With one saved, every message carries an X-Velocity-Signature header (sha256= and the HMAC of the body), so the other side can check it came from this site.' },
     },
   ],
   setup(cms) {

@@ -19,6 +19,7 @@ import {
   type Color,
 } from 'react-aria-components';
 import { fieldDescriptionClass, fieldErrorClass, fieldHiddenLabelClass, fieldLabelClass, fieldRequiredMarkClass } from '../field.js';
+import { LabelWithTip, useFieldHelp } from '../InfoTip/index.js';
 import {
   colorPickerAreaClass,
   colorPickerDialogClass,
@@ -97,6 +98,7 @@ export function ColorPicker({
   isDisabled = false,
   width,
 }: ColorPickerProps) {
+  const help = useFieldHelp(label, description);
   const colour = colourOf(value);
   const shown = colour ?? parseColor(START);
   const give = (next: Color | null) => onChange(next === null ? undefined : next.toString('hex').toLowerCase());
@@ -110,14 +112,16 @@ export function ColorPicker({
       isDisabled={isDisabled}
       isInvalid={errorMessage !== undefined}
     >
-      <Label className={isLabelHidden ? fieldHiddenLabelClass : fieldLabelClass}>
-        {label}
-        {isRequired && (
-          <span aria-hidden className={fieldRequiredMarkClass}>
-            {' *'}
-          </span>
-        )}
-      </Label>
+      <LabelWithTip tip={help.tip}>
+        <Label className={isLabelHidden ? fieldHiddenLabelClass : fieldLabelClass}>
+          {label}
+          {isRequired && (
+            <span aria-hidden className={fieldRequiredMarkClass}>
+              {' *'}
+            </span>
+          )}
+        </Label>
+      </LabelWithTip>
       <div className={colorPickerRowClass}>
         <DialogTrigger>
           <AriaButton aria-label={pickLabel} isDisabled={isDisabled} className={colorPickerSwatchButtonClass}>
@@ -153,9 +157,9 @@ export function ColorPicker({
         </DialogTrigger>
         <Input className={colorPickerInputClass} />
       </div>
-      {description !== undefined && (
+      {help.below !== undefined && (
         <Text slot="description" className={fieldDescriptionClass}>
-          {description}
+          {help.below}
         </Text>
       )}
       <FieldError className={fieldErrorClass}>{errorMessage}</FieldError>

@@ -15,7 +15,7 @@ export function analyticsEditor({ React, ui, client, links, register }: PluginEd
   const h = React.createElement;
   /** What a part of this file draws. */
   type ReactNode = ReturnType<typeof h> | null;
-  const { BarChart, Button, Card, ConfirmDialog, DonutChart, EmptyState, Grid, Heading, Inline, Link, Segmented, Select, Skeleton, SkeletonGroup, Stack, Stat, Table, Tag, Text, TextField, TrendChart } = ui;
+  const { BarChart, Button, Card, ConfirmDialog, DonutChart, EmptyState, Grid, Heading, Inline, Link, Segmented, Select, SettingsList, SettingsRow, SettingsSection, Skeleton, SkeletonGroup, Stack, Stat, Table, Tag, Text, TextField, TrendChart } = ui;
   const SCREEN = 'overview';
   const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -547,46 +547,42 @@ export function analyticsEditor({ React, ui, client, links, register }: PluginEd
       );
     };
     const missing = status.missing.map((part) => (part === 'analytics' ? 'Google Analytics' : 'Search Console'));
-    return h(Card, {
-      title: 'Google connection',
-      description: `Connected as ${status.email ?? 'a Google account'}${status.connectedAt ? ` since ${new Date(status.connectedAt).toLocaleDateString()}` : ''}.`,
-      footer: h(Inline, {
-        gap: 2,
-        wrap: true,
-        children: [
-          h(Link, { key: 'choose', href: `${links.screen(SCREEN)}?change=sources`, children: 'Change property or site' }),
-          h(Link, { key: 'client', href: `${links.screen(SCREEN)}?change=client`, children: 'Change the OAuth client' }),
-          h(Button, { key: 'disconnect', variant: 'ghost', size: 'sm', onPress: () => setAsking(true), children: 'Disconnect Google' }),
-          h(ConfirmDialog, {
-            key: 'ask',
-            isOpen: isAsking,
-            onOpenChange: setAsking,
-            title: 'Disconnect Google?',
-            confirmLabel: 'Disconnect',
-            cancelLabel: 'Keep it',
-            tone: 'danger',
-            isPending,
-            onConfirm: disconnect,
-            children: 'Home and this screen stop showing visitors and search until an owner connects Google again. The OAuth client stays saved, so connecting again is one button.',
-          }),
-        ],
-      }),
-      children: h(Stack, {
-        gap: 2,
-        children: [
-          h(Inline, { key: 'property', gap: 2, wrap: true, children: [h(Text, { key: 'label', size: 'sm', tone: 'muted', children: 'Analytics property' }), h(Text, { key: 'value', size: 'sm', weight: 'medium', children: status.property?.name ?? 'None' })] }),
-          h(Inline, { key: 'site', gap: 2, wrap: true, children: [h(Text, { key: 'label', size: 'sm', tone: 'muted', children: 'Search Console site' }), h(Text, { key: 'value', size: 'sm', weight: 'medium', children: status.site?.url ?? 'None' })] }),
-          missing.length > 0 &&
-            h(Inline, {
-              key: 'missing',
-              gap: 2,
-              children: [
-                h(Tag, { key: 'tag', tone: 'warning', children: 'Not allowed' }),
-                h(Text, { key: 'words', size: 'sm', children: `${missing.join(' and ')} was not ticked on Google's page. Disconnect and connect again, and allow it.` }),
+    const since = status.connectedAt ? new Date(status.connectedAt).toLocaleDateString() : undefined;
+    return h(SettingsSection, {
+      title: 'Google',
+      caption: 'Visitors and searches on Home and the Analytics screen.',
+      children: [
+        h(SettingsList, {
+          key: 'rows',
+          children: [
+            h(SettingsRow, {
+              key: 'account',
+              label: status.email ?? 'Google account',
+              ...(since !== undefined && { meta: `since ${since}` }),
+              end: [
+                h(Tag, { key: 'tag', tone: missing.length > 0 ? 'warning' : 'success', children: missing.length > 0 ? 'Not all allowed' : 'Connected' }),
+                h(Button, { key: 'disconnect', variant: 'ghost', size: 'sm', onPress: () => setAsking(true), children: 'Disconnect' }),
               ],
             }),
-        ],
-      }),
+            h(SettingsRow, { key: 'property', label: 'Analytics property', meta: status.property?.name ?? 'None', end: h(Link, { href: `${links.screen(SCREEN)}?change=sources`, children: 'Change' }) }),
+            h(SettingsRow, { key: 'site', label: 'Search Console site', meta: status.site?.url ?? 'None' }),
+            h(SettingsRow, { key: 'client', label: 'OAuth client', end: h(Link, { href: `${links.screen(SCREEN)}?change=client`, children: 'Change' }) }),
+          ],
+        }),
+        missing.length > 0 && h(Text, { key: 'missing', size: 'sm', tone: 'muted', children: `${missing.join(' and ')} was not allowed on Google's page. Disconnect, connect again and allow it.` }),
+        h(ConfirmDialog, {
+          key: 'ask',
+          isOpen: isAsking,
+          onOpenChange: setAsking,
+          title: 'Disconnect Google?',
+          confirmLabel: 'Disconnect',
+          cancelLabel: 'Keep it',
+          tone: 'danger',
+          isPending,
+          onConfirm: disconnect,
+          children: 'Home and the Analytics screen stop showing visitors and search until an owner connects Google again. The OAuth client stays saved, so connecting again is one button.',
+        }),
+      ],
     });
   }
 
@@ -602,10 +598,16 @@ export function analyticsEditor({ React, ui, client, links, register }: PluginEd
     if (current === null) return loaded.status === 'failed' ? failedPart('The Google connection could not be read', loaded.message, () => reload({})) : loading('Loading the Google connection', 2);
     if (!current.canManage) return null;
     if (!current.isConnected) {
-      return h(Card, {
-        title: 'Google connection',
-        description: current.problem ?? 'Connect Google Analytics and Search Console to see visitors and searches on Home and the Analytics screen.',
-        actions: h(Link, { href: links.screen(SCREEN), children: current.problem !== undefined ? 'Connect again' : 'Connect Google' }),
+      return h(SettingsSection, {
+        title: 'Google',
+        caption: 'Visitors and searches on Home and the Analytics screen.',
+        children: h(SettingsList, {
+          children: h(SettingsRow, {
+            label: 'Google account',
+            ...(current.problem !== undefined && { meta: current.problem }),
+            end: h(Link, { href: links.screen(SCREEN), children: current.problem !== undefined ? 'Connect again' : 'Connect Google' }),
+          }),
+        }),
       });
     }
     return h(ConnectionCard, { status: current, onChange: setShown });

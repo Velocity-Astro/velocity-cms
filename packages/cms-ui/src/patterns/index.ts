@@ -12,6 +12,8 @@ export * from './MediaGrid/index.js';
 export * from './OptionPicker/index.js';
 export * from './Board/index.js';
 export * from './SectionList/index.js';
+export * from './SettingsList/index.js';
+export * from './SettingsSection/index.js';
 export * from './PagePreview/index.js';
 export * from './Workbench/index.js';
 export * from './CommandPalette/index.js';

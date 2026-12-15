@@ -1,6 +1,7 @@
 import { parseDate } from '@internationalized/date';
 import { DateField as AriaDateField, DateInput, DateSegment, FieldError, Label, Text } from 'react-aria-components';
 import { fieldDescriptionClass, fieldErrorClass, fieldHiddenLabelClass, fieldLabelClass, fieldRequiredMarkClass } from '../field.js';
+import { LabelWithTip, useFieldHelp } from '../InfoTip/index.js';
 import { dateFieldVariants, dateInputClass, dateSegmentClass, type DateFieldVariants } from './DateField.variants.js';
 
 export interface DateFieldProps extends DateFieldVariants {
@@ -51,6 +52,7 @@ export function DateField({
   isReadOnly = false,
   width,
 }: DateFieldProps) {
+  const help = useFieldHelp(label, description);
   const initial = defaultValue === undefined ? null : toCalendarDate(defaultValue);
   return (
     <AriaDateField
@@ -64,18 +66,20 @@ export function DateField({
       {...(onChange && { onChange: (next) => onChange(next ? next.toString() : null) })}
       {...(name !== undefined && { name })}
     >
-      <Label className={isLabelHidden ? fieldHiddenLabelClass : fieldLabelClass}>
-        {label}
-        {isRequired && (
-          <span aria-hidden className={fieldRequiredMarkClass}>
-            {' *'}
-          </span>
-        )}
-      </Label>
+      <LabelWithTip tip={help.tip}>
+        <Label className={isLabelHidden ? fieldHiddenLabelClass : fieldLabelClass}>
+          {label}
+          {isRequired && (
+            <span aria-hidden className={fieldRequiredMarkClass}>
+              {' *'}
+            </span>
+          )}
+        </Label>
+      </LabelWithTip>
       <DateInput className={dateInputClass}>{(segment) => <DateSegment segment={segment} className={dateSegmentClass} />}</DateInput>
-      {description !== undefined && (
+      {help.below !== undefined && (
         <Text slot="description" className={fieldDescriptionClass}>
-          {description}
+          {help.below}
         </Text>
       )}
       <FieldError className={fieldErrorClass}>{errorMessage}</FieldError>

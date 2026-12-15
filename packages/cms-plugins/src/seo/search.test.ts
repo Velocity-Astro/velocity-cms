@@ -305,12 +305,12 @@ describe('the SEO plugin with Google connected under Analytics', () => {
   it('tells the owner in the settings that Google already verified the site, and folds the code away', async () => {
     let settings = await cms.plugins.settings(owner, 'seo');
     expect(settings.notes?.['googleVerification']).toBeUndefined();
-    expect(settings.notes?.['descriptionField']?.note).toContain('Listings: "Description" (description)');
+    expect(settings.notes?.['descriptionField']?.note).toContain('Listings use “Description”');
     expect(settings.notes?.['aiModel']).toMatchObject({ folded: true, note: expect.stringContaining('claude-opus-5-5') });
     await connectGoogle();
     settings = await cms.plugins.settings(owner, 'seo');
     expect(settings.notes?.['googleVerification']).toEqual({ note: expect.stringContaining('Search Console lists sc-domain:example.com as verified'), folded: true });
-    expect(settings.notes?.['bingVerification']).toMatchObject({ folded: true, note: expect.stringContaining('Import from Google Search Console') });
+    expect(settings.notes?.['bingVerification']).toMatchObject({ folded: true, note: expect.stringContaining('can import the site from Search Console') });
   });
 
   it('keeps what the share image shows for each page, and puts it in the page\'s head', async () => {

@@ -1,5 +1,6 @@
 import type { PluginSecretInfo } from '@velocity-astro/cms-core';
-import { Button, Fieldset, Inline, Stack, Text, TextField, toast } from '@velocity-astro/cms-ui';
+import { Button, IconButton, InfoTip, Inline, Menu, SettingsList, SettingsRow, SettingsSection, Tag, TextField, toast } from '@velocity-astro/cms-ui';
+import { Ellipsis, KeyRound, Lock, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { AdminRequestError } from '../../client/errors.js';
 import { useSetPluginSecret } from '../../client/queries.js';
@@ -8,14 +9,18 @@ import { useLocale, useMessages } from '../../messages/messages-context.js';
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-/** One key or password: a field to type it in until it is saved, then only the word that it is. */
+/**
+ * One key or password, as a row: Saved, with a menu to replace or remove it, or a button that
+ * opens a field to type it in. What was typed is never drawn again once it is saved.
+ */
 function PluginSecret({ plugin, secret }: { readonly plugin: string; readonly secret: PluginSecretInfo }) {
   const messages = useMessages();
   const locale = useLocale();
   const label = localized(secret.label, locale);
+  const help = secret.help !== undefined ? localized(secret.help, locale) : undefined;
   const set = useSetPluginSecret(plugin);
   const [typed, setTyped] = useState('');
-  const [replacing, setReplacing] = useState(false);
+  const [isTyping, setTyping] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
   const send = (value: string | null) => {
@@ -24,9 +29,8 @@ function PluginSecret({ plugin, secret }: { readonly plugin: string; readonly se
       { key: secret.key, value },
       {
         onSuccess: () => {
-          // What was typed is not kept on the screen once it is saved.
           setTyped('');
-          setReplacing(false);
+          setTyping(false);
           toast({ title: value === null ? messages.plugins.secretWasRemoved(label) : messages.plugins.secretWasSaved(label), tone: 'success' });
         },
         onError: (error) => {
@@ -37,63 +41,63 @@ function PluginSecret({ plugin, secret }: { readonly plugin: string; readonly se
       },
     );
   };
+  const stop = () => {
+    setTyped('');
+    setProblem(null);
+    setTyping(false);
+  };
 
-  if (secret.isSet && !replacing) {
-    return (
-      <Stack gap={2}>
-        <Text weight="semibold">{label}</Text>
-        {secret.help !== undefined && (
-          <Text size="sm" tone="muted">
-            {localized(secret.help, locale)}
-          </Text>
-        )}
-        <Text tone="secondary">{messages.plugins.secretSaved}</Text>
-        <Inline gap={3}>
-          <Button variant="secondary" size="sm" onPress={() => setReplacing(true)}>
-            {messages.plugins.secretReplace(label)}
-          </Button>
-          <Button variant="ghost" size="sm" isPending={set.isPending} onPress={() => send(null)}>
-            {messages.plugins.secretRemove(label)}
+  const end = isTyping ? (
+    <Button variant="ghost" size="sm" onPress={stop}>
+      {messages.plugins.secretKeep}
+    </Button>
+  ) : secret.isSet ? (
+    <>
+      <Tag tone="success" icon={Lock}>
+        {messages.plugins.secretSaved}
+      </Tag>
+      <Menu
+        trigger={<IconButton label={messages.plugins.secretMore(label)} icon={Ellipsis} size="sm" />}
+        actions={[
+          { id: 'replace', label: messages.plugins.secretReplace },
+          { id: 'remove', label: messages.plugins.secretRemove, tone: 'danger' },
+        ]}
+        onAction={(id) => (id === 'replace' ? setTyping(true) : send(null))}
+      />
+    </>
+  ) : (
+    <>
+      {secret.optional === true && <Tag>{messages.plugins.secretOptional}</Tag>}
+      <Button variant="secondary" size="sm" icon={Plus} onPress={() => setTyping(true)}>
+        {messages.plugins.secretAdd}
+      </Button>
+    </>
+  );
+
+  return (
+    <SettingsRow icon={KeyRound} label={label} {...(help !== undefined && { tip: <InfoTip label={messages.plugins.aboutSetting(label)} content={help} /> })} end={end}>
+      {isTyping && (
+        <Inline gap={2} align="start">
+          <TextField label={label} isLabelHidden type="password" autoComplete="off" autoFocus value={typed} onChange={setTyped} {...(problem !== null && { errorMessage: problem })} />
+          <Button isPending={set.isPending} isDisabled={typed.trim() === ''} onPress={() => send(typed)}>
+            {messages.plugins.secretSave}
           </Button>
         </Inline>
-      </Stack>
-    );
-  }
-  return (
-    <Stack gap={2}>
-      <TextField
-        label={label}
-        type="password"
-        autoComplete="off"
-        value={typed}
-        onChange={setTyped}
-        {...(secret.help !== undefined && { description: localized(secret.help, locale) })}
-        {...(problem !== null && { errorMessage: problem })}
-      />
-      <Inline gap={3}>
-        <Button variant="secondary" size="sm" isPending={set.isPending} isDisabled={typed.trim() === ''} onPress={() => send(typed)}>
-          {messages.plugins.secretSave(label)}
-        </Button>
-        {secret.isSet && (
-          <Button variant="ghost" size="sm" onPress={() => setReplacing(false)}>
-            {messages.plugins.secretKeep}
-          </Button>
-        )}
-      </Inline>
-    </Stack>
+      )}
+    </SettingsRow>
   );
 }
 
-/** The keys and passwords a plugin asks for. Each is saved by itself, and never drawn again once it is. */
+/** The keys and passwords a plugin asks for, one row each. Each is saved by itself, apart from the settings. */
 export function PluginSecrets({ plugin, secrets }: { readonly plugin: string; readonly secrets: readonly PluginSecretInfo[] }) {
   const messages = useMessages();
   return (
-    <Fieldset legend={messages.plugins.secretsTitle} description={messages.plugins.secretsHelp}>
-      <Stack gap={4}>
+    <SettingsSection title={messages.plugins.secretsTitle} caption={messages.plugins.secretsHelp}>
+      <SettingsList>
         {secrets.map((secret) => (
           <PluginSecret key={secret.key} plugin={plugin} secret={secret} />
         ))}
-      </Stack>
-    </Fieldset>
+      </SettingsList>
+    </SettingsSection>
   );
 }

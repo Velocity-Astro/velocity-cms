@@ -160,7 +160,8 @@ it('chooses which answer fills a field the site added to contacts, among the fie
   await user.click(await within(await screen.findByRole('grid', { name: 'Forms' })).findByRole('row', { name: /Contact us/ }));
   await user.click(await screen.findByRole('button', { name: 'Settings' }));
   const dialog = within(await screen.findByRole('dialog', { name: 'Settings of Contact us' }));
-  await user.click(await dialog.findByRole('button', { name: /Field that fills a contact's "First question"/ }));
+  // The first of them also has an (i) with what the choice does.
+  await user.click(await dialog.findByRole('button', { name: /^(?!About).*Field that fills a contact's "First question"/ }));
   await user.click(await screen.findByRole('option', { name: 'Message' }));
   // The form has no number to fill a number with.
   await user.click(dialog.getByRole('button', { name: /Field that fills a contact's "Visits"/ }));

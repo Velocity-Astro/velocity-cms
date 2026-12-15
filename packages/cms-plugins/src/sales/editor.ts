@@ -15,7 +15,8 @@ import type { SalesAnswer, SalesCustomer, SalesImport, SalesStatus } from './plu
 export function salesEditor({ React, ui, client, links, register }: PluginEditorApi): void {
   const h = React.createElement;
   type ReactNode = ReturnType<typeof h> | null;
-  const { Button, Card, EmptyState, Grid, Inline, Link, Segmented, Select, Skeleton, SkeletonGroup, Stack, Stat, Table, Tag, Text, TextField, TrendChart } = ui;
+  const { Button, Card, CopyField, EmptyState, Grid, InfoTip, Inline, Link, Segmented, Select, SettingsList, SettingsRow, SettingsSection, SettingsStack, Skeleton, SkeletonGroup, Stack, Stat, StatusList, Table, Tag, Text, TrendChart } = ui;
+  type StatusItem = { id: string; label: string; value: string; tone: 'success' | 'warning' | 'danger' | 'neutral' };
   const SCREEN = 'overview';
   const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -331,14 +332,19 @@ export function salesEditor({ React, ui, client, links, register }: PluginEditor
   /* --- Settings ------------------------------------------------------------------- */
 
   /** Where each provider keeps its webhooks, and what to tick there. */
-  const STEPS: Readonly<Record<string, { readonly where: string; readonly link: string; readonly events: string }>> = {
+  const STEPS: Readonly<Record<string, { readonly steps: readonly string[]; readonly link: string }>> = {
     polar: {
-      where: 'In Polar: Settings, Webhooks, Add Endpoint. Paste this address as the URL, keep the format Raw, tick order.paid and order.refunded, and paste the endpoint’s secret (whsec_…) below.',
+      steps: [
+        'In Polar, open Settings, Webhooks, Add Endpoint.',
+        'Paste this address as the URL and keep the format Raw.',
+        'Tick order.paid and order.refunded.',
+        'Save, then add the endpoint’s secret (whsec_…) under Keys below.',
+      ],
       link: 'https://polar.sh/dashboard',
-      events: 'order.paid, order.refunded',
     },
   };
 
+  /** How sales are set up, in the plugin's settings window: where things stand, the webhook, and the checkout script. */
   function SettingsPanel(): ReactNode {
     const [loaded, reload] = useLoaded<SalesStatus>('/status');
     const [setting, setSetting] = React.useState<{ busy: boolean; problem?: string }>({ busy: false });
@@ -378,89 +384,90 @@ export function salesEditor({ React, ui, client, links, register }: PluginEditor
     if (loaded.status === 'failed') return failed('How sales are set up could not be read', loaded.message, reload);
     const status = loaded.value;
     const steps = STEPS[status.provider];
-    const line = (key: string, tone: 'success' | 'warning' | 'danger' | 'neutral', tag: string, words: string) =>
-      h(Inline, { key, gap: 2, align: 'start', children: [h(Tag, { key: 'tag', tone, children: tag }), h(Text, { key: 'words', size: 'sm', children: words })] });
-    const google =
-      !status.hasApiSecret
-        ? line('google', 'neutral', 'Optional', 'Paste a Measurement Protocol API secret below to send each sale to Google Analytics as a purchase.')
-        : status.measurementId === undefined
-          ? line('google', 'warning', 'Needed', status.isAnalyticsOn ? 'Save your Google Analytics measurement ID (G-…) in the Analytics plugin’s settings. Sales are sent to it.' : 'Activate the Analytics plugin and save your measurement ID (G-…) there. Sales are sent to it.')
-          : line('google', 'success', 'On', `Each sale also goes to Google Analytics, ${status.measurementId}.`);
-    return h(Stack, {
-      gap: 4,
+    const provider = status.providerLabel;
+    const orders: StatusItem =
+      status.problem !== undefined
+        ? { id: 'orders', label: `Orders from ${provider}`, value: status.problem.message, tone: 'danger' }
+        : !status.hasSigningSecret
+          ? { id: 'orders', label: `Orders from ${provider}`, value: status.provider === 'polar' ? 'Connect Polar, or add the signing secret' : 'Needs the signing secret', tone: 'warning' }
+          : status.last === undefined
+            ? { id: 'orders', label: `Orders from ${provider}`, value: 'Ready, none yet', tone: 'success' }
+            : { id: 'orders', label: `Orders from ${provider}`, value: `${plural(status.count, 'order', 'orders')}, last ${when.format(new Date(status.last.at))}`, tone: 'success' };
+    const google: StatusItem = !status.hasApiSecret
+      ? { id: 'google', label: 'Google Analytics', value: 'Off', tone: 'neutral' }
+      : status.measurementId === undefined
+        ? { id: 'google', label: 'Google Analytics', value: status.isAnalyticsOn ? 'Needs the measurement ID in Analytics' : 'Needs the Analytics plugin', tone: 'warning' }
+        : { id: 'google', label: 'Google Analytics', value: `On, ${status.measurementId}`, tone: 'success' };
+    const contacts: StatusItem = { id: 'contacts', label: 'Contacts', value: status.addsBuyers ? 'Buyers are added' : 'Off', tone: status.addsBuyers ? 'success' : 'neutral' };
+    const isPolarToConnect = status.provider === 'polar' && !status.hasSigningSecret;
+    return h(SettingsStack, {
       children: [
-        status.provider === 'polar' &&
-          !status.hasSigningSecret &&
-          h(Stack, {
-            key: 'connect',
-            gap: 2,
-            children: status.isConnected
-              ? [
-                  h(Text, { key: 'words', size: 'sm', children: `Polar is connected. The site can make the webhook there itself and keep its secret.` }),
-                  h(Inline, { key: 'go', gap: 2, children: [h(Button, { key: 'set', size: 'sm', isPending: setting.busy, onPress: setUpForMe, children: 'Set up the webhook in Polar' })] }),
-                  setting.problem !== undefined && h(Text, { key: 'problem', size: 'sm', tone: 'danger', children: setting.problem }),
-                ]
-              : [
-                  h(Text, { key: 'words', size: 'sm', children: 'Connect Polar under Settings, Connected accounts, and the site makes the webhook there itself: nothing to copy or paste.' }),
-                  h(Link, { key: 'open', href: links.accounts(), children: 'Connect Polar' }),
-                ],
-          }),
-        steps &&
-          !status.isSetUpForYou &&
-          h(Stack, {
-            key: 'hook',
-            gap: 2,
-            children: [
-              status.provider === 'polar' && !status.hasSigningSecret && h(Text, { key: 'or', size: 'sm', tone: 'muted', children: 'Or add the webhook by hand:' }),
-              status.address !== undefined && h(TextField, { key: 'address', label: `Address to give ${status.providerLabel}`, value: status.address, isReadOnly: true, description: steps.where }),
-              h(Link, { key: 'open', href: steps.link, opensInNewTab: true, children: `Open ${status.providerLabel}` }),
-            ],
-          }),
-        h(Stack, {
-          key: 'state',
-          gap: 2,
+        h(StatusList, { key: 'status', label: 'Status', items: [orders, google, contacts] }),
+        h(SettingsSection, {
+          key: 'hook',
+          title: provider,
+          caption: `${provider} tells the site about each sale through a webhook.`,
+          ...(steps &&
+            !status.isSetUpForYou && {
+              action: h(InfoTip, {
+                label: `How to add the webhook in ${provider}`,
+                title: 'Add the webhook by hand',
+                steps: steps.steps,
+                action: h(Link, { href: steps.link, opensInNewTab: true, children: `Open ${provider}` }),
+              }),
+            }),
           children: [
-            status.problem !== undefined
-              ? line('state', 'danger', 'Problem', status.problem.message)
-              : !status.hasSigningSecret
-                ? line('state', 'warning', 'Needed', status.provider === 'polar' ? 'Connect Polar, or paste the webhook’s signing secret below, so the site believes Polar.' : `Paste the webhook’s signing secret below, so the site believes ${status.providerLabel}.`)
-                : status.last === undefined
-                  ? line('state', 'success', 'Ready', status.isSetUpForYou ? `The webhook was made in ${status.providerLabel} through your connection. No order has come in yet.` : `No order has come in from ${status.providerLabel} yet.`)
-                  : line('state', 'success', 'Receiving', `${plural(status.count, 'order', 'orders')} so far. The last, ${status.last.kind === 'paid' ? 'a sale' : 'a refund'} of ${money(status.last.value, status.last.currency)}, ${when.format(new Date(status.last.at))}.`),
-            google,
-            line('contacts', status.addsBuyers ? 'success' : 'neutral', status.addsBuyers ? 'On' : 'Off', status.addsBuyers ? 'Buyers become contacts, with each purchase on their timeline.' : 'Buyers are kept out of Contacts.'),
+            isPolarToConnect &&
+              h(SettingsList, {
+                key: 'account',
+                children: h(SettingsRow, {
+                  label: 'Polar account',
+                  meta: status.isConnected ? 'Connected' : 'Sets up the webhook for you',
+                  end: status.isConnected
+                    ? h(Button, { size: 'sm', isPending: setting.busy, onPress: setUpForMe, children: 'Set up the webhook' })
+                    : h(Link, { href: links.accounts(), children: 'Connect Polar' }),
+                }),
+              }),
+            setting.problem !== undefined && h(Text, { key: 'problem', size: 'sm', tone: 'danger', children: setting.problem }),
+            status.isSetUpForYou && h(SettingsList, { key: 'made', children: h(SettingsRow, { label: 'Webhook', end: h(Tag, { tone: 'success', children: 'Set up for you' }) }) }),
+            steps && !status.isSetUpForYou && status.address !== undefined && h(CopyField, { key: 'address', label: 'Webhook address', value: status.address, look: 'code', copyLabel: 'Copy', copiedLabel: 'Copied' }),
           ],
         }),
         status.provider === 'polar' &&
-          h(Stack, {
+          h(SettingsSection, {
             key: 'past',
-            gap: 2,
+            title: 'Orders from before',
+            caption: status.isConnected ? 'Brings in every order Polar has. No deal moves and nothing goes to Google Analytics.' : 'Connect Polar to bring in orders made before sales were set up.',
             children: [
-              h(Text, { key: 'title', size: 'sm', weight: 'medium', children: 'Orders from before' }),
-              status.isConnected
-                ? h(Text, { key: 'words', size: 'sm', children: 'Bring in every order Polar has, so the Sales screen and each buyer’s contact show them too. Orders already here are left as they are. No deal is moved and nothing is sent to Google Analytics for them.' })
-                : h(Text, { key: 'words', size: 'sm', children: 'To bring in orders made before sales were set up, connect Polar under Settings, Connected accounts: by signing in, or by pasting an organization access token that may read orders.' }),
-              h(Inline, {
-                key: 'go',
-                gap: 2,
-                children: status.isConnected
-                  ? [h(Button, { key: 'import', size: 'sm', variant: 'secondary', isPending: past.busy, onPress: bringIn, children: 'Import past orders from Polar' })]
-                  : [h(Link, { key: 'open', href: links.accounts(), children: 'Connect Polar' })],
+              h(SettingsList, {
+                key: 'import',
+                children: h(SettingsRow, {
+                  label: 'Past orders',
+                  ...(past.busy && { meta: `${plural(past.added, 'order', 'orders')} so far…` }),
+                  end: status.isConnected
+                    ? h(Button, { size: 'sm', variant: 'secondary', isPending: past.busy, onPress: bringIn, children: 'Import from Polar' })
+                    : h(Link, { href: links.accounts(), children: 'Connect Polar' }),
+                }),
               }),
-              past.busy && h(Text, { key: 'busy', size: 'sm', tone: 'muted', children: `Reading Polar’s orders… ${plural(past.added, 'order', 'orders')} brought in so far.` }),
               past.done &&
-                line(
-                  'done',
-                  'success',
-                  'Done',
-                  past.added + past.refunded === 0
-                    ? 'Every order Polar has was here already.'
-                    : `${plural(past.added, 'order', 'orders')} brought in${past.refunded > 0 ? `, ${plural(past.refunded, 'refund', 'refunds')} taken` : ''}${status.addsBuyers ? '. Their buyers are being added to Contacts.' : '.'}`,
-                ),
+                h(Text, {
+                  key: 'done',
+                  size: 'sm',
+                  tone: 'muted',
+                  children:
+                    past.added + past.refunded === 0
+                      ? 'Every order Polar has was here already.'
+                      : `${plural(past.added, 'order', 'orders')} brought in${past.refunded > 0 ? `, ${plural(past.refunded, 'refund', 'refunds')} taken` : ''}${status.addsBuyers ? '. Their buyers are being added to Contacts.' : '.'}`,
+                }),
               past.problem !== undefined && h(Text, { key: 'problem', size: 'sm', tone: 'danger', children: past.problem }),
             ],
           }),
-        h(Text, { key: 'script', size: 'sm', tone: 'muted', children: 'To credit each sale to the visit that led to it, pages with buy buttons load the site’s checkout script: <script src="/cms-checkout.js" defer></script>.' }),
+        h(SettingsSection, {
+          key: 'script',
+          title: 'Checkout script',
+          caption: 'Add it to pages with buy buttons, so each sale is credited to its visit.',
+          children: h(CopyField, { label: 'Checkout script', isLabelHidden: true, value: '<script src="/cms-checkout.js" defer></script>', look: 'code', copyLabel: 'Copy', copiedLabel: 'Copied' }),
+        }),
       ],
     });
   }

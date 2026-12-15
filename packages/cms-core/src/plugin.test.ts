@@ -251,6 +251,26 @@ describe('a plugin\'s settings', () => {
     expect((await cms.plugins.settings(owner, 'seo')).values).toEqual({ [suffix]: ' | Lakeshore', [length]: 160 });
   });
 
+  it('hands the editor the groups a plugin puts its settings in, holding only settings it has', async () => {
+    await cms.plugins.load([
+      definePlugin({
+        name: 'seo',
+        apiVersion: 1,
+        label: { en: 'SEO' },
+        settings: [
+          { key: 'titleSuffix', type: 'text', label: { en: 'Title ending' } },
+          { key: 'maxLength', type: 'number', label: { en: 'Longest description' } },
+        ],
+        settingsSections: [{ key: 'search', label: { en: 'In search results' }, caption: { en: 'What a listing says.' }, fields: ['titleSuffix', 'gone'] }],
+        setup: () => undefined,
+      }),
+    ]);
+    const { sections, fields } = await cms.plugins.settings(owner, 'seo');
+    expect(sections).toEqual([{ key: 'search', label: { en: 'In search results' }, caption: { en: 'What a listing says.' }, fields: ['titleSuffix'] }]);
+    const [suffix] = fields.map((field) => field.id) as [string];
+    expect((await cms.plugins.saveSettings(owner, 'seo', { [suffix]: ' | Lakeshore' })).sections?.[0]?.fields).toEqual(['titleSuffix']);
+  });
+
   it('refuses settings that are not filled in correctly, naming the setting by key', async () => {
     await cms.plugins.load([seo()]);
     const { fields } = await cms.plugins.settings(owner, 'seo');
