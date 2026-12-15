@@ -6,6 +6,7 @@ Every package is released together under one version. While versions are `0.x`, 
 
 - **Bring in past orders from Polar.** With Polar connected under Settings, Connected accounts (by signing in, or by pasting an organization access token that may read orders), the Sales settings have "Import past orders from Polar": every order Polar has comes onto the Sales screen, and each buyer into Contacts with the sale on their timeline. Orders already here are left as they are, a refund Polar knows of is taken, and nothing is sent to Google Analytics or moves a deal for an order from before. The Sales plugin now asks Polar for `orders:read` too.
 - **A post to the Sales address with no signature no longer shows a problem.** Anyone can post to it: only a notice signed with another secret, like Polar's would be, is worth telling the owner about.
+- **The Sales card on Home is the whole width.** It shows revenue, orders, average order and refunds in one row, with the best sellers under them, so no empty space is left beside it.
 
 ## 0.1.0-beta.41
 

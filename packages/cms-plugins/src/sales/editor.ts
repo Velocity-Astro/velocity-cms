@@ -286,10 +286,12 @@ export function salesEditor({ React, ui, client, links, register }: PluginEditor
         children: [
           h(Grid, {
             key: 'figures',
-            columns: 2,
+            columns: 4,
             children: [
               h(Stat, { key: 'revenue', label: 'Revenue', value: money(report.totals.revenue, report.currency, true), change: changeOf(report.totals.revenue, report.before.revenue, 28) }),
               h(Stat, { key: 'orders', label: 'Orders', value: whole.format(report.totals.orders), change: changeOf(report.totals.orders, report.before.orders, 28) }),
+              h(Stat, { key: 'average', label: 'Average order', value: money(report.totals.average, report.currency, true), change: changeOf(report.totals.average, report.before.average, 28) }),
+              h(Stat, { key: 'refunds', label: 'Refunds', value: money(report.totals.refunded, report.currency, true), detail: report.totals.refunds === 0 ? 'None given back' : plural(report.totals.refunds, 'order', 'orders'), ...(report.totals.refunded > 0 && { change: changeOf(report.totals.refunded, report.before.refunded, 28, true) }) }),
             ],
           }),
           report.products.length > 0 ? h(React.Fragment, { key: 'products' }, productsTable(report, 3)) : h(React.Fragment, { key: 'products' }, quiet('Nothing was sold in the last 28 days.')),
@@ -464,7 +466,7 @@ export function salesEditor({ React, ui, client, links, register }: PluginEditor
   }
 
   register.screen({ id: SCREEN, label: 'Sales', description: 'Revenue, orders, top products and buyers, from your checkout.', place: 'main', icon: 'credit-card', Component: SalesScreen });
-  register.homeCard({ id: 'sales', size: 'half', Component: HomeCard });
+  register.homeCard({ id: 'sales', Component: HomeCard });
   register.contactPanel({ id: 'purchases', title: 'Purchases', Component: PurchasesPanel });
   register.settingsPanel({ id: 'setup', Component: SettingsPanel });
 }
