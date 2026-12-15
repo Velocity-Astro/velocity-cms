@@ -9,6 +9,7 @@
  * `?demo` signs in as a public demo's shared person, with the strip a demo shows across the top.
  * `?search` adds a stand-in for Google Search Console (`search-stand-in.ts`) and switches SEO on.
  * `?sales` switches Analytics and Sales on, with three months of orders from Polar (`sales-stand-in.ts`).
+ * `?catalogue` lists every plugin that comes with the CMS, each switched on, to see their settings side by side.
  * `?accounts` connects Polar under Settings, Connected accounts, as signing in there would (with `?sales`, before the orders).
  */
 import '@velocity-astro/cms-ui/styles.css';
@@ -20,7 +21,7 @@ import publishLogEditor from './publish-log-editor.js';
 import { searchStandIn } from './search-stand-in.js';
 import { fillSales } from './sales-stand-in.js';
 // Read from its source, so the preview needs no build of it.
-import { analytics, sales, seo } from '../../cms-plugins/src/index.js';
+import { analytics, catalogue, sales, seo } from '../../cms-plugins/src/index.js';
 import { AdminApp, type PluginEditorModule } from '../src/index.js';
 import type { Entry } from '@velocity-astro/cms-core';
 import { MemoryAdminClient, sampleBusiness, sampleBusinessType, sampleContentTypes, sampleEntries, sampleNavigation, sampleNavigationType, samplePage, samplePagesType, sampleUser } from '../src/testing/index.js';
@@ -82,8 +83,9 @@ const client = new MemoryAdminClient({
     // The SEO plugin that comes with the CMS, as every site has it: available until an owner activates it.
     seo,
     ...(options.has('search') ? [searchStandIn] : []),
-    ...(options.has('sales') ? [analytics, sales] : []),
-    { name: 'redirects', apiVersion: 1, label: { en: 'Redirects' }, description: { en: 'Send old addresses to new pages.' }, version: '0.1.0', permissions: ['entry:read', 'entry:write'], enabledByDefault: false, setup: () => undefined },
+    ...(options.has('sales') || options.has('catalogue') ? [analytics, sales] : []),
+    ...(options.has('catalogue') ? catalogue.filter((plugin) => ![seo, analytics, sales].includes(plugin)) : []),
+    ...(options.has('catalogue') ? [] : [{ name: 'redirects', apiVersion: 1, label: { en: 'Redirects' }, description: { en: 'Send old addresses to new pages.' }, version: '0.1.0', permissions: ['entry:read', 'entry:write'], enabledByDefault: false, setup: () => undefined }]),
     { name: 'forms', apiVersion: 2, label: { en: 'Forms' }, setup: () => undefined },
   ],
   contentTypes: [...sampleContentTypes, samplePagesType, sampleNavigationType, sampleBusinessType],
@@ -94,6 +96,7 @@ const client = new MemoryAdminClient({
 
 if (options.has('search')) await client.setPluginEnabled('seo', true);
 if (options.has('sales')) await fillSales(client);
+if (options.has('catalogue')) for (const plugin of catalogue) await client.setPluginEnabled(plugin.name, true).catch(() => undefined);
 if (options.has('accounts')) {
   // A sign-in that leaves the page would start the preview afresh: it is finished here instead.
   const { url } = await client.startAccount('polar');
@@ -130,7 +133,7 @@ createRoot(document.getElementById('root') as HTMLElement).render(
       pluginEditors={async (name) => {
         if (name === 'publish-log') return { default: publishLogEditor } as PluginEditorModule;
         // The text a site would serve at /plugins/seo.js, run as the module it is.
-        const shipped = [seo, analytics, sales].find((plugin) => plugin.name === name);
+        const shipped = catalogue.find((plugin) => plugin.name === name);
         if (shipped) return import(/* @vite-ignore */ URL.createObjectURL(new Blob([shipped.editor ?? ''], { type: 'text/javascript' }))) as Promise<PluginEditorModule>;
         throw new Error(`The preview has no editor file for "${name}".`);
       }}

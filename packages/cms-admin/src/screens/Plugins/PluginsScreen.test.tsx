@@ -102,8 +102,12 @@ it('draws a plugin\'s settings as a form, shows what the server says on each, an
   const user = userEvent.setup();
   const { client } = renderApp('/plugins', site({ plugins: [seo()] }));
   await user.click(await screen.findByRole('button', { name: 'Settings' }));
-  const dialog = within(await screen.findByRole('dialog', { name: 'SEO settings' }));
-  expect(await dialog.findByText('Added to every page title.')).toBeTruthy();
+  const dialog = within(await screen.findByRole('dialog', { name: 'SEO' }));
+  // Each setting's help waits behind its (i), so the form stays short.
+  expect(dialog.queryByText('Added to every page title.')).toBeNull();
+  await user.click(await dialog.findByRole('button', { name: 'About Title ending' }));
+  expect(await screen.findByText('Added to every page title.')).toBeTruthy();
+  await user.keyboard('{Escape}');
 
   await user.type(await dialog.findByRole('textbox', { name: /Longest description/ }), '160');
   await user.click(dialog.getByRole('button', { name: 'Save settings' }));
@@ -114,7 +118,7 @@ it('draws a plugin\'s settings as a form, shows what the server says on each, an
   await user.type(dialog.getByRole('textbox', { name: /Title ending/ }), ' | Lakeshore');
   await user.click(dialog.getByRole('button', { name: 'Save settings' }));
   expect(await screen.findByText('SEO settings saved')).toBeTruthy();
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'SEO settings' })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'SEO' })).toBeNull());
   const saved = await client.getPluginSettings('seo');
   expect(Object.values(saved.values)).toEqual([' | Lakeshore', 160]);
 });
@@ -129,11 +133,11 @@ it('puts each active plugin with settings in the menu, one press from its settin
   await user.click(row.getByRole('switch', { name: 'SEO is active' }));
   await row.findByText('Active');
   await user.click(await screen.findByRole('link', { name: 'SEO' }));
-  expect(await screen.findByRole('dialog', { name: 'SEO settings' })).toBeTruthy();
+  expect(await screen.findByRole('dialog', { name: 'SEO' })).toBeTruthy();
   // The page behind the open dialog is hidden from the tree, so the menu is checked by hand.
   expect(document.querySelector('a[href="/plugins?settings=seo"][aria-current="page"]')).toBeTruthy();
   await user.keyboard('{Escape}');
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'SEO settings' })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'SEO' })).toBeNull());
   expect(screen.getByRole('link', { name: 'Manage plugins' }).getAttribute('aria-current')).toBe('page');
 
   await user.click(row.getByRole('switch', { name: 'SEO is active' }));
@@ -142,7 +146,7 @@ it('puts each active plugin with settings in the menu, one press from its settin
 
 it('opens a plugin\'s settings from its address', async () => {
   renderApp('/plugins?settings=seo', site({ plugins: [seo()] }));
-  expect(await screen.findByRole('dialog', { name: 'SEO settings' })).toBeTruthy();
+  expect(await screen.findByRole('dialog', { name: 'SEO' })).toBeTruthy();
 });
 
 /** A plugin that asks for a key and sends things, as a connector would. */
@@ -164,24 +168,32 @@ it('saves a key by itself, shows only that one is saved, and takes it away again
   const user = userEvent.setup();
   renderApp('/plugins', site({ plugins: [mailer({ works: true })] }));
   await user.click(await screen.findByRole('button', { name: 'Settings' }));
-  const dialog = within(await screen.findByRole('dialog', { name: 'Mailer settings' }));
+  const dialog = within(await screen.findByRole('dialog', { name: 'Mailer' }));
+  // A key not saved yet is a row with a button that opens its field.
+  expect(dialog.queryByLabelText(/^API key/)).toBeNull();
+  await user.click(dialog.getByRole('button', { name: 'About API key' }));
+  expect(await screen.findByText('From your account page.')).toBeTruthy();
+  await user.keyboard('{Escape}');
+  await user.click(dialog.getByRole('button', { name: 'Add' }));
   const field = await dialog.findByLabelText(/^API key/);
-  expect(dialog.getByText('From your account page.')).toBeTruthy();
-  expect((dialog.getByRole('button', { name: 'Save API key' }) as HTMLButtonElement).disabled).toBe(true);
+  expect((dialog.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
 
   await user.type(field, 'sk-12345');
-  await user.click(dialog.getByRole('button', { name: 'Save API key' }));
-  expect(await dialog.findByText('Saved. It is not shown again.')).toBeTruthy();
+  await user.click(dialog.getByRole('button', { name: 'Save' }));
   expect(await screen.findByText('API key saved')).toBeTruthy();
+  expect(await dialog.findByText('Saved')).toBeTruthy();
   // The field and what was typed are gone from the page.
   expect(dialog.queryByLabelText(/^API key/)).toBeNull();
   expect(document.body.innerHTML).not.toContain('sk-12345');
 
-  await user.click(dialog.getByRole('button', { name: 'Replace API key' }));
+  await user.click(dialog.getByRole('button', { name: 'More for API key' }));
+  await user.click(await screen.findByRole('menuitem', { name: 'Replace' }));
   expect(((await dialog.findByLabelText(/^API key/)) as HTMLInputElement).value).toBe('');
-  await user.click(dialog.getByRole('button', { name: 'Keep the saved one' }));
-  await user.click(await dialog.findByRole('button', { name: 'Remove API key' }));
-  expect(await dialog.findByLabelText(/^API key/)).toBeTruthy();
+  const row = within(dialog.getByRole('listitem'));
+  await user.click(row.getByRole('button', { name: 'Cancel' }));
+  await user.click(await dialog.findByRole('button', { name: 'More for API key' }));
+  await user.click(await screen.findByRole('menuitem', { name: 'Remove' }));
+  expect(await dialog.findByRole('button', { name: 'Add' })).toBeTruthy();
   expect(await screen.findByText('API key removed')).toBeTruthy();
 });
 

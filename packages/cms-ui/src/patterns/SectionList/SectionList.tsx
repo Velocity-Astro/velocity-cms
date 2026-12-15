@@ -30,6 +30,7 @@ import {
   sectionTriggerClass,
   sectionVariants,
 } from './SectionList.variants.js';
+import { LabelWithTip, useFieldHelp } from '../../components/InfoTip/index.js';
 
 export interface SectionListItem {
   /** Stays with the section for as long as it exists. */
@@ -102,6 +103,7 @@ export function SectionList({
   dragLabel,
   revealId,
 }: SectionListProps) {
+  const help = useFieldHelp(label, description);
   const labelId = useId();
   const ids = items.map((item) => item.id);
   const list = useRef<HTMLOListElement>(null);
@@ -123,10 +125,12 @@ export function SectionList({
   }, [revealId]);
   return (
     <div role="group" aria-labelledby={labelId} className={sectionListClass}>
-      <span id={labelId} className={sectionListLabelClass}>
-        {label}
-      </span>
-      {description !== undefined && <p className={sectionListDescriptionClass}>{description}</p>}
+      <LabelWithTip tip={help.tip}>
+        <span id={labelId} className={sectionListLabelClass}>
+          {label}
+        </span>
+      </LabelWithTip>
+      {help.below !== undefined && <p className={sectionListDescriptionClass}>{help.below}</p>}
       {items.length === 0 ? (
         <p className={sectionListEmptyClass}>{emptyText}</p>
       ) : (

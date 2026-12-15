@@ -11,6 +11,7 @@ import {
   Text,
 } from 'react-aria-components';
 import { fieldDescriptionClass, fieldErrorClass, fieldHiddenLabelClass, fieldLabelClass, fieldRequiredMarkClass } from '../field.js';
+import { LabelWithTip, useFieldHelp } from '../InfoTip/index.js';
 import {
   selectChevronClass,
   selectIconSize,
@@ -69,6 +70,7 @@ export function Select({
   name,
   width,
 }: SelectProps) {
+  const help = useFieldHelp(label, description);
   return (
     <AriaSelect
       className={selectVariants({ width })}
@@ -81,21 +83,23 @@ export function Select({
       {...(placeholder !== undefined && { placeholder })}
       {...(name !== undefined && { name })}
     >
-      <Label className={isLabelHidden ? fieldHiddenLabelClass : fieldLabelClass}>
-        {label}
-        {isRequired && (
-          <span aria-hidden className={fieldRequiredMarkClass}>
-            {' *'}
-          </span>
-        )}
-      </Label>
+      <LabelWithTip tip={help.tip}>
+        <Label className={isLabelHidden ? fieldHiddenLabelClass : fieldLabelClass}>
+          {label}
+          {isRequired && (
+            <span aria-hidden className={fieldRequiredMarkClass}>
+              {' *'}
+            </span>
+          )}
+        </Label>
+      </LabelWithTip>
       <AriaButton className={selectTriggerClass}>
         <SelectValue className={selectValueClass} />
         <ChevronDown aria-hidden size={selectIconSize} className={selectChevronClass} />
       </AriaButton>
-      {description !== undefined && (
+      {help.below !== undefined && (
         <Text slot="description" className={fieldDescriptionClass}>
-          {description}
+          {help.below}
         </Text>
       )}
       <FieldError className={fieldErrorClass}>{errorMessage}</FieldError>

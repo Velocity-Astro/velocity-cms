@@ -457,21 +457,21 @@ export const analytics = definePlugin({
     {
       key: 'googleAnalytics',
       type: 'text',
-      label: { en: 'Google Analytics measurement ID' },
+      label: { en: 'Measurement ID' },
       help: { en: 'In Google Analytics: Admin, Data streams, your site. It starts with G-.' },
       options: { maxLength: 30 },
     },
     {
       key: 'tagManager',
       type: 'text',
-      label: { en: 'Google Tag Manager container ID' },
+      label: { en: 'Tag Manager container ID' },
       help: { en: 'Only if you use Tag Manager. It starts with GTM-.' },
       options: { maxLength: 30 },
     },
     {
       key: 'consent',
       type: 'select',
-      label: { en: 'Ask visitors first' },
+      label: { en: 'Cookie banner' },
       help: { en: 'Leave empty to show no cookie banner.' },
       options: {
         choices: [...CONSENT_MODES],
@@ -489,6 +489,10 @@ export const analytics = definePlugin({
       help: { en: 'Linked from the cookie banner: an address on this site, such as /privacy/, or one starting with https://.' },
       options: { maxLength: 500 },
     },
+  ],
+  settingsSections: [
+    { key: 'measure', label: { en: 'Measuring' }, fields: ['googleAnalytics', 'tagManager'] },
+    { key: 'consent', label: { en: 'Asking visitors' }, fields: ['consent', 'privacyUrl'] },
   ],
   // The editor's part stands alone, sent as the text of one module.
   editor: `const editor = ${analyticsEditor.toString()};\nexport default (api) => editor(api);\n`,

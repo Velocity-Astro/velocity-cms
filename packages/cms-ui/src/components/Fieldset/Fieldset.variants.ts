@@ -21,3 +21,5 @@ export const fieldsetLegendVariants = cva('', {
   defaultVariants: { hidden: false },
 });
 export const fieldsetDescriptionClass = fieldDescriptionClass;
+/** The legend with the tip beside it. */
+export const fieldsetLegendRowClass = 'inline-flex items-center gap-1';

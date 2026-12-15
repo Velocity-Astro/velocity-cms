@@ -4,6 +4,9 @@ Every package is released together under one version. While versions are `0.x`, 
 
 ## Unreleased
 
+- **Cleaner settings windows.** A plugin's settings are short labels in named groups, with each setting's help behind an (i) beside its label (steps where there are some), and its keys as rows: Saved with a menu to replace or remove one, or Add, and Optional where one is. Sales opens with a short status of orders, Google Analytics and contacts, and its webhook address and checkout script have Copy buttons. Analytics shows its Google connection as rows, and a form's settings put their help behind the same (i). The long key names no longer push the window sideways.
+- **Plugins can group their settings.** `definePlugin({ settingsSections: [{ key, label, caption?, fields }] })` puts settings under a heading, by key; a secret may say `optional: true`. Plugin editor files get `InfoTip`, `CopyField`, `StatusList`, `SettingsSection`, `SettingsStack`, `SettingsList` and `SettingsRow` from `ui`.
+
 ## 0.1.0-beta.41
 
 - **Connect Polar by signing in, with no key to paste.** Settings has a new Connected accounts tab: an owner presses Connect beside a service, signs in there, presses Allow and comes back connected. The tokens are sealed on the site and never reach the editor; they are renewed by themselves, and a connection the service ended says so with a Connect again button. Polar is first: once it is connected, the Sales plugin makes its own webhook in Polar and keeps its signing secret, so setting up sales is one click. A service that takes a key (Polar, Stripe, HubSpot, Mailchimp) can still be connected by pasting one. Sign-ins go through Velocity's relay at `connect.deployvelocity.com`, which keeps nothing and, for Polar, never sees a token; `VELOCITY_CMS_CONNECT_RELAY` names another, and `apps/connect-relay` deploys your own. Google, Stripe and Slack follow as their apps are approved.

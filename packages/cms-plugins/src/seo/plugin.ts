@@ -363,14 +363,14 @@ export const seo = definePlugin({
     {
       key: 'googleVerification',
       type: 'text',
-      label: { en: 'Google Search Console code' },
+      label: { en: 'Search Console code' },
       help: { en: 'From Search Console, "HTML tag": only what is inside content="…". Every page then carries it, so Google knows the site is yours.' },
       options: { maxLength: 200 },
     },
     {
       key: 'bingVerification',
       type: 'text',
-      label: { en: 'Bing Webmaster Tools code' },
+      label: { en: 'Bing code' },
       help: { en: 'From Bing Webmaster Tools, "HTML Meta Tag": only what is inside content="…".' },
       options: { maxLength: 200 },
     },
@@ -389,9 +389,16 @@ export const seo = definePlugin({
       options: { maxLength: 80 },
     },
   ],
+  settingsSections: [
+    { key: 'search', label: { en: 'Search results' }, fields: ['titleSuffix', 'descriptionField', 'maxDescription', 'requireDescription'] },
+    { key: 'sharing', label: { en: 'Sharing' }, fields: ['shareImage'] },
+    { key: 'ownership', label: { en: 'Ownership' }, caption: { en: 'Proves to Google and Bing that the site is yours.' }, fields: ['googleVerification', 'bingVerification'] },
+    { key: 'suggestions', label: { en: 'Suggestions' }, caption: { en: 'Titles and descriptions that wait for a person to use them.' }, fields: ['aiProvider', 'aiModel'] },
+  ],
   secrets: [
     {
       key: AI_KEY,
+      optional: true,
       label: { en: 'AI service key' },
       help: { en: 'An API key for the service chosen above: from console.anthropic.com or platform.openai.com. Only the SEO plugin reads it, and only to write suggestions.' },
     },
@@ -1116,24 +1123,29 @@ export const seo = definePlugin({
         const hasCode = textOf(set['googleVerification']) !== '';
         notes['googleVerification'] = {
           note: hasCode
-            ? `Google is connected under Analytics, and Search Console lists ${google.site} as verified. Keep this code: if Google verified the site with it, removing it can undo that.`
-            : `Not needed: Google is connected under Analytics, and Search Console lists ${google.site} as verified.`,
+            ? `Search Console lists ${google.site} as verified. Keep the code: removing it can undo that.`
+            : `Not needed: Search Console lists ${google.site} as verified.`,
           folded: true,
         };
         if (textOf(set['bingVerification']) === '') {
-          notes['bingVerification'] = { note: 'Bing can take the site from Google Search Console with no code: in Bing Webmaster Tools, choose Import from Google Search Console.', folded: true };
+          notes['bingVerification'] = { note: 'Not needed: Bing Webmaster Tools can import the site from Search Console.', folded: true };
         }
       } else if (google.ok) {
-        notes['googleVerification'] = { note: `Search Console does not list ${google.site} as verified for the Google account connected under Analytics. Paste the code from Search Console here, then verify there.` };
+        notes['googleVerification'] = { note: `Not verified in Search Console yet. Paste its code here, then verify there.` };
       }
       const keys = textOf(set['descriptionField']);
       const used: string[] = [];
+      const none: string[] = [];
       for (const type of (await cms.schema.list()).filter(hasOwnPages)) {
         const fields = liveFields(type.fields);
         const field = (keys === '' ? DESCRIPTION_KEYS : [keys]).map((key) => fields.find((candidate) => candidate.key === key && candidate.type === 'text')).find((candidate) => candidate !== undefined);
-        used.push(`${type.label['en'] ?? type.key}: ${field ? `"${field.label['en'] ?? field.key}" (${field.key})` : 'none, so only what is written in the SEO panel'}`);
+        const name = type.label['en'] ?? type.key;
+        if (field) used.push(`${name} use “${field.label['en'] ?? field.key}”`);
+        else none.push(name);
       }
-      if (used.length > 0) notes['descriptionField'] = { note: `Used now. ${used.join('. ')}.` };
+      // Who has none writes in the SEO panel only.
+      if (none.length > 0) used.push(`${none.join(' and ')} ${none.length === 1 ? 'has' : 'have'} none`);
+      if (used.length > 0) notes['descriptionField'] = { note: `${used.join('. ')}.` };
       const by = isWriter(set['aiProvider']) ? set['aiProvider'] : 'anthropic';
       const model = textOf(set['aiModel']);
       notes['aiModel'] = {
@@ -1141,7 +1153,7 @@ export const seo = definePlugin({
       };
       const key = await cms.secrets.get(AI_KEY);
       notes['aiProvider'] = {
-        note: key !== undefined && key.trim() !== '' ? `A key is saved, so ${WRITER_NAMES[by]} writes suggestions when someone asks.` : 'No key is saved, so long descriptions are shortened by rule and everything else waits for the agent you connected (Settings, Access tokens).',
+        note: key !== undefined && key.trim() !== '' ? `A key is saved: ${WRITER_NAMES[by]} writes suggestions.` : 'No key saved: suggestions wait for your connected agent.',
       };
       if (key === undefined || key.trim() === '') notes['aiModel'] = { ...notes['aiModel'], folded: true };
       return notes;

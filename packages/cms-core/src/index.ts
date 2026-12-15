@@ -231,6 +231,7 @@ export {
   type PluginInfo,
   type PluginStatus,
   type PluginSecretDef,
+  type PluginSettingsSection,
   type PluginSecretInfo,
   type PluginTask,
   type PluginTaskRunner,

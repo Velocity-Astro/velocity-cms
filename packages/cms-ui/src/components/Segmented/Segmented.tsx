@@ -1,5 +1,6 @@
 import type { LucideIcon } from 'lucide-react';
 import { ToggleButton, ToggleButtonGroup } from 'react-aria-components';
+import { LabelWithTip, useFieldHelp } from '../InfoTip/index.js';
 import { Tooltip } from '../Tooltip/index.js';
 import {
   segmentedVariants,
@@ -78,16 +79,21 @@ export function Segmented({ label, options, selected, onChange, isLabelShown = f
       })}
     </ToggleButtonGroup>
   );
+  // The tip stands beside the label, so only a label in view takes one.
+  const help = useFieldHelp(label, isLabelShown ? description : undefined);
+  const below = isLabelShown ? help.below : description;
   if (!isLabelShown && description === undefined && errorMessage === undefined) return group;
   return (
     <div className={segmentedFieldClass}>
       {isLabelShown && (
-        <span aria-hidden="true" className={segmentedLabelClass}>
-          {label}
-        </span>
+        <LabelWithTip tip={help.tip}>
+          <span aria-hidden="true" className={segmentedLabelClass}>
+            {label}
+          </span>
+        </LabelWithTip>
       )}
       {group}
-      {errorMessage !== undefined ? <p className={segmentedErrorClass}>{errorMessage}</p> : description !== undefined && <p className={segmentedDescriptionClass}>{description}</p>}
+      {errorMessage !== undefined ? <p className={segmentedErrorClass}>{errorMessage}</p> : below !== undefined && <p className={segmentedDescriptionClass}>{below}</p>}
     </div>
   );
 }

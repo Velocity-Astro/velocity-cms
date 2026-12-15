@@ -63,6 +63,11 @@ export interface PluginDefinition {
    */
   readonly settings?: readonly NewField[];
   /**
+   * How the settings are grouped in the editor, each group under a short heading, in order. A
+   * setting no group names is shown first, under no heading. Leave out for one plain list.
+   */
+  readonly settingsSections?: readonly PluginSettingsSection[];
+  /**
    * The keys and passwords an owner gives the plugin, such as another service's API key. Each is
    * kept sealed, is never sent back to the editor once saved, and is read with
    * `cms.secrets.get(key)`.
@@ -96,7 +101,22 @@ export interface PluginDefinition {
 export interface PluginSecretDef {
   readonly key: string;
   readonly label: LocalizedText;
+  /** Where to find it, behind a tip beside its name. */
   readonly help?: LocalizedText;
+  /** True when the plugin works without it, so the editor says it is optional. */
+  readonly optional?: boolean;
+}
+
+/** One group of a plugin's settings, under a short heading. */
+export interface PluginSettingsSection {
+  /** Unique among the plugin's groups. */
+  readonly key: string;
+  /** A few words: "Search results". */
+  readonly label: LocalizedText;
+  /** At most one short line under the heading. */
+  readonly caption?: LocalizedText;
+  /** The settings it holds, by key, in order. */
+  readonly fields: readonly string[];
 }
 
 /** A secret as the editor is told of it: whether one is saved, never what it is. */
@@ -449,6 +469,8 @@ export interface PluginSettings {
   readonly notes?: Readonly<Record<string, PluginSettingNote>>;
   /** The keys and passwords it asks for, and whether each is saved. */
   readonly secrets: readonly PluginSecretInfo[];
+  /** How the settings are grouped, by key. Settings no group names come first. */
+  readonly sections?: readonly PluginSettingsSection[];
 }
 
 /** Something a running plugin got wrong after it started. */
@@ -740,7 +762,7 @@ export class PluginHost {
     this.#parts.access.require(actor, 'plugin:manage');
     const held = this.#held(name);
     const notes = await this.#notesOf(actor, held);
-    return { fields: liveFields(held.fields), values: await this.#stored(name), secrets: await this.#secrets(held), ...(notes && { notes }) };
+    return { fields: liveFields(held.fields), values: await this.#stored(name), secrets: await this.#secrets(held), ...(notes && { notes }), ...this.#sectionsOf(held) };
   }
 
   /** What a running plugin says about its settings now, kept to text of a sensible length. A fault is counted and leaves none. */
@@ -844,7 +866,7 @@ export class PluginHost {
     }
     await this.#parts.store.set(name, SETTINGS, checked);
     await this.#parts.events.emit('plugin.changed', { plugin: name, actor });
-    return { fields: liveFields(held.fields), values: checked, secrets: await this.#secrets(held) };
+    return { fields: liveFields(held.fields), values: checked, secrets: await this.#secrets(held), ...this.#sectionsOf(held) };
   }
 
   /**
@@ -1013,6 +1035,13 @@ export class PluginHost {
       const { payload: _old, ...kept } = task;
       await this.#parts.store.set(name, `${TASK}${task.id}`, kept);
     }
+  }
+
+  /** The groups the plugin described, each holding only settings it has. */
+  #sectionsOf(held: Held): { sections?: readonly PluginSettingsSection[] } {
+    const keys = new Set(liveFields(held.fields).map((field) => field.key));
+    const sections = (held.definition?.settingsSections ?? []).map((section) => ({ ...section, fields: section.fields.filter((key) => keys.has(key)) }));
+    return sections.length > 0 ? { sections } : {};
   }
 
   async #secrets(held: Held): Promise<PluginSecretInfo[]> {

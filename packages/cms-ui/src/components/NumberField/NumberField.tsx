@@ -1,5 +1,6 @@
 import { FieldError, Input, Label, NumberField as AriaNumberField, Text } from 'react-aria-components';
 import { fieldDescriptionClass, fieldErrorClass, fieldHiddenLabelClass, fieldLabelClass, fieldRequiredMarkClass } from '../field.js';
+import { LabelWithTip, useFieldHelp } from '../InfoTip/index.js';
 import { numberFieldVariants, numberInputClass, type NumberFieldVariants } from './NumberField.variants.js';
 
 export interface NumberFieldProps extends NumberFieldVariants {
@@ -47,6 +48,7 @@ export function NumberField({
   isReadOnly = false,
   width,
 }: NumberFieldProps) {
+  const help = useFieldHelp(label, description);
   return (
     <AriaNumberField
       className={numberFieldVariants({ width })}
@@ -62,18 +64,20 @@ export function NumberField({
       {...(maxValue !== undefined && { maxValue })}
       {...(name !== undefined && { name })}
     >
-      <Label className={isLabelHidden ? fieldHiddenLabelClass : fieldLabelClass}>
-        {label}
-        {isRequired && (
-          <span aria-hidden className={fieldRequiredMarkClass}>
-            {' *'}
-          </span>
-        )}
-      </Label>
+      <LabelWithTip tip={help.tip}>
+        <Label className={isLabelHidden ? fieldHiddenLabelClass : fieldLabelClass}>
+          {label}
+          {isRequired && (
+            <span aria-hidden className={fieldRequiredMarkClass}>
+              {' *'}
+            </span>
+          )}
+        </Label>
+      </LabelWithTip>
       <Input className={numberInputClass} />
-      {description !== undefined && (
+      {help.below !== undefined && (
         <Text slot="description" className={fieldDescriptionClass}>
-          {description}
+          {help.below}
         </Text>
       )}
       <FieldError className={fieldErrorClass}>{errorMessage}</FieldError>

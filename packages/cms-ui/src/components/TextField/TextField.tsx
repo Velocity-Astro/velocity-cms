@@ -1,5 +1,6 @@
 import { FieldError, Input, Label, Text, TextField as AriaTextField } from 'react-aria-components';
 import { fieldDescriptionClass, fieldErrorClass, fieldHiddenLabelClass, fieldLabelClass, fieldRequiredMarkClass } from '../field.js';
+import { LabelWithTip, useFieldHelp } from '../InfoTip/index.js';
 import { inputClass, textFieldVariants, type TextFieldVariants } from './TextField.variants.js';
 
 export interface TextFieldProps extends TextFieldVariants {
@@ -47,6 +48,7 @@ export function TextField({
   autoFocus = false,
   width,
 }: TextFieldProps) {
+  const help = useFieldHelp(label, description);
   return (
     <AriaTextField
       className={textFieldVariants({ width })}
@@ -62,18 +64,20 @@ export function TextField({
       {...(name !== undefined && { name })}
       {...(autoComplete !== undefined && { autoComplete })}
     >
-      <Label className={isLabelHidden ? fieldHiddenLabelClass : fieldLabelClass}>
-        {label}
-        {isRequired && (
-          <span aria-hidden className={fieldRequiredMarkClass}>
-            {' *'}
-          </span>
-        )}
-      </Label>
+      <LabelWithTip tip={help.tip}>
+        <Label className={isLabelHidden ? fieldHiddenLabelClass : fieldLabelClass}>
+          {label}
+          {isRequired && (
+            <span aria-hidden className={fieldRequiredMarkClass}>
+              {' *'}
+            </span>
+          )}
+        </Label>
+      </LabelWithTip>
       <Input className={inputClass} {...(placeholder !== undefined && { placeholder })} />
-      {description !== undefined && (
+      {help.below !== undefined && (
         <Text slot="description" className={fieldDescriptionClass}>
-          {description}
+          {help.below}
         </Text>
       )}
       <FieldError className={fieldErrorClass}>{errorMessage}</FieldError>
