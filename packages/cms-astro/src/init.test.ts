@@ -181,7 +181,7 @@ describe('a database that is a file', () => {
   it('is made with its folder the first time it is opened', async () => {
     const file = path.join(dir, 'cms', 'data.db');
     const connection = await connect({ url: `file:${file}` });
-    connection.close();
+    await connection.close();
     expect(fs.existsSync(file)).toBe(true);
   });
 });

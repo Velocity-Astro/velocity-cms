@@ -49,9 +49,10 @@
     "@velocity-astro/cms-core": "workspace:*",
     "@velocity-astro/cms-db": "workspace:*",
     "better-auth": "1.7.25",
-    "drizzle-orm": "^0.45.4"
+    "kysely": "^0.29.9"
   },
   "devDependencies": {
-    "@libsql/client": "^0.18.0"
+    "@libsql/client": "^0.18.0",
+    "@electric-sql/pglite": "^0.6.3"
   }
 }

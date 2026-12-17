@@ -1,13 +1,11 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createClient, type Client, type InValue } from '@libsql/client';
 import { afterAll, describe, expect, it } from 'vitest';
 import { ConflictError } from '@velocity-astro/cms-core';
 import { contactRepositoryContract, dealRepositoryContract, pipelineStoreContract, presenceStoreContract, likeStoreContract, settingsStoreContract, customFieldsStoreContract, entryRepositoryContract, formRepositoryContract, submissionRepositoryContract, schemaRepositoryContract, mediaRepositoryContract, pluginStoreContract, searchIndexContract } from '@velocity-astro/cms-core/testing';
-import { d1Client, openDatabase, SqliteEntryRepository, SqliteFormRepository, SqliteSubmissionRepository, SqliteContactRepository, SqliteDealRepository, SqlitePipelineStore, SqlitePresenceStore, SqliteLikeStore, SqliteSettingsStore, SqliteCustomFieldsStore, SqliteMediaRepository, SqlitePluginStore, SqliteSchemaRepository, SqliteSearchIndex, type D1Binding, type D1Statement, type Database } from './index.js';
+import { d1Client, openDatabase, SqlEntryRepository, SqlFormRepository, SqlSubmissionRepository, SqlContactRepository, SqlDealRepository, SqlPipelineStore, SqlPresenceStore, SqlLikeStore, SqlSettingsStore, SqlCustomFieldsStore, SqlMediaRepository, SqlPluginStore, SqlSchemaRepository, SqlSearchIndex, type D1Binding, type D1Statement, type Database } from './index.js';
 
 /**
  * A stand-in for a D1 binding, over a SQLite database in memory. It keeps D1's two rules that
@@ -43,7 +41,7 @@ function fakeD1(client: Client): D1Binding & { batches: number } {
 }
 
 const opened: Database[] = [];
-afterAll(() => opened.forEach((database) => database.close()));
+afterAll(() => Promise.all(opened.map((database) => database.close())));
 
 const onD1 = async () => {
   const binding = fakeD1(createClient({ url: ':memory:' }));
@@ -53,20 +51,20 @@ const onD1 = async () => {
 };
 const d1 = async () => (await onD1()).db;
 
-entryRepositoryContract('SqliteEntryRepository on D1', async () => new SqliteEntryRepository(await d1()));
-formRepositoryContract('SqliteFormRepository on D1', async () => new SqliteFormRepository(await d1()));
-submissionRepositoryContract('SqliteSubmissionRepository on D1', async () => new SqliteSubmissionRepository(await d1()));
-contactRepositoryContract('SqliteContactRepository on D1', async () => new SqliteContactRepository(await d1()));
-dealRepositoryContract('SqliteDealRepository on D1', async () => new SqliteDealRepository(await d1()));
-pipelineStoreContract('SqlitePipelineStore on D1', async () => new SqlitePipelineStore(await d1()));
-presenceStoreContract('SqlitePresenceStore on D1', async () => new SqlitePresenceStore(await d1()));
-likeStoreContract('SqliteLikeStore on D1', async () => new SqliteLikeStore(await d1()));
-settingsStoreContract('SqliteSettingsStore on D1', async () => new SqliteSettingsStore(await d1()));
-customFieldsStoreContract('SqliteCustomFieldsStore on D1', async () => new SqliteCustomFieldsStore(await d1()));
-schemaRepositoryContract('SqliteSchemaRepository on D1', async () => new SqliteSchemaRepository(await d1()));
-mediaRepositoryContract('SqliteMediaRepository on D1', async () => new SqliteMediaRepository(await d1()));
-pluginStoreContract('SqlitePluginStore on D1', async () => new SqlitePluginStore(await d1()));
-searchIndexContract('SqliteSearchIndex on D1', async () => new SqliteSearchIndex(await d1()));
+entryRepositoryContract('SqlEntryRepository on D1', async () => new SqlEntryRepository(await d1()));
+formRepositoryContract('SqlFormRepository on D1', async () => new SqlFormRepository(await d1()));
+submissionRepositoryContract('SqlSubmissionRepository on D1', async () => new SqlSubmissionRepository(await d1()));
+contactRepositoryContract('SqlContactRepository on D1', async () => new SqlContactRepository(await d1()));
+dealRepositoryContract('SqlDealRepository on D1', async () => new SqlDealRepository(await d1()));
+pipelineStoreContract('SqlPipelineStore on D1', async () => new SqlPipelineStore(await d1()));
+presenceStoreContract('SqlPresenceStore on D1', async () => new SqlPresenceStore(await d1()));
+likeStoreContract('SqlLikeStore on D1', async () => new SqlLikeStore(await d1()));
+settingsStoreContract('SqlSettingsStore on D1', async () => new SqlSettingsStore(await d1()));
+customFieldsStoreContract('SqlCustomFieldsStore on D1', async () => new SqlCustomFieldsStore(await d1()));
+schemaRepositoryContract('SqlSchemaRepository on D1', async () => new SqlSchemaRepository(await d1()));
+mediaRepositoryContract('SqlMediaRepository on D1', async () => new SqlMediaRepository(await d1()));
+pluginStoreContract('SqlPluginStore on D1', async () => new SqlPluginStore(await d1()));
+searchIndexContract('SqlSearchIndex on D1', async () => new SqlSearchIndex(await d1()));
 
 describe('a transaction on D1', () => {
   const table = async () => {
@@ -147,7 +145,7 @@ describe('a transaction on D1', () => {
 
   it('two saves of one entry at once: one is kept and the other is told', async () => {
     const { db } = await onD1();
-    const entries = new SqliteEntryRepository(db);
+    const entries = new SqlEntryRepository(db);
     const entry = { id: 'e1', typeId: 't1', locale: 'en', translationGroup: 'e1', slug: 'hello', status: 'draft' as const, data: {}, revision: 1, createdAt: new Date(0).toISOString(), updatedAt: new Date(0).toISOString() };
     await entries.save(entry, { expectedRevision: null, actorId: 'me' });
     const saves = await Promise.allSettled([
@@ -166,25 +164,5 @@ describe('the migrations bundled with the code', () => {
     const fresh = execFileSync(process.execPath, [script, '--print'], { encoding: 'utf8' });
     const kept = readFileSync(fileURLToPath(new URL('./migrations.generated.ts', import.meta.url)), 'utf8');
     expect(kept, 'Run `pnpm --filter @velocity-astro/cms-db migrations:bundle`.').toBe(fresh);
-  });
-
-  it('leave a database alone that the other way of migrating made, both ways round', async () => {
-    const url = `file:${join(mkdtempSync(join(tmpdir(), 'cms-db-')), 'data.db')}`;
-    const fromFolder = await openDatabase({ url });
-    const tables = async (database: Database) => (await database.db.run("SELECT count(*) AS total FROM sqlite_master WHERE type = 'table'")).rows[0]?.['total'];
-    const made = await tables(fromFolder);
-    fromFolder.close();
-
-    const bundled = await openDatabase({ url, bundledMigrations: true });
-    expect(await tables(bundled)).toBe(made);
-    expect((await bundled.db.run('SELECT count(*) AS total FROM __drizzle_migrations')).rows[0]?.['total']).toBe((await import('./migrations.generated.js')).MIGRATIONS.length);
-    bundled.close();
-
-    const other = `file:${join(mkdtempSync(join(tmpdir(), 'cms-db-')), 'data.db')}`;
-    const first = await openDatabase({ url: other, bundledMigrations: true });
-    first.close();
-    const again = await openDatabase({ url: other });
-    expect(await tables(again)).toBe(made);
-    again.close();
   });
 });

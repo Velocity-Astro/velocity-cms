@@ -1,7 +1,7 @@
 {
   "name": "@velocity-astro/cms-db",
   "version": "0.1.0-beta.42",
-  "description": "SQLite and libSQL storage for Velocity CMS: tables, migrations and the repositories cms-core asks for.",
+  "description": "Storage for Velocity CMS on SQLite, libSQL, Cloudflare D1 and Postgres: migrations and the repositories cms-core asks for, on Kysely.",
   "type": "module",
   "license": "MIT",
   "keywords": [
@@ -10,7 +10,9 @@
     "astro",
     "sqlite",
     "libsql",
-    "drizzle"
+    "d1",
+    "postgres",
+    "kysely"
   ],
   "repository": {
     "type": "git",
@@ -29,28 +31,35 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "default": "./dist/testing.js"
     }
   },
   "files": [
     "dist",
     "migrations",
+    "migrations-postgres",
     "!dist/**/*.test.*"
   ],
   "scripts": {
-    "migrations:generate": "drizzle-kit generate && node scripts/bundle-migrations.mjs",
+    "migrations:new": "node scripts/new-migration.mjs",
     "migrations:bundle": "node scripts/bundle-migrations.mjs"
   },
   "dependencies": {
     "@libsql/client": "^0.18.0",
     "@velocity-astro/cms-core": "workspace:*",
-    "drizzle-orm": "^0.45.4"
+    "kysely": "^0.29.9",
+    "pg": "^8.23.1"
   },
   "peerDependencies": {
     "zod": "^4.6.6"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "@types/pg": "^8.23.1",
     "@vercel/nft": "^1.11.15",
-    "drizzle-kit": "^0.31.11",
     "zod": "^4.6.6"
   }
 }

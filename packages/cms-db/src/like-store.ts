@@ -1,34 +1,41 @@
-import { and, count, desc, asc, eq, gte, inArray } from 'drizzle-orm';
 import type { Like, LikeCount, LikeStore } from '@velocity-astro/cms-core';
-import type { Db } from './database.js';
-import { entryLikes } from './tables.js';
+import { byText, whole, type Db } from './dialect.js';
 
 /** How many entries one question names at most, well under what SQLite takes in one statement. */
 const AT_ONCE = 200;
 
-export class SqliteLikeStore implements LikeStore {
+export class SqlLikeStore implements LikeStore {
   constructor(private readonly db: Db) {}
 
   async add(like: Like): Promise<boolean> {
-    const added = await this.db.insert(entryLikes).values(like).onConflictDoNothing().returning({ visitor: entryLikes.visitor });
-    return added.length > 0;
+    const added = await this.db.kysely
+      .insertInto('entry_like')
+      .values({ type_id: like.typeId, entry: like.entry, visitor: like.visitor, at: like.at })
+      .onConflict((conflict) => conflict.doNothing())
+      .executeTakeFirst();
+    return Number(added.numInsertedOrUpdatedRows ?? 0) > 0;
   }
 
   async remove(typeId: string, entry: string, visitor: string): Promise<boolean> {
-    const gone = await this.db
-      .delete(entryLikes)
-      .where(and(eq(entryLikes.typeId, typeId), eq(entryLikes.entry, entry), eq(entryLikes.visitor, visitor)))
-      .returning({ visitor: entryLikes.visitor });
-    return gone.length > 0;
+    const gone = await this.db.kysely
+      .deleteFrom('entry_like')
+      .where('type_id', '=', typeId)
+      .where('entry', '=', entry)
+      .where('visitor', '=', visitor)
+      .executeTakeFirst();
+    return Number(gone.numDeletedRows) > 0;
   }
 
   async has(typeId: string, entry: string, visitor: string): Promise<boolean> {
-    const found = await this.db
-      .select({ visitor: entryLikes.visitor })
-      .from(entryLikes)
-      .where(and(eq(entryLikes.typeId, typeId), eq(entryLikes.entry, entry), eq(entryLikes.visitor, visitor)))
-      .limit(1);
-    return found.length > 0;
+    const found = await this.db.kysely
+      .selectFrom('entry_like')
+      .select('visitor')
+      .where('type_id', '=', typeId)
+      .where('entry', '=', entry)
+      .where('visitor', '=', visitor)
+      .limit(1)
+      .executeTakeFirst();
+    return found !== undefined;
   }
 
   async counts(typeId: string, entries?: readonly string[]): Promise<Record<string, number>> {
@@ -36,29 +43,31 @@ export class SqliteLikeStore implements LikeStore {
     const parts = entries === undefined ? [undefined] : Array.from({ length: Math.ceil(entries.length / AT_ONCE) }, (_, index) => entries.slice(index * AT_ONCE, (index + 1) * AT_ONCE));
     const counts: Record<string, number> = {};
     for (const part of parts) {
-      const rows = await this.db
-        .select({ entry: entryLikes.entry, count: count() })
-        .from(entryLikes)
-        .where(part === undefined ? eq(entryLikes.typeId, typeId) : and(eq(entryLikes.typeId, typeId), inArray(entryLikes.entry, [...part])))
-        .groupBy(entryLikes.entry);
-      for (const row of rows) counts[row.entry] = Number(row.count);
+      let query = this.db.kysely
+        .selectFrom('entry_like')
+        .select((eb) => ['entry', eb.fn.countAll<number>().as('count')])
+        .where('type_id', '=', typeId);
+      if (part !== undefined) query = query.where('entry', 'in', [...part]);
+      const rows = await query.groupBy('entry').execute();
+      for (const row of rows) counts[row.entry] = whole(row.count);
     }
     return counts;
   }
 
   async top(limit: number, since?: string): Promise<LikeCount[]> {
-    const counted = count();
-    const rows = await this.db
-      .select({ typeId: entryLikes.typeId, entry: entryLikes.entry, count: counted })
-      .from(entryLikes)
-      .where(since === undefined ? undefined : gte(entryLikes.at, since))
-      .groupBy(entryLikes.typeId, entryLikes.entry)
-      .orderBy(desc(counted), asc(entryLikes.typeId), asc(entryLikes.entry))
-      .limit(limit);
-    return rows.map((row) => ({ typeId: row.typeId, entry: row.entry, count: Number(row.count) }));
+    let query = this.db.kysely.selectFrom('entry_like').select((eb) => ['type_id', 'entry', eb.fn.countAll<number>().as('count')]);
+    if (since !== undefined) query = query.where('at', '>=', since);
+    const rows = await query
+      .groupBy(['type_id', 'entry'])
+      .orderBy('count', 'desc')
+      .orderBy(byText(this.db, 'type_id'))
+      .orderBy(byText(this.db, 'entry'))
+      .limit(limit)
+      .execute();
+    return rows.map((row) => ({ typeId: row.type_id, entry: row.entry, count: whole(row.count) }));
   }
 
   async clear(typeId: string, entry: string): Promise<void> {
-    await this.db.delete(entryLikes).where(and(eq(entryLikes.typeId, typeId), eq(entryLikes.entry, entry)));
+    await this.db.kysely.deleteFrom('entry_like').where('type_id', '=', typeId).where('entry', '=', entry).execute();
   }
 }

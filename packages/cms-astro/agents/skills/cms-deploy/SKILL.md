@@ -15,7 +15,7 @@ not run a server.
 |---|---|
 | `VELOCITY_CMS_SECRET` | 32 or more random characters (`openssl rand -base64 32`). The same value for the life of the site: sessions, preview links and saved keys depend on it. Never the one from a developer's `.env` if that was ever shared. |
 | `VELOCITY_CMS_ORIGIN` | The site's address, `https://example.com`. Sign-in links lead here. Also set `site` in the Astro config. |
-| `VELOCITY_CMS_DATABASE_URL` | Where the content lives. A file (`file:/data/cms.db`) works only on a server with a disk that is kept (a VPS, Fly with a volume, Railway). On Vercel or Netlify use Turso: `libsql://<db>.turso.io`. On Cloudflare Workers use a D1 database the Worker is bound to: `d1:<binding>` (see "On Cloudflare Workers" below). |
+| `VELOCITY_CMS_DATABASE_URL` | Where the content lives. A file (`file:/data/cms.db`) works only on a server with a disk that is kept (a VPS, Fly with a volume, Railway). On Vercel or Netlify use Turso (`libsql://<db>.turso.io`) or Postgres (`postgres://…`, such as Neon or Supabase; the tables go in the schema `velocity_cms` unless `VELOCITY_CMS_DATABASE_SCHEMA` names another). On Cloudflare Workers use a D1 database the Worker is bound to: `d1:<binding>` (see "On Cloudflare Workers" below). |
 | `VELOCITY_CMS_DATABASE_TOKEN` | The Turso database's token, for a `libsql://` address. |
 
 Uploads, email and the spam check are set up by the owner in the editor (Settings), with keys

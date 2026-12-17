@@ -4,6 +4,14 @@ Every package is released together under one version. While versions are `0.x`, 
 
 ## Unreleased
 
+- **Postgres.** Set `VELOCITY_CMS_DATABASE_URL=postgres://…` and the CMS keeps everything in Postgres: content, history, forms, contacts, deals, plugins, sign-in and search. Its tables live in their own schema (`velocity_cms`, or the one `VELOCITY_CMS_DATABASE_SCHEMA` names), so the CMS can share a database with an app. Servers that start at the same moment take turns to migrate, two saves of one entry at once still keep one and tell the other, and search works as it does on SQLite (every word, any order, no regard to case or accents, the last word as a beginning, titles first). `VELOCITY_CMS_DATABASE_POOL_SIZE` sets how many connections a server keeps open (5). Postgres on Cloudflare Workers is not supported yet: use D1 there.
+- **Move a site between databases.** `npx velocity-cms load <address>` copies every content type, entry, revision, form, contact, deal, person and setting from another database (`postgres://…`, `libsql://…` or `file:…`) into the site's own, which must be empty, and rebuilds its search. The one copied from is only read. It works both ways, so a site can move to Postgres and back.
+- **One storage layer for every database.** `@velocity-astro/cms-db` now runs on Kysely instead of Drizzle, written once for SQLite, libSQL, D1 and Postgres. Nothing about an existing site's database changes: no migration runs, no table or value is rewritten, and sign-in keeps its times as they were. The repositories are named `Sql…` (`SqlEntryRepository` and the rest); the `Sqlite…` names still work. `@velocity-astro/cms-db/testing` has `testDatabases()` for a package's own tests.
+
+### Changed
+
+- **`Database.close()` and `Connection.close()` return a promise.** Await them where a script closes a connection. `Db` is now `{ kysely, dialect, schema? }`, not a Drizzle database: code that queried the CMS's tables with Drizzle queries them with `db.kysely`. The Drizzle table objects (`authUser` and the rest) are gone, and `openDatabase` no longer takes `bundledMigrations`: every host runs the migrations bundled with the code.
+
 ## 0.1.0-beta.42
 
 - **Cleaner settings windows.** A plugin's settings are short labels in named groups, with each setting's help behind an (i) beside its label (steps where there are some), and its keys as rows: Saved with a menu to replace or remove one, or Add, and Optional where one is. Sales opens with a short status of orders, Google Analytics and contacts, and its webhook address and checkout script have Copy buttons. Analytics shows its Google connection as rows, and a form's settings put their help behind the same (i). The long key names no longer push the window sideways.

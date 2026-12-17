@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { createCms, type Actor, type Cms, type NameLookup, type SearchIndex } from '@velocity-astro/cms-core';
 import { AuthTeam } from '@velocity-astro/cms-auth/team';
-import { d1Client, openDatabase, SqliteEntryRepository, SqliteFormRepository, SqliteSubmissionRepository, SqliteContactRepository, SqliteDealRepository, SqlitePipelineStore, SqlitePresenceStore, SqliteLikeStore, SqliteSettingsStore, SqliteCustomFieldsStore, SqliteMediaRepository, SqlitePluginStore, SqliteSchemaRepository, SqliteSearchIndex, type Database, type Db } from '@velocity-astro/cms-db';
+import { d1Client, isPostgresUrl, openDatabase, SqlEntryRepository, SqlFormRepository, SqlSubmissionRepository, SqlContactRepository, SqlDealRepository, SqlPipelineStore, SqlPresenceStore, SqlLikeStore, SqlSettingsStore, SqlCustomFieldsStore, SqlMediaRepository, SqlPluginStore, SqlSchemaRepository, SqlSearchIndex, type Database, type Db } from '@velocity-astro/cms-db';
 import { d1Binding, inWorker } from './d1-binding.js';
 import { currentSite } from './hosted.js';
 import { siteImageOptimizer } from './site-optimizer.js';
@@ -22,8 +22,12 @@ export interface ConnectionOptions {
    * then to `file:./cms/data.db`.
    */
   readonly url?: string;
-  /** The access token of a hosted database. Defaults to `VELOCITY_CMS_DATABASE_TOKEN`. */
+  /** The access token of a hosted libSQL database. Defaults to `VELOCITY_CMS_DATABASE_TOKEN`. */
   readonly authToken?: string;
+  /** Postgres: the schema the CMS keeps its tables in. Defaults to `VELOCITY_CMS_DATABASE_SCHEMA`, then `velocity_cms`. */
+  readonly schema?: string;
+  /** Postgres: the most connections this server keeps open. Defaults to `VELOCITY_CMS_DATABASE_POOL_SIZE`, then 5. */
+  readonly poolSize?: number;
 }
 
 /** The site reads content as itself, with read access only. */
@@ -38,9 +42,10 @@ export interface Connection {
   readonly search: SearchIndex;
   /** The database itself, for the packages that keep their own tables in it, such as sign-in. */
   readonly db: Db;
-  /** The client underneath, for copying a whole database into this one (`velocity-cms load`). */
+  /** The libSQL client underneath a SQLite, libSQL or D1 database. Undefined on Postgres. */
   readonly client: Database['client'];
-  close(): void;
+  /** Lets the database go, so a command can end. */
+  close(): Promise<void>;
 }
 
 /** Every address a host's name leads to, so a plugin can refuse a name that leads to a private machine. */
@@ -54,6 +59,9 @@ export async function connect(options: ConnectionOptions): Promise<Connection> {
   const authToken = site ? site.database.authToken : (options.authToken ?? (process.env.VELOCITY_CMS_DATABASE_TOKEN || undefined));
   const url = resolveUrl(options);
   // A Worker has no disk for a database that is a file, which is what a site with no address set would open.
+  if (inWorker() && isPostgresUrl(url)) {
+    throw new Error('Postgres is not yet supported on Cloudflare Workers: a Worker may not keep a connection open from one request to the next. Use a D1 database there (VELOCITY_CMS_DATABASE_URL=d1:<binding>), or run the site on a Node server with Postgres.');
+  }
   if (inWorker() && !/^(d1|libsql|https?|wss?):/.test(url)) {
     throw new Error('On Cloudflare Workers the database is a D1 database the Worker is bound to. Set VELOCITY_CMS_DATABASE_URL=d1:<binding>, such as d1:DB, with that binding under d1_databases in the Wrangler config. While developing, a Worker reads its settings from .env or .dev.vars, not from the shell.');
   }
@@ -63,10 +71,9 @@ export async function connect(options: ConnectionOptions): Promise<Connection> {
   // `d1:<binding>` is a Cloudflare D1 database, reached through the binding of that name.
   const d1 = /^d1:(\w+)$/.exec(url)?.[1];
   const bound = d1 === undefined ? undefined : await d1Binding(d1);
-  // A database on a host with no disk (D1, or a hosted one reached from a Worker) is migrated from the bundle.
   const database = bound
     ? await openDatabase({ url, client: d1Client(bound.binding) })
-    : await openDatabase({ url, ...(authToken !== undefined && { authToken }), ...(inWorker() && { bundledMigrations: true }) });
+    : await openDatabase({ url, ...(authToken !== undefined && { authToken }), ...postgresOptions(options) });
   // A hosted site keeps uploads where its host says, and nowhere a setting of the server names.
   // A site of its own keeps them where the server's settings say, then in the bucket an owner
   // named in the editor, then in a folder beside a database that is a file.
@@ -80,27 +87,27 @@ export async function connect(options: ConnectionOptions): Promise<Connection> {
   });
   const secret = siteSecret();
   const cms: Cms = createCms({
-    entries: new SqliteEntryRepository(database.db),
-    types: new SqliteSchemaRepository(database.db),
-    forms: new SqliteFormRepository(database.db),
-    submissions: new SqliteSubmissionRepository(database.db),
-    contacts: new SqliteContactRepository(database.db),
-    pipeline: new SqlitePipelineStore(database.db),
-    presence: new SqlitePresenceStore(database.db),
-    likes: new SqliteLikeStore(database.db),
-    settings: new SqliteSettingsStore(database.db),
-    customFields: new SqliteCustomFieldsStore(database.db),
-    deals: new SqliteDealRepository(database.db),
+    entries: new SqlEntryRepository(database.db),
+    types: new SqlSchemaRepository(database.db),
+    forms: new SqlFormRepository(database.db),
+    submissions: new SqlSubmissionRepository(database.db),
+    contacts: new SqlContactRepository(database.db),
+    pipeline: new SqlPipelineStore(database.db),
+    presence: new SqlPresenceStore(database.db),
+    likes: new SqlLikeStore(database.db),
+    settings: new SqlSettingsStore(database.db),
+    customFields: new SqlCustomFieldsStore(database.db),
+    deals: new SqlDealRepository(database.db),
     team: new AuthTeam(database.db),
     // A secret too short to sign with is the editor's to report, not a reason to read no content.
     ...(secret !== undefined && secret.length >= 32 && { previews: { secret } }),
     media: {
-      storage: { files: new SqliteMediaRepository(database.db), store },
+      storage: { files: new SqlMediaRepository(database.db), store },
       optimizer,
       // The image is never logged, only that one could not be handled: the upload is kept as it arrived.
       onOptimizerFault: (error) => console.warn('[velocity-cms] An image could not be made lighter, so it is kept as it is.', error),
     },
-    pluginStore: new SqlitePluginStore(database.db),
+    pluginStore: new SqlPluginStore(database.db),
     lookup: lookUp,
     ...(demoVisitor() !== undefined && { demo: true }),
     onPluginFault: (plugin, error) => console.error(`[velocity-cms] The plugin "${plugin}" failed.`, error),
@@ -111,15 +118,22 @@ export async function connect(options: ConnectionOptions): Promise<Connection> {
   if (relay !== undefined) cms.accounts.useLink(relay);
   return {
     cms,
-    search: new SqliteSearchIndex(database.db),
+    search: new SqlSearchIndex(database.db),
     db: database.db,
     client: database.client,
-    close: () => {
-      database.close();
+    close: async () => {
+      await database.close();
       // What was started to reach a D1 database from this computer is let go, so a command can end.
       void bound?.release();
     },
   };
+}
+
+/** The schema and pool size for Postgres, from the options or the server's settings. */
+function postgresOptions(options: ConnectionOptions): { schema?: string; poolSize?: number } {
+  const schema = options.schema ?? (process.env.VELOCITY_CMS_DATABASE_SCHEMA || undefined);
+  const given = options.poolSize ?? (process.env.VELOCITY_CMS_DATABASE_POOL_SIZE ? Number(process.env.VELOCITY_CMS_DATABASE_POOL_SIZE) : undefined);
+  return { ...(schema !== undefined && { schema }), ...(given !== undefined && { poolSize: given }) };
 }
 
 const shared = new Map<string, Promise<Connection>>();

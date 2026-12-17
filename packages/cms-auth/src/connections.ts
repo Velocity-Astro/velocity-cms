@@ -1,7 +1,6 @@
 import type { ApiSession, AskedConnection, ConnectedApp, ConnectionAnswer, Connections } from '@velocity-astro/cms-api';
 import { AccessControl, ForbiddenError, NotFoundError, TOKEN_ROLES, ValidationError, tokenPermissions, type Actor, type Role } from '@velocity-astro/cms-core';
-import { authApp, authConnection, authConnectionSecret, authUser, type Db } from '@velocity-astro/cms-db';
-import { and, desc, eq, gt, isNull, lt, ne, sql } from 'drizzle-orm';
+import { flag, type Db } from '@velocity-astro/cms-db';
 import { TOKEN_PREFIX } from './tokens.js';
 
 /** What a connected app's tokens start with. Both are access tokens to a scanner (`vcms_`), and told apart here. */
@@ -129,8 +128,11 @@ export interface AppConnectionsOptions {
   readonly onFault?: (error: unknown) => void;
 }
 
+/** A time kept in milliseconds, as sent to the editor. */
+const iso = (ms: number | string): string => new Date(Number(ms)).toISOString();
+
 interface Asked {
-  readonly app: typeof authApp.$inferSelect;
+  readonly app: { readonly id: string; readonly name: string; readonly redirect_uris: string };
   readonly redirect: URL;
   readonly state: string | null;
   readonly challenge: string;
@@ -274,18 +276,19 @@ export class AppConnections implements Connections {
     const name = typed.replace(/[\p{Cc}<>]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, MAX_NAME_LENGTH);
 
     const now = Date.now();
-    await this.#db.delete(authApp).where(and(eq(authApp.approved, false), lt(authApp.createdAt, new Date(now - UNAPPROVED_LIFE_MS))));
-    const [recent] = await this.#db
-      .select({ count: sql<number>`count(*)` })
-      .from(authApp)
-      .where(gt(authApp.createdAt, new Date(now - REGISTRATION_WINDOW_MS)));
-    if ((recent?.count ?? 0) >= REGISTRATIONS) {
+    await this.#db.kysely.deleteFrom('auth_app').where('approved', '=', false).where('created_at', '<', now - UNAPPROVED_LIFE_MS).execute();
+    const recent = await this.#db.kysely
+      .selectFrom('auth_app')
+      .select((eb) => eb.fn.countAll<number | string>().as('count'))
+      .where('created_at', '>', now - REGISTRATION_WINDOW_MS)
+      .executeTakeFirst();
+    if (Number(recent?.count ?? 0) >= REGISTRATIONS) {
       return answer({ error: 'temporarily_unavailable', error_description: 'Too many apps registered just now. Try again in a few minutes.' }, 429, { 'retry-after': '600' });
     }
 
     const id = globalThis.crypto.randomUUID();
     const redirectUris = redirects.map((one) => one?.href ?? '');
-    await this.#db.insert(authApp).values({ id, name: name === '' ? 'An app' : name, redirectUris: JSON.stringify(redirectUris), approved: false, createdAt: new Date(now) });
+    await this.#db.kysely.insertInto('auth_app').values({ id, name: name === '' ? 'An app' : name, redirect_uris: JSON.stringify(redirectUris), approved: false, created_at: now }).execute();
     return answer(
       {
         client_id: id,
@@ -305,14 +308,15 @@ export class AppConnections implements Connections {
    * refused to the person and sent nowhere; any other fault goes back to the app, as OAuth says.
    */
   async #asked(params: URLSearchParams): Promise<Asked | { readonly back: string } | { readonly problem: string }> {
-    const [app] = await this.#db
-      .select()
-      .from(authApp)
-      .where(eq(authApp.id, params.get('client_id') ?? ''))
-      .limit(1);
+    const app = await this.#db.kysely
+      .selectFrom('auth_app')
+      .select(['id', 'name', 'redirect_uris'])
+      .where('id', '=', params.get('client_id') ?? '')
+      .limit(1)
+      .executeTakeFirst();
     if (!app) return { problem: 'This site does not know the app that sent you here. Remove the connection in the app, add it again, and try once more.' };
-    const redirect = redirectFrom(params.get('redirect_uri') ?? redirectsOf(app.redirectUris)[0]);
-    if (redirect === null || !isRegistered(redirectsOf(app.redirectUris), redirect)) {
+    const redirect = redirectFrom(params.get('redirect_uri') ?? redirectsOf(app.redirect_uris)[0]);
+    if (redirect === null || !isRegistered(redirectsOf(app.redirect_uris), redirect)) {
       return { problem: 'The app asked to send you somewhere it did not register, so nothing was connected. Remove the connection in the app, add it again, and try once more.' };
     }
     const state = params.get('state');
@@ -371,38 +375,48 @@ export class AppConnections implements Connections {
 
     const now = Date.now();
     // Connections nothing renews any more, and this person's earlier connection of the same app.
-    await this.#db.delete(authConnection).where(lt(authConnection.expiresAt, new Date(now)));
-    await this.#db.delete(authConnection).where(and(eq(authConnection.appId, asked.app.id), eq(authConnection.userId, actor.id)));
+    const db = this.#db.kysely;
+    await db.deleteFrom('auth_connection').where('expires_at', '<', now).execute();
+    await db.deleteFrom('auth_connection').where('app_id', '=', asked.app.id).where('user_id', '=', actor.id).execute();
     const id = globalThis.crypto.randomUUID();
     const code = random(CODE_PREFIX);
-    const expiresAt = new Date(now + CODE_LIFE_MS);
-    await this.#db.insert(authConnection).values({ id, appId: asked.app.id, userId: actor.id, role: given.role, canPublish: given.publish, personalData: given.personalData, expiresAt, lastUsedAt: null, createdAt: new Date(now) });
-    await this.#db.insert(authConnectionSecret).values({ hash: await hashOf(code), connectionId: id, kind: 'code', expiresAt, usedAt: null, redirectUri: asked.redirect.href, challenge: asked.challenge, createdAt: new Date(now) });
-    await this.#db.update(authApp).set({ approved: true }).where(eq(authApp.id, asked.app.id));
+    const expiresAt = now + CODE_LIFE_MS;
+    await db
+      .insertInto('auth_connection')
+      .values({ id, app_id: asked.app.id, user_id: actor.id, role: given.role, can_publish: given.publish, personal_data: given.personalData, expires_at: expiresAt, last_used_at: null, created_at: now })
+      .execute();
+    await db
+      .insertInto('auth_connection_secret')
+      .values({ hash: await hashOf(code), connection_id: id, kind: 'code', expires_at: expiresAt, used_at: null, redirect_uri: asked.redirect.href, challenge: asked.challenge, created_at: now })
+      .execute();
+    await db.updateTable('auth_app').set({ approved: true }).where('id', '=', asked.app.id).execute();
     return { redirect: this.#back(asked.redirect, { code }, asked.state) };
   }
 
   async listConnections(actor: Actor): Promise<ConnectedApp[]> {
     this.#access.require(actor, 'user:manage');
-    const rows = await this.#db
-      .select({ connection: authConnection, app: authApp, by: authUser.name })
-      .from(authConnection)
-      .innerJoin(authApp, eq(authConnection.appId, authApp.id))
-      .innerJoin(authUser, eq(authConnection.userId, authUser.id))
-      .where(gt(authConnection.expiresAt, new Date()))
-      .orderBy(desc(authConnection.createdAt));
-    return rows.map(({ connection, app, by }) => {
-      const first = redirectFrom(redirectsOf(app.redirectUris)[0]);
+    const rows = await this.#db.kysely
+      .selectFrom('auth_connection')
+      .innerJoin('auth_app', 'auth_app.id', 'auth_connection.app_id')
+      .innerJoin('auth_user', 'auth_user.id', 'auth_connection.user_id')
+      .selectAll('auth_connection')
+      .select(['auth_app.name as appName', 'auth_app.redirect_uris as redirectUris', 'auth_user.name as by'])
+      .where('auth_connection.expires_at', '>', Date.now())
+      .orderBy('auth_connection.created_at', 'desc')
+      .orderBy('auth_connection.id')
+      .execute();
+    return rows.map((connection) => {
+      const first = redirectFrom(redirectsOf(connection.redirectUris)[0]);
       return {
         id: connection.id,
-        name: app.name,
+        name: connection.appName,
         returnsTo: first ? returnsTo(first) : '',
         role: isTokenRole(connection.role) ? connection.role : 'author',
-        publish: connection.canPublish,
-        personalData: connection.personalData,
-        lastUsedAt: connection.lastUsedAt?.toISOString() ?? null,
-        createdAt: connection.createdAt.toISOString(),
-        connectedBy: by,
+        publish: flag(connection.can_publish),
+        personalData: flag(connection.personal_data),
+        lastUsedAt: connection.last_used_at === null ? null : iso(connection.last_used_at),
+        createdAt: iso(connection.created_at),
+        connectedBy: connection.by,
       };
     });
   }
@@ -410,8 +424,8 @@ export class AppConnections implements Connections {
   async disconnect(actor: Actor, id: string): Promise<void> {
     this.#access.require(actor, 'user:manage');
     this.#access.requireReal(actor, 'disconnecting apps');
-    const removed = await this.#db.delete(authConnection).where(eq(authConnection.id, id)).returning({ id: authConnection.id });
-    if (removed.length === 0) throw new NotFoundError('Connected app', id);
+    const removed = await this.#db.kysely.deleteFrom('auth_connection').where('id', '=', id).executeTakeFirst();
+    if (Number(removed.numDeletedRows) === 0) throw new NotFoundError('Connected app', id);
   }
 
   #requireOwner(actor: Actor): void {
@@ -429,73 +443,84 @@ export class AppConnections implements Connections {
     const gone = new OAuthRefusal(400, 'invalid_grant', grant === 'authorization_code' ? 'That code has ended or was already used. Start connecting again.' : 'This app is no longer connected. Connect it again.');
 
     const hash = await hashOf(secret);
-    const [found] = await this.#db
-      .select({ secret: authConnectionSecret, connection: authConnection, makerRole: authUser.role })
-      .from(authConnectionSecret)
-      .innerJoin(authConnection, eq(authConnectionSecret.connectionId, authConnection.id))
-      .innerJoin(authUser, eq(authConnection.userId, authUser.id))
-      .where(and(eq(authConnectionSecret.hash, hash), eq(authConnectionSecret.kind, kind)))
-      .limit(1);
+    const db = this.#db.kysely;
+    const found = await db
+      .selectFrom('auth_connection_secret')
+      .innerJoin('auth_connection', 'auth_connection.id', 'auth_connection_secret.connection_id')
+      .innerJoin('auth_user', 'auth_user.id', 'auth_connection.user_id')
+      .select([
+        'auth_connection_secret.expires_at as secretExpiresAt',
+        'auth_connection_secret.used_at as usedAt',
+        'auth_connection_secret.redirect_uri as redirectUri',
+        'auth_connection_secret.challenge as challenge',
+        'auth_connection.id as connectionId',
+        'auth_connection.app_id as appId',
+        'auth_connection.role as role',
+        'auth_connection.can_publish as canPublish',
+        'auth_connection.personal_data as personalData',
+        'auth_user.role as makerRole',
+      ])
+      .where('auth_connection_secret.hash', '=', hash)
+      .where('auth_connection_secret.kind', '=', kind)
+      .limit(1)
+      .executeTakeFirst();
     if (!found) throw gone;
-    const { connection } = found;
     const now = Date.now();
     // The app that was given it, and nobody else.
-    if (said('client_id') !== connection.appId) throw new OAuthRefusal(400, 'invalid_client', 'That is not the app this was given to.');
-    const used = found.secret.usedAt?.getTime() ?? null;
+    if (said('client_id') !== found.appId) throw new OAuthRefusal(400, 'invalid_client', 'That is not the app this was given to.');
+    const used = found.usedAt === null ? null : Number(found.usedAt);
     // Used before, and not a moment ago: someone else holds a copy. The connection ends for both.
     if (used !== null && (kind === 'code' || now - used > REUSE_GRACE_MS)) {
-      await this.#db.delete(authConnection).where(eq(authConnection.id, connection.id));
+      await db.deleteFrom('auth_connection').where('id', '=', found.connectionId).execute();
       throw gone;
     }
-    if (found.secret.expiresAt.getTime() <= now || found.makerRole !== 'owner' || !isTokenRole(connection.role)) throw gone;
+    if (Number(found.secretExpiresAt) <= now || found.makerRole !== 'owner' || !isTokenRole(found.role)) throw gone;
     const resource = said('resource');
     if (resource !== '' && !this.#isOwnResource(resource)) throw new OAuthRefusal(400, 'invalid_target', `This site connects apps to ${this.#resource} only.`);
 
     if (kind === 'code') {
       const redirect = said('redirect_uri');
-      if (redirect !== '' && redirect !== found.secret.redirectUri) throw gone;
+      if (redirect !== '' && redirect !== found.redirectUri) throw gone;
       const verifier = said('code_verifier');
-      if (!/^[A-Za-z0-9._~-]{43,128}$/.test(verifier) || base64url(await sha256(verifier)) !== found.secret.challenge) throw gone;
+      if (!/^[A-Za-z0-9._~-]{43,128}$/.test(verifier) || base64url(await sha256(verifier)) !== found.challenge) throw gone;
       // Used once: of two requests with one code, only the first finds it unused.
-      const taken = await this.#db
-        .update(authConnectionSecret)
-        .set({ usedAt: new Date(now) })
-        .where(and(eq(authConnectionSecret.hash, hash), isNull(authConnectionSecret.usedAt)))
-        .returning({ hash: authConnectionSecret.hash });
-      if (taken.length === 0) throw gone;
+      const taken = await db.updateTable('auth_connection_secret').set({ used_at: now }).where('hash', '=', hash).where('used_at', 'is', null).executeTakeFirst();
+      if (Number(taken.numUpdatedRows) === 0) throw gone;
     } else if (used === null) {
-      await this.#db.update(authConnectionSecret).set({ usedAt: new Date(now) }).where(eq(authConnectionSecret.hash, hash));
+      await db.updateTable('auth_connection_secret').set({ used_at: now }).where('hash', '=', hash).execute();
     }
 
+    const connectionId = found.connectionId;
     const access = random(APP_TOKEN_PREFIX);
     const refresh = random(REFRESH_PREFIX);
-    const renewsUntil = new Date(now + REFRESH_LIFE_MS);
-    await this.#db.insert(authConnectionSecret).values([
-      { hash: await hashOf(access), connectionId: connection.id, kind: 'access', expiresAt: new Date(now + ACCESS_LIFE_MS), usedAt: null, redirectUri: null, challenge: null, createdAt: new Date(now) },
-      { hash: await hashOf(refresh), connectionId: connection.id, kind: 'refresh', expiresAt: renewsUntil, usedAt: null, redirectUri: null, challenge: null, createdAt: new Date(now) },
-    ]);
-    await this.#db.update(authConnection).set({ expiresAt: renewsUntil }).where(eq(authConnection.id, connection.id));
+    const renewsUntil = now + REFRESH_LIFE_MS;
+    await db
+      .insertInto('auth_connection_secret')
+      .values([
+        { hash: await hashOf(access), connection_id: connectionId, kind: 'access', expires_at: now + ACCESS_LIFE_MS, used_at: null, redirect_uri: null, challenge: null, created_at: now },
+        { hash: await hashOf(refresh), connection_id: connectionId, kind: 'refresh', expires_at: renewsUntil, used_at: null, redirect_uri: null, challenge: null, created_at: now },
+      ])
+      .execute();
+    await db.updateTable('auth_connection').set({ expires_at: renewsUntil }).where('id', '=', connectionId).execute();
     // What has ended is of no more use. A used one is remembered a while: a second use of it ends the connection.
-    await this.#db
-      .delete(authConnectionSecret)
-      .where(and(eq(authConnectionSecret.connectionId, connection.id), ne(authConnectionSecret.hash, hash), lt(authConnectionSecret.expiresAt, new Date(now))));
-    await this.#db
-      .delete(authConnectionSecret)
-      .where(and(eq(authConnectionSecret.connectionId, connection.id), ne(authConnectionSecret.hash, hash), lt(authConnectionSecret.usedAt, new Date(now - USED_KEPT_MS))));
+    await db.deleteFrom('auth_connection_secret').where('connection_id', '=', connectionId).where('hash', '<>', hash).where('expires_at', '<', now).execute();
+    await db.deleteFrom('auth_connection_secret').where('connection_id', '=', connectionId).where('hash', '<>', hash).where('used_at', '<', now - USED_KEPT_MS).execute();
 
-    const scope = ['content', ...(connection.canPublish ? ['publish'] : []), ...(connection.personalData ? ['personal_data'] : [])].join(' ');
+    const scope = ['content', ...(flag(found.canPublish) ? ['publish'] : []), ...(flag(found.personalData) ? ['personal_data'] : [])].join(' ');
     return answer({ access_token: access, token_type: 'Bearer', expires_in: ACCESS_LIFE_MS / 1000, refresh_token: refresh, scope }, 200, { pragma: 'no-cache' });
   }
 
   /** An app gives a token up (RFC 7009): the whole connection ends, whichever token it was. The answer is the same whether or not it was known. */
   async #revoke(sent: Record<string, unknown>): Promise<Response> {
     const token = typeof sent['token'] === 'string' ? sent['token'] : '';
-    const [found] = await this.#db
-      .select({ connectionId: authConnectionSecret.connectionId })
-      .from(authConnectionSecret)
-      .where(and(eq(authConnectionSecret.hash, await hashOf(token)), ne(authConnectionSecret.kind, 'code')))
-      .limit(1);
-    if (found) await this.#db.delete(authConnection).where(eq(authConnection.id, found.connectionId));
+    const found = await this.#db.kysely
+      .selectFrom('auth_connection_secret')
+      .select('connection_id')
+      .where('hash', '=', await hashOf(token))
+      .where('kind', '<>', 'code')
+      .limit(1)
+      .executeTakeFirst();
+    if (found) await this.#db.kysely.deleteFrom('auth_connection').where('id', '=', found.connection_id).execute();
     return answer({});
   }
 
@@ -506,22 +531,26 @@ export class AppConnections implements Connections {
   async authenticate(request: Request): Promise<ApiSession | null> {
     const token = appToken(request);
     if (token === null) return null;
-    const [found] = await this.#db
-      .select({ connection: authConnection, name: authApp.name, makerRole: authUser.role })
-      .from(authConnectionSecret)
-      .innerJoin(authConnection, eq(authConnectionSecret.connectionId, authConnection.id))
-      .innerJoin(authApp, eq(authConnection.appId, authApp.id))
-      .innerJoin(authUser, eq(authConnection.userId, authUser.id))
-      .where(and(eq(authConnectionSecret.hash, await hashOf(token)), eq(authConnectionSecret.kind, 'access'), gt(authConnectionSecret.expiresAt, new Date())))
-      .limit(1);
-    if (!found) return null;
-    const { connection, name, makerRole } = found;
+    const connection = await this.#db.kysely
+      .selectFrom('auth_connection_secret')
+      .innerJoin('auth_connection', 'auth_connection.id', 'auth_connection_secret.connection_id')
+      .innerJoin('auth_app', 'auth_app.id', 'auth_connection.app_id')
+      .innerJoin('auth_user', 'auth_user.id', 'auth_connection.user_id')
+      .selectAll('auth_connection')
+      .select(['auth_app.name as name', 'auth_user.role as makerRole'])
+      .where('auth_connection_secret.hash', '=', await hashOf(token))
+      .where('auth_connection_secret.kind', '=', 'access')
+      .where('auth_connection_secret.expires_at', '>', Date.now())
+      .limit(1)
+      .executeTakeFirst();
+    if (!connection) return null;
+    const { name, makerRole } = connection;
     // A role this version does not know grants nothing. Nor does a connection whose person was made less than an owner.
     if (!isTokenRole(connection.role) || makerRole !== 'owner') return null;
-    if (connection.lastUsedAt === null || Date.now() - connection.lastUsedAt.getTime() > USE_NOTED_EVERY_MS) {
-      await this.#db.update(authConnection).set({ lastUsedAt: new Date() }).where(eq(authConnection.id, connection.id));
+    if (connection.last_used_at === null || Date.now() - Number(connection.last_used_at) > USE_NOTED_EVERY_MS) {
+      await this.#db.kysely.updateTable('auth_connection').set({ last_used_at: Date.now() }).where('id', '=', connection.id).execute();
     }
-    const permissions = tokenPermissions(connection.role, { publish: connection.canPublish, personalData: connection.personalData });
+    const permissions = tokenPermissions(connection.role, { publish: flag(connection.can_publish), personalData: flag(connection.personal_data) });
     return { user: { id: connection.id, email: '', name }, actor: { kind: 'agent', id: connection.id, role: connection.role, permissions } };
   }
 }

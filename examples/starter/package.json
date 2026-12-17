@@ -11,7 +11,8 @@
     "seed": "node --env-file-if-exists=.env cms/seed.mjs",
     "check": "node cms/check.mjs",
     "check:hosted": "node cms/check-hosted.mjs",
-    "check:workers": "node cms/check.mjs --workers"
+    "check:workers": "node cms/check.mjs --workers",
+    "check:postgres": "node cms/check.mjs --postgres"
   },
   "dependencies": {
     "@astrojs/node": "11.2.0",

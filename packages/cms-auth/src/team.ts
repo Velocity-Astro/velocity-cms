@@ -1,5 +1,5 @@
 import { ROLES, type Role, type Team, type TeamMember } from '@velocity-astro/cms-core';
-import { authUser, type Db } from '@velocity-astro/cms-db';
+import type { Db } from '@velocity-astro/cms-db';
 
 const isRole = (value: unknown): value is Role => ROLES.includes(value as Role);
 
@@ -12,7 +12,7 @@ export class AuthTeam implements Team {
   constructor(private readonly db: Db) {}
 
   async members(): Promise<TeamMember[]> {
-    const rows = await this.db.select({ id: authUser.id, name: authUser.name, role: authUser.role }).from(authUser);
+    const rows = await this.db.kysely.selectFrom('auth_user').select(['id', 'name', 'role']).execute();
     // A role this version does not know grants nothing, so it is the least there is.
     return rows.map(({ id, name, role }) => ({ id, name, role: isRole(role) ? role : ('author' as const) })).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
   }
