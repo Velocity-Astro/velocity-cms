@@ -980,14 +980,30 @@ export function usePreviewEntry() {
 const PREVIEW_REFRESH = 30 * 60_000;
 
 /**
- * A link to the entry's page for the frame beside its form, asked for again well before it runs
- * out. `slug` is the address the entry is saved at: a new link is asked for when a save moves the
- * page, not after every save.
+ * What an entry's page address is made from, as one string: its language, its slug, and the fields
+ * its type's address patterns name (as `[path]` in `/listings/[path]`). It changes only when a save
+ * could move the page, or give it an address where it had none.
  */
-export function usePagePreview(id: string | undefined, slug: string | undefined) {
+export function addressOf(type: Pick<ContentTypeDef, 'urlPattern' | 'localizedUrlPatterns' | 'fields'>, entry: Pick<Entry, 'locale' | 'slug' | 'data'>): string {
+  const patterns = [type.urlPattern, ...Object.values(type.localizedUrlPatterns ?? {})].filter((pattern) => pattern !== undefined);
+  const names = [...new Set(patterns.flatMap((pattern) => [...pattern.matchAll(/\[([^\]]+)\]/g)].map((match) => match[1] ?? '')))].sort();
+  const values = names.map((name) => {
+    const field = type.fields.find((candidate) => candidate.key === name);
+    const value = field ? entry.data[field.id] : undefined;
+    return typeof value === 'string' ? value : '';
+  });
+  return JSON.stringify([entry.locale, entry.slug, ...values]);
+}
+
+/**
+ * A link to the entry's page for the frame beside its form, asked for again well before it runs
+ * out. `address` is what the page's address is made from (see `addressOf`): a new link is asked
+ * for when a save could move the page, not after every save.
+ */
+export function usePagePreview(id: string | undefined, address: string | undefined) {
   const client = useClient();
   return useQuery({
-    queryKey: ['page-preview', id, slug] as const,
+    queryKey: ['page-preview', id, address] as const,
     queryFn: () => client.previewEntry(id ?? ''),
     enabled: id !== undefined,
     // The link in use stays while the next is on its way, so the page is never taken away over a save.
