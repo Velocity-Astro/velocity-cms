@@ -22,11 +22,11 @@ const choose = async (user: ReturnType<typeof userEvent.setup>, more: RegExp, ac
 
 afterEach(() => act(() => dismissToasts()));
 
-it('lists a page\'s sections closed, each by its kind and a few of its words', async () => {
+it('lists a page\'s sections closed, each by a few of its own words and then its kind', async () => {
   page();
   const list = await sections();
   const headings = list.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent);
-  expect(headings).toEqual(['Page openingSell for more, with less to do', 'TextHow we work', 'MapAustinNo longer used']);
+  expect(headings).toEqual(['Sell for more, with less to doPage opening', 'How we workText', 'AustinMapNo longer used']);
   expect(list.queryByRole('textbox')).toBeNull();
 });
 
@@ -34,7 +34,7 @@ it('opens a section to its block\'s own fields, and saves what is typed by field
   const user = userEvent.setup();
   const { client } = page();
   const list = await sections();
-  await user.click(list.getByRole('button', { name: /^Text/ }));
+  await user.click(list.getByRole('button', { name: /^How we work/ }));
   expect(list.getByRole<HTMLInputElement>('textbox', { name: 'Heading' }).value).toBe('How we work');
   await user.type(list.getByRole('textbox', { name: 'Words' }), 'We start with a walk through the house.');
   await save(user);
@@ -86,7 +86,7 @@ it('moves, duplicates and hides a section', async () => {
   await user.click(list.getByRole('button', { name: 'Move section 2, Text, up' }));
   await choose(user, /^More for section 1, Text/, 'Duplicate');
   await choose(user, /^More for section 3, Page opening/, 'Hide from the site');
-  expect(list.getByRole('button', { name: /^Page opening.*Hidden$/ })).toBeTruthy();
+  expect(list.getByRole('button', { name: /^Sell for more.*Hidden$/ })).toBeTruthy();
   await save(user);
 
   const body = await stored(client);
@@ -108,11 +108,11 @@ it('asks before removing a section that has something in it', async () => {
   const question = within(await screen.findByRole('alertdialog', { name: 'Remove this text section?' }));
   await user.click(question.getByRole('button', { name: 'Cancel' }));
   await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-  expect(screen.getByRole('button', { name: /^Text/ })).toBeTruthy();
+  expect(screen.getByRole('button', { name: /^How we work/ })).toBeTruthy();
 
   await choose(user, /^More for section 2, Text/, 'Remove');
   await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove section' }));
-  await waitFor(() => expect(screen.queryByRole('button', { name: /^Text/ })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole('button', { name: /^How we work/ })).toBeNull());
   await save(user);
   expect((await stored(client)).map((section) => section.id)).toEqual(['s1', 's3']);
 });
@@ -121,7 +121,7 @@ it('keeps a section whose kind the template dropped, says why it is off the site
   const user = userEvent.setup();
   const { client } = page();
   const list = await sections();
-  await user.click(list.getByRole('button', { name: /^Map/ }));
+  await user.click(list.getByRole('button', { name: /^Austin/ }));
   expect(list.getByText(/no longer has this kind of section/)).toBeTruthy();
   expect(list.queryByRole('textbox')).toBeNull();
   await user.click(list.getByRole('button', { name: /^More for section 3, Map/ }));
@@ -153,6 +153,25 @@ it('shows why a page could not be published on the section and on the field insi
 
   await user.type(line, 'Ready when you are');
   await waitFor(() => expect(line.getAttribute('aria-invalid')).toBeNull());
+});
+
+it('opens one section at a time, and goes from one to the next without going back to the list', async () => {
+  const user = userEvent.setup();
+  page();
+  const list = await sections();
+  await user.click(list.getByRole('button', { name: /^Sell for more/ }));
+  expect(list.getByText('Section 1 of 3')).toBeTruthy();
+  await user.click(list.getByRole('button', { name: /^How we work/ }));
+  // Opening the second closed the first.
+  expect(list.getByRole('button', { name: /^Sell for more/ }).getAttribute('aria-expanded')).toBe('false');
+  expect(list.getByRole('button', { name: /^How we work/ }).getAttribute('aria-expanded')).toBe('true');
+  await user.click(list.getByRole('button', { name: 'Next section' }));
+  expect(list.getByRole('button', { name: /^How we work/ }).getAttribute('aria-expanded')).toBe('false');
+  expect(list.getByRole('button', { name: /^Austin/ }).getAttribute('aria-expanded')).toBe('true');
+  expect(list.getByText('Section 3 of 3')).toBeTruthy();
+  expect(list.getByRole('button', { name: 'Next section' })).toHaveProperty('disabled', true);
+  await user.click(list.getByRole('button', { name: 'Previous' }));
+  expect(list.getByRole('button', { name: /^How we work/ }).getAttribute('aria-expanded')).toBe('true');
 });
 
 it('starts a new page with no sections and says how to begin', async () => {

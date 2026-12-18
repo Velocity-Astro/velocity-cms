@@ -4,6 +4,8 @@ Every package is released together under one version. While versions are `0.x`, 
 
 ## Unreleased
 
+- **The page editor shows one section at a time.** Opening a section closes the one that was open, its heading stays at the top while you scroll its fields, and it ends with where it is ("Section 3 of 9") and Previous and Next section buttons, so you can work down the page without going back to the list. Sections are named by their own words first, with their kind under them, so two of a kind are told apart. A closed row shows its move buttons and menu when the pointer is over it. Groups of fields inside a section are a line with their name on it, not a box in a box. Beside the page, the form has two tabs: Content, and Page settings (the address, plugins' cards such as search, and fields a type puts beside the content); the settings tab says how many things there need fixing.
+
 ## 0.1.0-beta.42
 
 - **Cleaner settings windows.** A plugin's settings are short labels in named groups, with each setting's help behind an (i) beside its label (steps where there are some), and its keys as rows: Saved with a menu to replace or remove one, or Add, and Optional where one is. Sales opens with a short status of orders, Google Analytics and contacts, and its webhook address and checkout script have Copy buttons. Analytics shows its Google connection as rows, and a form's settings put their help behind the same (i). The long key names no longer push the window sideways.

@@ -22,6 +22,9 @@ Sections of different kinds in an order a person chooses. Each opens to show its
 - A section is dragged by its heading or the handle at its start, and a line shows where it would land. With the keyboard, Enter on the handle picks it up, Tab goes to another section, and Enter puts it down in that section's place; Escape puts it back. The up and down buttons do the same one step at a time.
 - With no sections it shows `emptyText`, never an empty frame.
 - `revealId` brings a section into view when it was chosen somewhere else, such as on the page beside the form.
+- An open section's heading stays at the top of what scrolls while its fields go under it, so the section being worked on is always named.
+- On a screen with a pointer, a closed row shows its move buttons and menu only while the pointer is over it or the keyboard is in it, so a long list reads as its titles. With touch they always show.
+- With `stepLabels`, an open section ends with where it is ("3 of 9") and buttons to the section before and after it. Pressing one calls `onOpenChange` with that section's id, brings it to the top and puts the keyboard on its heading. Whether the one left closes is the list owner's choice: close it to show one section at a time.
 
 ## Example
 

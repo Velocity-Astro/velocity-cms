@@ -131,8 +131,42 @@ it('moves a section up the same way', async () => {
   expect(onMove).toHaveBeenCalledWith(2, 0);
 });
 
+const steps = { previous: 'Previous', next: 'Next', position: (position: number, total: number) => `${position} of ${total}` };
+
+it('ends an open section with where it is and the way to the one before or after, by pointer and by keyboard', async () => {
+  const user = userEvent.setup();
+  const all = props({ openIds: ['b'], stepLabels: steps });
+  render(<SectionList {...all} />);
+  expect(screen.getByText('2 of 3')).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Next' }));
+  expect(all.onOpenChange).toHaveBeenCalledWith('c', true);
+  screen.getByRole('button', { name: 'Previous' }).focus();
+  await user.keyboard('{Enter}');
+  expect(all.onOpenChange).toHaveBeenCalledWith('a', true);
+});
+
+it('has no way before the first section or after the last, and none without its words', () => {
+  const { rerender } = render(<SectionList {...props({ openIds: ['a'], stepLabels: steps })} />);
+  expect(screen.getByRole('button', { name: 'Previous' })).toHaveProperty('disabled', true);
+  expect(screen.getByRole('button', { name: 'Next' })).toHaveProperty('disabled', false);
+  rerender(<SectionList {...props({ openIds: ['c'], stepLabels: steps })} />);
+  expect(screen.getByRole('button', { name: 'Next' })).toHaveProperty('disabled', true);
+  rerender(<SectionList {...props({ openIds: ['c'] })} />);
+  expect(screen.queryByRole('button', { name: 'Next' })).toBeNull();
+});
+
+it('puts the keyboard on the heading of the section stepped to', async () => {
+  const user = userEvent.setup();
+  const all = props({ openIds: ['a'], stepLabels: steps });
+  const { rerender } = render(<SectionList {...all} />);
+  await user.click(screen.getByRole('button', { name: 'Next' }));
+  // The list is given the section it asked for as the one open.
+  rerender(<SectionList {...all} openIds={['b']} />);
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Questions' }));
+});
+
 it('has no accessibility violations', async () => {
-  const { container } = render(<SectionList {...props({ openIds: ['a'], description: 'What the page is made of, top to bottom.' })} />);
+  const { container } = render(<SectionList {...props({ openIds: ['a'], description: 'What the page is made of, top to bottom.', stepLabels: steps })} />);
   await expectAccessible(container);
 });
 

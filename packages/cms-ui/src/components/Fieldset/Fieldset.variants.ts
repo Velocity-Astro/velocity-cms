@@ -5,6 +5,8 @@ export const fieldsetVariants = cva('flex min-w-0 flex-col gap-4', {
   variants: {
     frame: {
       box: 'rounded-md border border-border p-4',
+      /** Inside something framed: a line along the top that the name sits on. */
+      line: 'border-t border-border pt-3',
       /** Inside something that already frames it, such as a row that opens. */
       none: '',
     },

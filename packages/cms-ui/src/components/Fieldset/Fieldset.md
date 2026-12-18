@@ -13,6 +13,11 @@ field inside, so "City" is heard as "Address, City".
 Inside a row that opens, the row's heading already says the name. `isLegendHidden` keeps the
 legend for a screen reader and draws the set without its frame, so there is no box in a box.
 
+## Flat
+
+Inside something that already has a frame, such as an open section of a page, `isFlat` draws the
+set as a line with its name on it, not a box. The name stays in view, unlike `isLegendHidden`.
+
 ## Don't use it for
 
 - Splitting a long form into sections. Use a `Heading` over a `Stack`.

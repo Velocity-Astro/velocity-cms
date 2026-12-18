@@ -1,6 +1,6 @@
 import type { ContentTypeDef, Entry, EntryData, FieldDef, PresentOther } from '@velocity-astro/cms-core';
 import { HOME_SLUG, SLUG_PATH, hasOwnPages, isSlug, isSlugPath, liveFields, takesSlugPath } from '@velocity-astro/cms-core';
-import { Box, Button, Card, ConfirmDialog, Dialog, Fieldset, Form, Grid, IconButton, Menu, PageBody, SaveBar, Split, Stack, Tag, Text, TextField, Workbench, toast } from '@velocity-astro/cms-ui';
+import { Box, Button, Card, ConfirmDialog, Dialog, Fieldset, Form, Grid, IconButton, Menu, PageBody, SaveBar, Split, Stack, Tabs, Tag, Text, TextField, Workbench, toast } from '@velocity-astro/cms-ui';
 import { RefreshCw, Bot, CalendarClock, Copy, Ellipsis, ExternalLink, Eye, EyeOff, GitCompareArrows, History, Languages, Palette, PanelRightClose, PanelRightOpen, Redo2, Save, Trash2, Undo2, Users } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
@@ -46,6 +46,9 @@ const NO_PROBLEMS: ReadonlyMap<string, string> = new Map();
 /** Thrown where a save met a newer version that changed what the form changed: the form says so itself, and asks. */
 const CLASHED = Symbol('clashed');
 const isConflict = (error: unknown) => error instanceof AdminRequestError && error.code === 'conflict';
+/** The two tabs of the form beside the page. */
+type FormTab = 'content' | 'settings';
+
 /** How the address says the page has the whole window. */
 const VIEW = 'view';
 const VISUAL = 'visual';
@@ -176,6 +179,13 @@ export function EntryForm({ type, entry, onCreated, versions = [], onSwitch, onT
   // A part every page shows (a header, an announcement bar), pressed on the page: its single page,
   // tried on the page as it is typed, in the same draft as the theme, since both are the site's own.
   const [pressedPart, setPressedPart] = useState<PressedPart | null>(null);
+  // Beside the page, the form is in two tabs: what is on the page, and the page's own settings
+  // (its address, what search shows, what plugins add). Whatever is pressed on the page is content.
+  const [formTab, setFormTab] = useState<FormTab>('content');
+  // An address that will not do is in the settings: that tab comes forward to show it.
+  useEffect(() => {
+    if (slugProblem !== null) setFormTab('settings');
+  }, [slugProblem]);
   const part = useSitePart(pressedPart?.key ?? null, entry?.locale);
   const themed = themeTried([...looks, ...(part ? [part] : [])], themeDraft);
 
@@ -660,6 +670,46 @@ export function EntryForm({ type, entry, onCreated, versions = [], onSwitch, onT
   /** A card in the form's column beside the page, where there is room for one field per row. */
   const narrowCard = (section: (typeof sections)[number]) => card({ ...section, aside: true });
 
+  // Beside the page: what is on it in one tab, and everything about the page itself in the other.
+  const pageContent = (
+    <>
+      {mayPublish && pressedPart !== null && part !== null && (
+        <SitePartCard key={part.entry.id} part={part} pressed={pressedPart} draft={themeDraft} onChange={setThemeDraft} onClose={() => setPressedPart(null)} />
+      )}
+      {canTheme && isThemeShown && <ThemeCard looks={looks} draft={themeDraft} onChange={setThemeDraft} />}
+      {sections.filter((section) => !section.aside).map(narrowCard)}
+    </>
+  );
+  const asideSections = sections.filter((section) => section.aside);
+  const hasSettings = !isSingle || showsDeals || showsLikes || asideSections.length > 0 || panels.length > 0;
+  const pageSettings = (
+    <>
+      {!isSingle && (
+        <Card title={slugPattern !== undefined ? messages.editor.addressSection : messages.editor.identifierSection}>
+          <TextField
+            label={messages.editor.slug}
+            value={slug}
+            onChange={(next) => {
+              setTypedSlug(next);
+              setSlugProblem(null);
+            }}
+            isRequired
+            description={slugPattern !== undefined ? slugHelp(slugPattern) : messages.editor.slugAsIdentifier}
+            {...(slugProblem !== null && { errorMessage: slugProblem })}
+          />
+        </Card>
+      )}
+      {dealsCard}
+      {likesCard}
+      {asideSections.map(card)}
+      {panels}
+    </>
+  );
+  // What is wrong in the settings tab, said on the tab itself, so it is not missed while the content shows.
+  const asideKeys = asideSections.flatMap((section) => section.fields.map((field) => field.key));
+  const settingsProblems =
+    (slugProblem !== null ? 1 : 0) + [...problems.keys()].filter((path) => asideKeys.some((key) => path === key || path.startsWith(`${key}.`))).length;
+
   // People with this entry open, and agents that just worked on it: said beside its state, so nobody is surprised by the other.
   const listed = (those: readonly { readonly name: string }[]) => new Intl.ListFormat(locale, { type: 'conjunction' }).format(those.map((one) => one.name));
   const people = others.filter((one) => one.kind === 'user' && one.name !== '');
@@ -706,7 +756,10 @@ export function EntryForm({ type, entry, onCreated, versions = [], onSwitch, onT
     if (id === 'undo') return undo();
     if (id === 'redo') return redo();
     if (id === 'theme') {
-      if (!isThemeShown) setFormAway(false);
+      if (!isThemeShown) {
+        setFormAway(false);
+        setFormTab('content');
+      }
       return setThemeShown(!isThemeShown);
     }
     if (id === 'view') return openSite(liveAddress ?? '/');
@@ -804,7 +857,13 @@ export function EntryForm({ type, entry, onCreated, versions = [], onSwitch, onT
           {showsPage ? (
             // The page is beside the form, so everything else is in the form's one column.
             <PageFocusProvider>
-              <PageCompany company={sectionCompany} onSection={(section) => (place.current = { ...place.current, section })} />
+              <PageCompany
+                company={sectionCompany}
+                onSection={(section) => {
+                  place.current = { ...place.current, section };
+                  setFormTab('content');
+                }}
+              />
               <Workbench
                 paneLabel={messages.editor.pagePane}
                 view={isVisual ? 'whole' : 'beside'}
@@ -877,6 +936,7 @@ export function EntryForm({ type, entry, onCreated, versions = [], onSwitch, onT
                       onPartPress: (key: string, field?: string) => {
                         setPressedPart({ key, field, at: Date.now() });
                         setFormAway(false);
+                        setFormTab('content');
                       },
                     })}
                     also={themed}
@@ -886,34 +946,21 @@ export function EntryForm({ type, entry, onCreated, versions = [], onSwitch, onT
                   />
                 }
               >
-                {mayPublish && pressedPart !== null && part !== null && (
-                  <SitePartCard key={part.entry.id} part={part} pressed={pressedPart} draft={themeDraft} onChange={setThemeDraft} onClose={() => setPressedPart(null)} />
+                {hasSettings ? (
+                  // Both tabs stay drawn while the other shows: the sections go on hearing the page, and keep what was open.
+                  <Tabs
+                    label={messages.editor.formTabs}
+                    selected={formTab}
+                    onChange={(id) => setFormTab(id === 'settings' ? 'settings' : 'content')}
+                    keepsPanels
+                    tabs={[
+                      { id: 'content', label: messages.editor.formTabContent, content: <Stack gap={6}>{pageContent}</Stack> },
+                      { id: 'settings', label: settingsProblems > 0 ? messages.editor.formTabSettingsProblems(settingsProblems) : messages.editor.formTabSettings, content: <Stack gap={6}>{pageSettings}</Stack> },
+                    ]}
+                  />
+                ) : (
+                  pageContent
                 )}
-                {canTheme && isThemeShown && <ThemeCard looks={looks} draft={themeDraft} onChange={setThemeDraft} />}
-                {sections.filter((section) => !section.aside).map(narrowCard)}
-                {!isSingle && (
-                  <Card title={slugPattern !== undefined ? messages.editor.addressSection : messages.editor.identifierSection}>
-                    <TextField
-                      label={messages.editor.slug}
-                      value={slug}
-                      onChange={(next) => {
-                        setTypedSlug(next);
-                        setSlugProblem(null);
-                      }}
-                      isRequired
-                      description={
-                        slugPattern !== undefined
-                          ? slugHelp(slugPattern)
-                          : messages.editor.slugAsIdentifier
-                      }
-                      {...(slugProblem !== null && { errorMessage: slugProblem })}
-                    />
-                  </Card>
-                )}
-                {dealsCard}
-                  {likesCard}
-                  {sections.filter((section) => section.aside).map(card)}
-                {panels}
               </Workbench>
             </PageFocusProvider>
           ) : isAlone ? (

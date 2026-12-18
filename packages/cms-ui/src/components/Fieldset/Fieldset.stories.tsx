@@ -23,3 +23,5 @@ export const Default: Story = {};
 export const WithDescription: Story = { args: { description: 'Shown on the listing and used for the map.' } };
 export const Empty: Story = { args: { legend: 'Gallery', description: 'This kind of field cannot be edited here yet.', children: null } };
 export const LegendHidden: Story = { args: { isLegendHidden: true } };
+/** Inside an open section of a page, which is its frame already. */
+export const Flat: Story = { args: { isFlat: true } };

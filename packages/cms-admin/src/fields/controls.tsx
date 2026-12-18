@@ -13,6 +13,7 @@ import { FieldEditor } from './FieldEditor.js';
 import { FieldGrid } from './FieldGrid.js';
 import { useControlFor } from './FieldSummary.js';
 import { LinkControl } from './LinkControl.js';
+import { usePageFocus } from './page-focus.js';
 import { RichTextControl } from './RichTextControl.js';
 import { SiteImagePicker } from './SiteImagePicker.js';
 
@@ -317,8 +318,10 @@ function ImageControl({ field, label, help, isLabelHidden = false, value, onChan
 function GroupControl({ field, label, help, isLabelHidden = false, value, onChange, path, problem, problems }: FieldControlProps) {
   const inner = Array.isArray(field.options['fields']) ? liveFields(field.options['fields'] as FieldDef[]) : [];
   const values = typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
+  // Inside a section of a page, the section is the frame: the group is a line with its name on it, not a box in a box.
+  const isInSection = usePageFocus()?.isInside === true;
   return (
-    <Fieldset legend={label} isLegendHidden={isLabelHidden} {...(help !== undefined && { description: help })}>
+    <Fieldset legend={label} isLegendHidden={isLabelHidden} isFlat={isInSection} {...(help !== undefined && { description: help })}>
       {problem !== undefined && (
         <Text size="sm" tone="danger">
           {problem}

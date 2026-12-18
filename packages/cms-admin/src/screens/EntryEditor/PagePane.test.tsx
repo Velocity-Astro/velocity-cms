@@ -27,6 +27,20 @@ afterEach(() => {
   return act(() => dismissToasts());
 });
 
+it('keeps the page\'s own settings in a tab of their own, and brings the content back when a section is pressed on the page', async () => {
+  const user = userEvent.setup();
+  renderApp('/content/pages/p1', site());
+  await frame();
+  const tabs = within(await screen.findByRole('tablist', { name: 'Parts of the form' }));
+  expect(tabs.getByRole('tab', { name: 'Content' }).getAttribute('aria-selected')).toBe('true');
+  await user.click(tabs.getByRole('tab', { name: 'Page settings' }));
+  expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Slug' }).closest('[inert]')).toBeNull();
+  // The sections stay drawn behind the other tab, and come forward for a section pressed on the page.
+  await say({ source: 'velocity-cms', type: 'section', id: 's1' });
+  await waitFor(() => expect(tabs.getByRole('tab', { name: 'Content' }).getAttribute('aria-selected')).toBe('true'));
+  expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Slug' }).closest('[inert]')).toBeTruthy();
+});
+
 it('shows a page beside the form that builds it, asked for at its own address with a preview link', async () => {
   renderApp('/content/pages/p1', site());
   const pane = within(await screen.findByRole('region', { name: 'The page' }));
@@ -543,7 +557,7 @@ it('shows a section\'s background as swatches, in the form and on its bar on the
   await waitFor(() => expect((told()?.sections?.['s1']?.swatches as { chosen?: string }[])[0]?.chosen).toBe('secondary'));
 
   // The same choice in the form is a row of swatches, each by its name.
-  await user.click(await screen.findByRole('button', { name: /^Page opening/ }));
+  await user.click(await screen.findByRole('button', { name: /^Sell for more/ }));
   const background = within(screen.getByRole('radiogroup', { name: 'Background' }));
   expect(background.getByRole('radio', { name: 'Warm stone' }).getAttribute('aria-checked')).toBe('true');
   await user.click(background.getByRole('radio', { name: 'White' }));

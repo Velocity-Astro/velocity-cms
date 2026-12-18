@@ -28,6 +28,17 @@ it('keeps its name for a screen reader when the legend is hidden', () => {
   expect(within(screen.getByRole('group', { name: 'Address' })).getByRole('textbox', { name: 'City' })).toBeTruthy();
 });
 
+it('shows its name on a line instead of in a box when it is flat', () => {
+  render(
+    <Fieldset legend="Buttons" isFlat>
+      <TextField label="Words" />
+    </Fieldset>,
+  );
+  const group = screen.getByRole('group', { name: 'Buttons' });
+  expect(screen.getByText('Buttons')).toBeTruthy();
+  expect(group.className).not.toContain('rounded-md');
+});
+
 it('is accessible', async () => {
   const { container } = render(
     <Fieldset legend="Address" description="Used for the map.">
