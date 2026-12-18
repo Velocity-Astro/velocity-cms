@@ -418,22 +418,41 @@ export const seo = definePlugin({
   editor: `const analyse = ${analyse.toString()};\nconst editor = ${seoEditor.toString()};\nexport default (api) => editor(api, analyse);\n`,
   setup(cms) {
     /** What waits with an entry's draft, or undefined when nothing does. An empty one clears what the page shows. */
-    const heldOf = async (entryId: string): Promise<SeoOverrides | undefined> => {
+    const heldOf = async (entryId: string): Promise<SeoOverrides | undefined> => (await heldWithRevision(entryId))?.written;
+    /** What waits with an entry's draft, and the revision of the draft it was saved with, when that is known. */
+    const heldWithRevision = async (entryId: string): Promise<{ written: SeoOverrides; revision?: number } | undefined> => {
       const stored = await cms.store.get(`${HELD}${entryId}`);
-      return stored === undefined || stored === null ? undefined : writtenOf(stored);
+      if (stored === undefined || stored === null) return undefined;
+      const revision = (stored as { revision?: unknown }).revision;
+      return { written: writtenOf(stored), ...(typeof revision === 'number' && { revision }) };
     };
+    /** Keeps what was written with the entry's draft, as of the draft's revision. */
+    const hold = (entryId: string, written: SeoOverrides, revision: number) => cms.store.set(`${HELD}${entryId}`, { ...written, held: true, revision });
     /** What the entry's page will show once it is published. */
     const forPublish = async (entryId: string): Promise<SeoOverrides> => (await heldOf(entryId)) ?? writtenOf(await cms.store.get(`${WRITTEN}${entryId}`));
-    /** Puts what waited with the draft on the site. */
-    const goLive = async (entryId: string) => {
-      const held = await heldOf(entryId);
-      if (held === undefined) return;
-      if (Object.keys(held).length === 0) await cms.store.remove(`${WRITTEN}${entryId}`);
-      else await cms.store.set(`${WRITTEN}${entryId}`, held);
+    /**
+     * Puts what waited with the draft on the site, when a publish took that draft: the published
+     * revision is newer than the one it was saved with. What was saved after that publish waits on.
+     */
+    const goLive = async (entryId: string, publishedRevision: number): Promise<boolean> => {
+      const held = await heldWithRevision(entryId);
+      if (held === undefined || (held.revision !== undefined && held.revision >= publishedRevision)) return false;
+      if (Object.keys(held.written).length === 0) await cms.store.remove(`${WRITTEN}${entryId}`);
+      else await cms.store.set(`${WRITTEN}${entryId}`, held.written);
       await cms.store.remove(`${HELD}${entryId}`);
       await cms.pages.changed();
+      return true;
     };
-    cms.events.on('entry.published', ({ entry }) => goLive(entry.id));
+    // Heard after the publish is answered where the host allows it. Until then, or if that work
+    // is cut short, what reads the entry's search text moves it over itself (see `liveOf`).
+    cms.events.on('entry.published', async ({ entry }) => {
+      await goLive(entry.id, entry.published?.revision ?? entry.revision);
+    });
+    /** What the entry's page shows: what is on the site, or what waited with a draft that has since been published. */
+    const liveOf = async (entryId: string, publishedRevision: number | undefined): Promise<SeoOverrides> => {
+      if (publishedRevision !== undefined) await goLive(entryId, publishedRevision);
+      return writtenOf(await cms.store.get(`${WRITTEN}${entryId}`));
+    };
 
     cms.checks.add('publish', async ({ entry, type }) => {
       const config = await configOf(cms);
@@ -455,7 +474,9 @@ export const seo = definePlugin({
     cms.pages.head(async ({ entry }, head) => {
       const site = await siteWideOf(cms, head);
       if (!entry) return site;
-      const written = writtenOf(await cms.store.get(`${WRITTEN}${entry.id}`));
+      // Only an entry with something held is read again, for its published revision.
+      const published = (await heldOf(entry.id)) === undefined ? undefined : (await cms.content.get(cms.actor, entry.id).catch(() => null))?.published?.revision;
+      const written = await liveOf(entry.id, published);
       const { titleSuffix } = await configOf(cms);
       const title = written.title ?? head.title;
       return {
@@ -472,8 +493,9 @@ export const seo = definePlugin({
     cms.routes.add('GET', '/entries/:id', async ({ actor, params }) => {
       // Asked as the person, so what is written for an entry is shown only to someone who may open it.
       const entry = await cms.content.get(actor, params['id'] ?? '');
+      const live = await liveOf(entry.id, entry.published?.revision);
       const held = await heldOf(entry.id);
-      return held === undefined ? writtenOf(await cms.store.get(`${WRITTEN}${entry.id}`)) : { ...held, waits: true };
+      return held === undefined ? live : { ...held, waits: true };
     });
 
     // It is kept with the entry's draft, and goes on the site when the entry is published, so it
@@ -484,11 +506,11 @@ export const seo = definePlugin({
       async ({ actor, params, body }) => {
         const entry = await cms.content.get(actor, params['id'] ?? '');
         const written = checked(body);
-        if (sameWritten(written, writtenOf(await cms.store.get(`${WRITTEN}${entry.id}`)))) {
+        if (sameWritten(written, await liveOf(entry.id, entry.published?.revision))) {
           await cms.store.remove(`${HELD}${entry.id}`);
           return written;
         }
-        await cms.store.set(`${HELD}${entry.id}`, { ...written, held: true });
+        await hold(entry.id, written, entry.revision);
         return { ...written, waits: true };
       },
       { requires: 'entry:write' },
@@ -1048,8 +1070,8 @@ export const seo = definePlugin({
           const before = writtenOf(await cms.store.get(`${WRITTEN}${entry.id}`));
           await cms.store.set(`${WRITTEN}${entry.id}`, { ...before, ...chosenNow });
           // What waits with a draft takes it too, so the next publish does not take it back.
-          const held = await heldOf(entry.id);
-          if (held !== undefined) await cms.store.set(`${HELD}${entry.id}`, { ...held, ...chosenNow, held: true });
+          const held = await heldWithRevision(entry.id);
+          if (held !== undefined) await cms.store.set(`${HELD}${entry.id}`, { ...held.written, ...chosenNow, held: true, ...(held.revision !== undefined && { revision: held.revision }) });
           await cms.store.remove(`${SUGGESTED}${entry.id}`);
           await cms.store.remove(`${ASKED}${entry.id}`);
           used += 1;
