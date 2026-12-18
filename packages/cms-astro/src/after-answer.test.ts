@@ -4,7 +4,7 @@ import { keepGoingFor, later } from './after-answer.js';
 const VERCEL = Symbol.for('@vercel/request-context');
 
 afterEach(() => {
-  delete (globalThis as Record<symbol, unknown>)[VERCEL];
+  Reflect.deleteProperty(globalThis, VERCEL);
 });
 
 describe('keepGoingFor', () => {
