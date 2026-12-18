@@ -7,7 +7,7 @@ import { useGo } from '../../app/use-go.js';
 import { NEW_ENTRY, paths } from '../../app/paths.js';
 import { ErrorState, LoadingState } from '../../app/RequestState.js';
 import { AdminRequestError } from '../../client/errors.js';
-import { useContentTypes, useEntries, useEntry, useFieldTypes } from '../../client/queries.js';
+import { useContentTypes, useEntry, useFieldTypes } from '../../client/queries.js';
 import { localized } from '../../lib/content.js';
 import { useLocale, useMessages } from '../../messages/messages-context.js';
 import { EntryForm } from './EntryForm.js';
@@ -24,9 +24,8 @@ export function EntryEditorScreen() {
   const types = useContentTypes();
   const fieldTypes = useFieldTypes();
   const entry = useEntry(isNew ? null : entryId);
-  // The same request the list makes, so it is usually answered already. Only used to find the
-  // entry's other languages: if it fails, the entry can still be edited.
-  const siblings = useEntries({ type: typeKey, limit: 200 });
+  // The entry's other languages, asked for by its translation group. If it fails, the entry can still be edited.
+  const siblings = useTranslations(typeKey, entry.data?.translationGroup);
   // The entry this screen created, if any. Its form carries on, instead of starting again.
   const [createdId, setCreatedId] = useState<string | null>(null);
 

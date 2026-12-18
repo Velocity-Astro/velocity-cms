@@ -210,9 +210,13 @@ export const FOUND_AT_MOST = 6;
 async function whole<T, Q extends { readonly limit?: number; readonly offset?: number }>(query: Q, list: (query: Q) => Promise<Page<T>>): Promise<Page<T>> {
   const first = await list(query);
   if (query.limit !== MOST || query.offset !== undefined) return first;
+  // Once the first answer says how many there are, the rest are asked for together, not one
+  // after another: on a hosted database each answer is a trip, and a long list was many in a row.
+  const offsets: number[] = [];
+  for (let offset = first.items.length; first.items.length > 0 && offset < Math.min(first.total, WHOLE_STOPS_AT); offset += MOST) offsets.push(offset);
+  const rest = await Promise.all(offsets.map((offset) => list({ ...query, offset })));
   const items = [...first.items];
-  while (items.length < first.total && items.length < WHOLE_STOPS_AT) {
-    const next = await list({ ...query, offset: items.length });
+  for (const next of rest) {
     if (next.items.length === 0) break;
     items.push(...next.items);
   }
@@ -222,6 +226,16 @@ async function whole<T, Q extends { readonly limit?: number; readonly offset?: n
 export function useEntries(query: EntryListQuery) {
   const client = useClient();
   return useQuery({ queryKey: keys.entries(query), queryFn: () => whole(query, (asked) => client.listEntries(asked)) });
+}
+
+/**
+ * The versions of one entry in its languages, found by its translation group: a few entries,
+ * where reading the whole type to find them downloaded every entry of it with each one opened.
+ */
+export function useTranslations(type: string, translationGroup: string | undefined) {
+  const client = useClient();
+  const query: EntryListQuery = { type, translationGroup: translationGroup ?? '', limit: MOST };
+  return useQuery({ queryKey: keys.entries(query), queryFn: () => whole(query, (asked) => client.listEntries(asked)), enabled: translationGroup !== undefined });
 }
 
 /**
@@ -396,15 +410,39 @@ export function useWroteEntry() {
   return (id: string, revision: number) => cache.getQueryData<number>(keys.entryWritten(id)) === revision;
 }
 
-/** What every change to an entry does afterwards: show the new version and refresh the lists. */
+/**
+ * Whether a change to an entry could move it in a list shown beside it (a picker, its other
+ * languages): a new entry, or a new address, language, state or time to publish. A save of what
+ * it holds, which autosave makes every few seconds while someone types, is not one.
+ */
+export function movesLists(before: Entry | undefined, after: Entry): boolean {
+  return (
+    before === undefined ||
+    before.slug !== after.slug ||
+    before.locale !== after.locale ||
+    before.translationGroup !== after.translationGroup ||
+    before.status !== after.status ||
+    before.published?.revision !== after.published?.revision ||
+    before.publishAt !== after.publishAt ||
+    before.deletedAt !== after.deletedAt
+  );
+}
+
+/**
+ * What every change to an entry does afterwards: show the new version and mark the lists out of
+ * date. A list on screen is asked for again at once only when the change could move the entry in
+ * it; after a plain save it is asked for again the next time it is shown, so autosave no longer
+ * reloads every list beside the form each time typing pauses.
+ */
 function useEntryChanged() {
   const cache = useQueryClient();
   return (entry: Entry) => {
+    const before = cache.getQueryData<Entry>(keys.entry(entry.id));
     // An answer still on its way was asked for before this change, and would put the older version back.
     void cache.cancelQueries({ queryKey: keys.entry(entry.id), exact: true });
     cache.setQueryData(keys.entry(entry.id), entry);
     cache.setQueryData(keys.entryWritten(entry.id), entry.revision);
-    void cache.invalidateQueries({ queryKey: keys.entryLists });
+    void cache.invalidateQueries({ queryKey: keys.entryLists, refetchType: movesLists(before, entry) ? 'active' : 'none' });
     // Every change is a new line in the entry's history.
     void cache.invalidateQueries({ queryKey: [...keys.entry(entry.id), 'history'] });
   };
@@ -943,12 +981,13 @@ const PREVIEW_REFRESH = 30 * 60_000;
 
 /**
  * A link to the entry's page for the frame beside its form, asked for again well before it runs
- * out. `saved` is the entry's revision: a save may have changed the page's address.
+ * out. `slug` is the address the entry is saved at: a new link is asked for when a save moves the
+ * page, not after every save.
  */
-export function usePagePreview(id: string | undefined, saved: number | undefined) {
+export function usePagePreview(id: string | undefined, slug: string | undefined) {
   const client = useClient();
   return useQuery({
-    queryKey: ['page-preview', id, saved] as const,
+    queryKey: ['page-preview', id, slug] as const,
     queryFn: () => client.previewEntry(id ?? ''),
     enabled: id !== undefined,
     // The link in use stays while the next is on its way, so the page is never taken away over a save.

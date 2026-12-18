@@ -74,7 +74,7 @@ export function PagePane({ entry, data, title, width, onWidthChange, isWhole, on
   const messages = useMessages();
   const escapes = useEscapes();
   const focus = usePageFocus();
-  const link = usePagePreview(entry?.id, entry?.revision);
+  const link = usePagePreview(entry?.id, entry?.slug);
   // Every save brings a new link, nearly always to the page already shown. The page is drawn again
   // for it only when it leads somewhere else, or when the link in use is getting old.
   const [shown, setShown] = useState<{ readonly path: string; readonly at: number } | null>(null);
