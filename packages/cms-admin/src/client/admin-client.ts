@@ -129,6 +129,8 @@ export interface EntryListQuery {
    * holds, such as a title or an address.
    */
   readonly search?: string;
+  /** Only the versions of one entry in its languages. */
+  readonly translationGroup?: string;
   /** Defaults to 50. */
   readonly limit?: number;
   readonly offset?: number;

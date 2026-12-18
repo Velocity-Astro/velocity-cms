@@ -11,9 +11,13 @@ interface Props {
 const SITE = 'Starter';
 // Plugins such as SEO may change what a page says about itself, and may give the whole title (`fullTitle`,
 // with their own ending). Without one, this is what was given.
-const head = await pageHead(Astro, { title: Astro.props.title ?? SITE, description: Astro.props.description ?? '' });
+// The head, the menu and the theme are asked for together: none needs another, and each is a read of the CMS.
+const [head, edited, theme] = await Promise.all([
+  pageHead(Astro, { title: Astro.props.title ?? SITE, description: Astro.props.description ?? '' }),
+  menuLinks(Astro, { type: 'navigation', field: 'header' }),
+  single(Astro, 'theme'),
+]);
 // With no menu in the CMS yet, the site shows these.
-const edited = await menuLinks(Astro, { type: 'navigation', field: 'header' });
 const links = edited.length > 0 ? edited : [{ label: 'Home', href: '/', external: false }, { label: 'Blog', href: '/blog/', external: false }];
 // The theme set in the editor. A colour field holds a hex colour and nothing else, and a font is one of
 // the names below, so both can go into the page's style as they are.
@@ -22,7 +26,6 @@ const FONTS: Record<string, string> = {
   serif: 'Georgia, "Times New Roman", serif',
   rounded: 'ui-rounded, "SF Pro Rounded", system-ui, sans-serif',
 };
-const theme = await single(Astro, 'theme');
 const brand = typeof theme?.['brand'] === 'string' ? theme['brand'] : undefined;
 const headings = typeof theme?.['headings'] === 'string' ? FONTS[theme['headings']] : undefined;
 const themed = [brand && `--brand: ${brand};`, headings && `--headings: ${headings};`].filter(Boolean).join(' ');

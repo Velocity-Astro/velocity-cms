@@ -1,5 +1,5 @@
 import { isLiveType, siteNameFrom, type Cms } from '@velocity-astro/cms-core';
-import { DEFAULT_LOCALE, entriesOf } from './link.js';
+import { DEFAULT_LOCALE, entriesOf, siteTypes } from './link.js';
 
 /**
  * What the site is called, when nothing fixes it: the name published on the page of the settings
@@ -8,7 +8,7 @@ import { DEFAULT_LOCALE, entriesOf } from './link.js';
  * the site for its visitors, its editor and its emails.
  */
 export async function siteNameNow(cms: Cms): Promise<string | null> {
-  const type = (await cms.schema.list()).find((candidate) => isLiveType(candidate) && candidate.siteNamePath !== undefined);
+  const type = (await siteTypes(cms)).find((candidate) => isLiveType(candidate) && candidate.siteNamePath !== undefined);
   if (type) {
     const published = (await entriesOf(cms, type)).filter((entry) => entry.published !== undefined);
     // The first language's name is the site's: an email is not written in a visitor's language.
@@ -43,7 +43,7 @@ const valueAt = (data: unknown, path: readonly string[] | undefined): unknown =>
  */
 export async function siteBrandNow(cms: Cms): Promise<SiteBrand> {
   try {
-    const type = (await cms.schema.list()).find((candidate) => isLiveType(candidate) && candidate.brandPaths !== undefined);
+    const type = (await siteTypes(cms)).find((candidate) => isLiveType(candidate) && candidate.brandPaths !== undefined);
     if (!type?.brandPaths) return {};
     const published = (await entriesOf(cms, type)).filter((entry) => entry.published !== undefined);
     const data = (published.find((candidate) => candidate.locale === DEFAULT_LOCALE) ?? published[0])?.published?.data;
