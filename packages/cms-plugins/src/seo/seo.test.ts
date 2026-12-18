@@ -158,6 +158,36 @@ describe('the SEO plugin', () => {
     expect(await cms.pages.run(page, template)).toEqual(template);
   });
 
+  it('takes what waited with a published draft as live even before it hears of the publish', async () => {
+    await cms.plugins.setEnabled(owner, 'seo', true);
+    // The host answers the publish first and runs what plugins hear later: here, not at all yet.
+    const after: (() => Promise<void>)[] = [];
+    cms.plugins.useLater(async (work) => void after.push(work));
+    const entry = await cms.content.create(owner, { typeId: listings.id, locale: 'en', slug: 'farmhouse', data: { [id(listings, 'title')]: 'Farmhouse' } });
+    const page = { path: '/listings/farmhouse/', locale: 'en', type: listings, entry: { id: entry.id, slug: 'farmhouse', locale: 'en', translationGroup: entry.translationGroup, data: { title: 'Farmhouse' } } };
+    const put = (body: unknown) => cms.plugins.call(owner, 'seo', 'PUT', `/entries/${entry.id}`, { query: {}, body });
+    const get = () => cms.plugins.call(owner, 'seo', 'GET', `/entries/${entry.id}`, { query: {}, body: undefined });
+
+    await put({ title: 'Lakeshore farmhouse' });
+    await cms.content.publish(owner, entry.id);
+    // The editor reads it again straight after: it is live, and nothing waits.
+    expect(await get()).toEqual({ title: 'Lakeshore farmhouse' });
+    expect(await cms.pages.run(page, { title: 'Farmhouse' })).toMatchObject({ title: 'Lakeshore farmhouse' });
+
+    // Saved after that publish, with no change to the page itself: it waits for the next one.
+    await put({ title: 'Farmhouse by the lake' });
+    expect(await get()).toEqual({ title: 'Farmhouse by the lake', waits: true });
+    expect(await cms.pages.run(page, { title: 'Farmhouse' })).toMatchObject({ title: 'Lakeshore farmhouse' });
+    // What the plugin heard of the first publish, run late, leaves the newer one waiting.
+    for (const work of after.splice(0)) await work();
+    expect(await get()).toEqual({ title: 'Farmhouse by the lake', waits: true });
+
+    await cms.content.publish(owner, entry.id);
+    expect(await cms.pages.run(page, { title: 'Farmhouse' })).toMatchObject({ title: 'Farmhouse by the lake' });
+    for (const work of after.splice(0)) await work();
+    expect(await get()).toEqual({ title: 'Farmhouse by the lake' });
+  });
+
   it('puts the owner\'s Search Console and Bing codes on every page, and the share image on a page with none', async () => {
     await cms.plugins.setEnabled(owner, 'seo', true);
     const about = { path: '/about/', locale: 'en' };
