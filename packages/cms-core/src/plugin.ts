@@ -8,7 +8,7 @@ import type { FieldType } from './field-type.js';
 import type { PageHeadRule, PageHeads, PageRedirectRule } from './pages.js';
 import { liveFields, type EntryData, type FieldDef, type FormDef, type LocalizedText, type Submission, type Timestamp } from './model.js';
 import { isPrivateAddress } from './net.js';
-import type { Clock, IdGenerator, NameLookup, PluginStore } from './ports.js';
+import type { Clock, IdGenerator, Later, NameLookup, PluginStore } from './ports.js';
 import type { Registry } from './registry.js';
 import { SecretSeal } from './seal.js';
 import { toPublicData, validateData } from './schema-builder.js';
@@ -249,7 +249,11 @@ export interface PluginContext {
   readonly actor: Actor;
   /** Adds a kind of field. It registers exactly as the built-in ones do. */
   readonly fields: { register(type: FieldType): void };
-  /** Listens to what happens. A listener that fails is caught and noted; the change it heard of stands. */
+  /**
+   * Listens to what happens. A listener that fails is caught and noted; the change it heard of
+   * stands. Where the host allows it (`useLater`), a listener hears after the person who made the
+   * change has been answered, except of a contact or submissions deleted, which it hears before.
+   */
   readonly events: { on<K extends keyof CmsEvents>(event: K, listener: (payload: CmsEvents[K]) => void | Promise<void>): () => void };
   /**
    * Adds a rule an entry must pass before it is published. It answers with what is wrong, by
@@ -309,8 +313,9 @@ export interface PluginContext {
   /**
    * Work that must not be lost when it fails once, such as sending something to another service.
    * `define` names a kind of work and what does it; `add` asks for one piece of it. It is tried
-   * at once, and when the runner throws, again after a minute, then at longer waits for about a
-   * day, before it is given up on. An owner sees each piece under Plugins, by its `label`, and
+   * at once (where the host allows it, just after the request that asked is answered), and when
+   * the runner throws, again after a minute, then at longer waits for about a day, before it is
+   * given up on. An owner sees each piece under Plugins, by its `label`, and
    * can have a failed one tried again. What it carries (`payload`, anything JSON can hold) is
    * kept in the site's database until the work is done. A piece of work may run twice, so give
    * the other side its `id` to tell.
@@ -578,6 +583,8 @@ const SETTINGS = 'settings';
 const FIELDS = 'fields';
 const SECRET = 'secret:';
 const TASK = 'task:';
+/** Events a plugin hears before the request is answered, wherever the host could wait: a person's data deleted, so the plugin's copy goes too. */
+const HEARD_AT_ONCE: ReadonlySet<string> = new Set(['contact.deleted', 'submission.deleted']);
 const OWN = 'data:';
 /** Set on the plugin a part moved to, once the move is done. */
 const MOVED = 'moved:';
@@ -648,11 +655,26 @@ export class PluginHost {
   #working: Promise<void> | null = null;
   readonly #seal: SecretSeal;
   #moves: readonly PluginMove[] = [];
+  #later: Later | undefined;
 
   constructor(parts: PluginHostParts) {
     this.#parts = parts;
     this.#seal = new SecretSeal(parts.secret, 'velocity-cms plugin secrets');
     parts.accounts?.useWants((provider) => this.accountWants(provider));
+  }
+
+  /**
+   * How the host lets a plugin's work and what it hears of events go on after a request is
+   * answered. A publish, a save or a form sent then answers before the plugins have called the
+   * services they call (Google, a CRM, a shop), one after another. Without it they run first.
+   */
+  useLater(later: Later): void {
+    this.#later = later;
+  }
+
+  /** `work` after the answer where the host allows it, before it where it does not. */
+  #soon(work: () => Promise<void>): Promise<void> {
+    return this.#later ? this.#later(work) : work();
   }
 
   /** What the running plugins need of a service: every scope any of them named, and who they are. */
@@ -1235,13 +1257,15 @@ export class PluginHost {
           if (needed !== undefined && !permissions.includes(needed)) {
             throw new ForbiddenError(`The plugin "${name}" listens for "${event}", which carries personal data. Declare "${needed}" in its permissions.`);
           }
-          const stop = events.on(event, async (payload) => {
+          const hear = async (payload: Parameters<typeof listener>[0]) => {
             try {
               if (await isOn()) await listener(payload);
             } catch (error) {
               this.#fault(name, event, error);
             }
-          });
+          };
+          // What a plugin keeps of a person is forgotten before "deleted" is answered, not after.
+          const stop = events.on(event, (payload) => (HEARD_AT_ONCE.has(event) ? hear(payload) : this.#soon(() => hear(payload))));
           held.stops.push(stop);
           if (!held.info.adds.events.includes(event)) held.info = { ...held.info, adds: { ...held.info.adds, events: [...held.info.adds.events, event] } };
           return stop;
@@ -1331,8 +1355,16 @@ export class PluginHost {
           const now = clock.now();
           // Ids sort by when the work was asked for, so the history reads in order.
           const id = `${now.replace(/\D/g, '')}-${ids.next()}`;
-          await this.#attempt(held, { id, kind, ...(options?.label !== undefined && { label: options.label.slice(0, 200) }), status: 'waiting', attempts: 0, createdAt: now, nextAt: now, payload });
-          await this.work();
+          const task: StoredTask = { id, kind, ...(options?.label !== undefined && { label: options.label.slice(0, 200) }), status: 'waiting', attempts: 0, createdAt: now, nextAt: now, payload };
+          if (this.#later) {
+            // Kept before the answer, so it is not lost if what runs after it is cut short: then the
+            // next look for work, a minute on, tries it. Until then it is left to the try just below.
+            await this.#parts.store.set(name, `${TASK}${id}`, { ...task, nextAt: new Date(Date.parse(now) + (TASK_RETRY_AFTER_MS[0] ?? 60_000)).toISOString() });
+          }
+          await this.#soon(async () => {
+            await this.#attempt(held, task);
+            await this.work();
+          });
         },
       },
       pages: {

@@ -1,5 +1,5 @@
 import type { APIRoute } from 'astro';
-import { siteFormPosts, type SiteEditorSettings } from '@velocity-astro/cms-astro';
+import { answerFirst, siteFormPosts, type SiteEditorSettings } from '@velocity-astro/cms-astro';
 import images from 'virtual:velocity-cms/images';
 import mailer from 'virtual:velocity-cms/mailer';
 import options from 'virtual:velocity-cms/options';
@@ -18,5 +18,6 @@ export const ALL: APIRoute = async (context) => {
   } catch {
     // Some hosts do not say. The other checks still stand.
   }
-  return (await siteFormPosts(settings)).handle(context.request, context.params.form ?? '', address);
+  // The visitor is answered before the plugins hear of what they sent (a CRM, a shop, a chat).
+  return answerFirst(context.locals, async () => (await siteFormPosts(settings)).handle(context.request, context.params.form ?? '', address), { longLived: options.longLived === true });
 };

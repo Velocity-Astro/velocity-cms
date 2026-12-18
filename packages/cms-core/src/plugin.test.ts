@@ -713,6 +713,43 @@ describe('work that is tried again', () => {
     await expect(cms.plugins.retryTask(owner, 'sender', task.id)).rejects.toBeInstanceOf(ConflictError);
   });
 
+  it('keeps work asked for before the answer, so it is still done when what runs after is cut short', async () => {
+    const sent: unknown[] = [];
+    const hold: { context?: PluginContext } = {};
+    // A host that was meant to run the work after the answer, and stopped before it did.
+    cms.plugins.useLater(async () => {});
+    await cms.plugins.load([sender({ left: 0 }, sent, hold)]);
+    await hold.context?.tasks.add('send', 'hello');
+    expect(sent).toEqual([]);
+    expect(await cms.plugins.tasks(owner, 'sender')).toMatchObject([{ kind: 'send', status: 'waiting', attempts: 0 }]);
+    // The fake clock moves a second each time it is read: the next looks for work, a minute on, do it.
+    for (let looks = 0; looks < 200 && sent.length === 0; looks += 1) await cms.plugins.work({ now: true });
+    expect(sent).toEqual(['hello']);
+    expect(await cms.plugins.tasks(owner, 'sender')).toMatchObject([{ status: 'done', attempts: 1 }]);
+  });
+
+  it('does the work, and tells listeners, after the answer where the host allows it', async () => {
+    const sent: unknown[] = [];
+    const heard: string[] = [];
+    const hold: { context?: PluginContext } = {};
+    const after: (() => Promise<void>)[] = [];
+    // A host that keeps work going once the request is answered, as a Worker's waitUntil does.
+    cms.plugins.useLater(async (work) => void after.push(work));
+    await cms.plugins.load([
+      sender({ left: 0 }, sent, hold),
+      definePlugin({ name: 'listener', apiVersion: 1, label: { en: 'Listener' }, setup: (plugin) => void plugin.events.on('type.saved', () => void heard.push('saved')) }),
+    ]);
+    await hold.context?.tasks.add('send', 'hello');
+    await cms.schema.create(owner, { key: 'notes', kind: 'collection', label: { en: 'Notes' }, fields: [] });
+    // Both calls were answered before the plugins' work ran.
+    expect(sent).toEqual([]);
+    expect(heard).toEqual([]);
+    while (after.length > 0) await after.shift()?.();
+    expect(sent).toEqual(['hello']);
+    expect(heard).toEqual(['saved']);
+    expect(await cms.plugins.tasks(owner, 'sender')).toMatchObject([{ kind: 'send', status: 'done', attempts: 1 }]);
+  });
+
   it('refuses work of a kind the plugin never defined', async () => {
     const hold: { context?: PluginContext } = {};
     await cms.plugins.load([sender({ left: 0 }, [], hold)]);
