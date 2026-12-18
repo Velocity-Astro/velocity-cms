@@ -361,7 +361,10 @@ async function cloudflareCommand(head: string, parsed: Parsed, dir: string, envi
       }
       const connection = await connect({ url, ...(environment.env.VELOCITY_CMS_DATABASE_TOKEN && { authToken: environment.env.VELOCITY_CMS_DATABASE_TOKEN }) });
       try {
-        await loadDatabaseFile(path.resolve(dir, file), connection.client, (table, rows) => print(`${table}: ${rows}`));
+        const { left } = await loadDatabaseFile(path.resolve(dir, file), connection.client, (table, rows) => print(`${table}: ${rows}`));
+        if (left.length > 0) {
+          print(`Left out, since a starting database never brings these: ${left.map(({ name, rows }) => `${name} (${rows})`).join(', ')}.`);
+        }
         print('Loaded.');
         return 0;
       } finally {

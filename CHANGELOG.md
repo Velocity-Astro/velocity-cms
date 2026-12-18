@@ -4,6 +4,8 @@ Every package is released together under one version. While versions are `0.x`, 
 
 ## Unreleased
 
+- **Safer connections, forms, live pages and loading.** Signing in to a service through the relay asks only for what Velocity CMS uses, and its page says plainly to cancel a link someone else sent. A form's limit counts an IPv6 address with the rest of its block. A live collection is read again after a few seconds and is kept apart per site when one server runs several. `velocity-cms load` leaves out people, sign-in, what visitors sent and the site's own settings, and says what it left out.
+
 ## 0.1.0-beta.42
 
 - **Cleaner settings windows.** A plugin's settings are short labels in named groups, with each setting's help behind an (i) beside its label (steps where there are some), and its keys as rows: Saved with a menu to replace or remove one, or Add, and Optional where one is. Sales opens with a short status of orders, Google Analytics and contacts, and its webhook address and checkout script have Copy buttons. Analytics shows its Google connection as rows, and a form's settings put their help behind the same (i). The long key names no longer push the window sideways.
