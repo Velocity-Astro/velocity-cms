@@ -252,7 +252,7 @@ export interface PluginContext {
   /**
    * Listens to what happens. A listener that fails is caught and noted; the change it heard of
    * stands. Where the host allows it (`useLater`), a listener hears after the person who made the
-   * change has been answered.
+   * change has been answered, except of a contact or submissions deleted, which it hears before.
    */
   readonly events: { on<K extends keyof CmsEvents>(event: K, listener: (payload: CmsEvents[K]) => void | Promise<void>): () => void };
   /**
@@ -583,6 +583,8 @@ const SETTINGS = 'settings';
 const FIELDS = 'fields';
 const SECRET = 'secret:';
 const TASK = 'task:';
+/** Events a plugin hears before the request is answered, wherever the host could wait: a person's data deleted, so the plugin's copy goes too. */
+const HEARD_AT_ONCE: ReadonlySet<string> = new Set(['contact.deleted', 'submission.deleted']);
 const OWN = 'data:';
 /** Set on the plugin a part moved to, once the move is done. */
 const MOVED = 'moved:';
@@ -1255,15 +1257,15 @@ export class PluginHost {
           if (needed !== undefined && !permissions.includes(needed)) {
             throw new ForbiddenError(`The plugin "${name}" listens for "${event}", which carries personal data. Declare "${needed}" in its permissions.`);
           }
-          const stop = events.on(event, (payload) =>
-            this.#soon(async () => {
-              try {
-                if (await isOn()) await listener(payload);
-              } catch (error) {
-                this.#fault(name, event, error);
-              }
-            }),
-          );
+          const hear = async (payload: Parameters<typeof listener>[0]) => {
+            try {
+              if (await isOn()) await listener(payload);
+            } catch (error) {
+              this.#fault(name, event, error);
+            }
+          };
+          // What a plugin keeps of a person is forgotten before "deleted" is answered, not after.
+          const stop = events.on(event, (payload) => (HEARD_AT_ONCE.has(event) ? hear(payload) : this.#soon(() => hear(payload))));
           held.stops.push(stop);
           if (!held.info.adds.events.includes(event)) held.info = { ...held.info, adds: { ...held.info.adds, events: [...held.info.adds.events, event] } };
           return stop;
@@ -1354,6 +1356,11 @@ export class PluginHost {
           // Ids sort by when the work was asked for, so the history reads in order.
           const id = `${now.replace(/\D/g, '')}-${ids.next()}`;
           const task: StoredTask = { id, kind, ...(options?.label !== undefined && { label: options.label.slice(0, 200) }), status: 'waiting', attempts: 0, createdAt: now, nextAt: now, payload };
+          if (this.#later) {
+            // Kept before the answer, so it is not lost if what runs after it is cut short: then the
+            // next look for work, a minute on, tries it. Until then it is left to the try just below.
+            await this.#parts.store.set(name, `${TASK}${id}`, { ...task, nextAt: new Date(Date.parse(now) + (TASK_RETRY_AFTER_MS[0] ?? 60_000)).toISOString() });
+          }
           await this.#soon(async () => {
             await this.#attempt(held, task);
             await this.work();

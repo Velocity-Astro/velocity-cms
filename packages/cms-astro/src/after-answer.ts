@@ -66,6 +66,11 @@ export const later: Later = async (work) => {
 export async function answerFirst<T>(locals: unknown, work: () => Promise<T>, options: HostOptions = {}): Promise<T> {
   const keepGoing = await keepGoingFor(locals, options);
   if (!keepGoing) return work();
-  (await sharedConnection({})).cms.plugins.useLater(later);
+  try {
+    (await sharedConnection({})).cms.plugins.useLater(later);
+  } catch {
+    // A site that cannot be reached yet is answered by the work itself, with what is missing.
+    return work();
+  }
   return keeping.run(keepGoing, work);
 }
