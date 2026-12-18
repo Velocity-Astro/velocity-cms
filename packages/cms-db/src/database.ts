@@ -108,6 +108,6 @@ export async function openDatabase(options: DatabaseOptions): Promise<Database> 
       ...(options.authToken !== undefined && { authToken: options.authToken }),
     });
   const kysely = new Kysely<Tables>({ dialect: new LibsqlDialect(client) });
-  if (options.migrate !== false) await migrateSqlite(kysely);
+  if (options.migrate !== false) await migrateSqlite(client);
   return { db: { kysely, dialect: 'sqlite' }, client, close: async () => client.close() };
 }

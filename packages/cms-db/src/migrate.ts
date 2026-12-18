@@ -1,3 +1,4 @@
+import type { Client } from '@libsql/client';
 import { sql, type Kysely } from 'kysely';
 import { MIGRATIONS, POSTGRES_MIGRATIONS } from './migrations.generated.js';
 
@@ -7,19 +8,26 @@ export const MIGRATION_LOCK_TIMEOUT_MS = 60_000;
 /**
  * Brings a SQLite, libSQL or D1 database up to date. It keeps the `__drizzle_migrations` table the
  * Drizzle migrator kept before, with the same rows, so a database made by any earlier version is
- * recognised as it is and nothing already applied runs again. Statements run one at a time: D1
- * holds no transaction open, and SQLite lets one writer in at a time.
+ * recognised as it is and nothing already applied runs again.
+ *
+ * Each migration is sent as one batch with the row that records it, which libSQL runs as one
+ * transaction and D1 keeps all or none: a migration that fails part of the way through (a server
+ * stopped mid-start, a statement refused) leaves nothing behind, and runs whole on the next start.
  */
-export async function migrateSqlite<Schema>(db: Kysely<Schema>): Promise<void> {
-  await sql`CREATE TABLE IF NOT EXISTS "__drizzle_migrations" (id SERIAL PRIMARY KEY, hash text NOT NULL, created_at numeric)`.execute(db);
-  const { rows } = await sql<{ created_at: number | string | null }>`SELECT created_at FROM "__drizzle_migrations" ORDER BY created_at DESC LIMIT 1`.execute(db);
-  const done = rows[0]?.created_at === undefined || rows[0].created_at === null ? -1 : Number(rows[0].created_at);
+export async function migrateSqlite(client: Client): Promise<void> {
+  await client.execute('CREATE TABLE IF NOT EXISTS "__drizzle_migrations" (id SERIAL PRIMARY KEY, hash text NOT NULL, created_at numeric)');
+  const { rows } = await client.execute('SELECT created_at FROM "__drizzle_migrations" ORDER BY created_at DESC LIMIT 1');
+  const last = rows[0]?.['created_at'];
+  const done = last === undefined || last === null ? -1 : Number(last);
   for (const migration of MIGRATIONS) {
     if (migration.when <= done) continue;
-    for (const statement of migration.statements) {
-      if (holdsSql(statement)) await sql.raw(statement).execute(db);
-    }
-    await sql`INSERT INTO "__drizzle_migrations" ("hash", "created_at") VALUES (${migration.hash}, ${migration.when})`.execute(db);
+    await client.batch(
+      [
+        ...migration.statements.filter(holdsSql),
+        { sql: 'INSERT INTO "__drizzle_migrations" ("hash", "created_at") VALUES (?, ?)', args: [migration.hash, migration.when] },
+      ],
+      'write',
+    );
   }
 }
 
