@@ -1,5 +1,7 @@
-import { expect, it } from 'vitest';
-import { liveAddresses, matchLocalizedPage, matchParams } from './live-pages.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { inSite, siteKey, useSiteRegistry, type HostedSite } from './hosted.js';
+import { invalidateLiveContent } from './live-loader.js';
+import { LIVE_KEPT_MS, liveAddresses, liveCollections, matchLocalizedPage, matchParams } from './live-pages.js';
 import { toSearchDocument } from './site-search.js';
 
 const about = { default: 'About', getStaticPaths: () => [{ params: { lang: 'es', about: 'sobre-nosotros' }, props: { locale: 'es' } }] };
@@ -56,4 +58,67 @@ it('reads the searchable part of a page as plain text', () => {
     body: 'Casa del Lago Jardín & pérgola',
   });
   expect(toSearchDocument('/search/', '<html lang="en"><main><h1>Search</h1></main></html>')).toBeNull();
+});
+
+describe('a live collection kept in memory', () => {
+  const schemas = { posts: { parse: (data: unknown) => data } };
+  /** A CMS whose one post is called whatever `title` holds when it is read, counting the reads. */
+  const reading = () => {
+    const read = { title: 'First', times: 0 };
+    const getLiveCollection = vi.fn(async () => {
+      read.times++;
+      return { entries: [{ id: 'en/post', data: { title: read.title } }] };
+    });
+    return { read, getLiveCollection };
+  };
+  const titles = async (collection: ReturnType<typeof liveCollections<typeof schemas>>) =>
+    (await collection('posts')).map((entry) => (entry.data as { title: string }).title);
+
+  afterEach(() => {
+    vi.useRealTimers();
+    useSiteRegistry(undefined);
+  });
+
+  it('is read again when this copy hears of a publish', async () => {
+    const { read, getLiveCollection } = reading();
+    const collection = liveCollections(getLiveCollection, schemas);
+    expect(await titles(collection)).toEqual(['First']);
+    read.title = 'Second';
+    expect(await titles(collection)).toEqual(['First']);
+    invalidateLiveContent();
+    expect(await titles(collection)).toEqual(['Second']);
+  });
+
+  it('is read again after a few seconds, for a publish another copy of the site saved', async () => {
+    vi.useFakeTimers();
+    const { read, getLiveCollection } = reading();
+    const collection = liveCollections(getLiveCollection, schemas);
+    expect(await titles(collection)).toEqual(['First']);
+    read.title = 'Taken down';
+    vi.advanceTimersByTime(LIVE_KEPT_MS - 1);
+    expect(await titles(collection)).toEqual(['First']);
+    vi.advanceTimersByTime(1);
+    expect(await titles(collection)).toEqual(['Taken down']);
+    expect(read.times).toBe(2);
+  });
+
+  it("keeps each site's entries apart on a server of many sites", async () => {
+    const site = (id: string): HostedSite => ({ id, origin: `https://${id}.example`, database: { url: 'file:unused.db' }, secret: `${id}-secret-that-is-long-enough-0123456789`, name: id });
+    const harbor = site('harbor');
+    const orchard = site('orchard');
+    useSiteRegistry({ find: () => null });
+    const getLiveCollection = vi.fn(async () => ({ entries: [{ id: 'en/post', data: { title: siteKey() } }] }));
+    const collection = liveCollections(getLiveCollection, schemas);
+    expect(await inSite(harbor, () => titles(collection))).toEqual(['harbor']);
+    expect(await inSite(orchard, () => titles(collection))).toEqual(['orchard']);
+  });
+
+  it('forgets a read that failed', async () => {
+    let fails = true;
+    const getLiveCollection = vi.fn(async () => (fails ? { error: new Error('The database is away.') } : { entries: [] }));
+    const collection = liveCollections(getLiveCollection, schemas);
+    await expect(collection('posts')).rejects.toThrow('The database is away.');
+    fails = false;
+    expect(await collection('posts')).toEqual([]);
+  });
 });

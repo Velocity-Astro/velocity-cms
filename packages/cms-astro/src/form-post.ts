@@ -31,9 +31,33 @@ export interface RateLimiter {
 /** How many posts one address may send in the limiter's stretch of time. */
 export type PostLimit = number | (() => number | Promise<number>);
 
-/** Counts posts per address in this server's memory: `limit` in any stretch of `windowMs`. */
+/**
+ * What a limit counts an address as. One home or server is given a whole IPv6 block of 2^64
+ * addresses, so each of them counted apart would be no limit at all: an IPv6 address is counted
+ * by its first 64 bits, and an IPv4 address written as IPv6 as the IPv4 address it is.
+ */
+export function limitedAddress(address: string): string {
+  const plain = address.trim().toLowerCase().replace(/^\[|\]$/g, '').replace(/%.*$/, '');
+  const mapped = /^(?:0{0,4}:){0,5}ffff:(\d{1,3}(?:\.\d{1,3}){3})$|^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(plain);
+  if (mapped) return mapped[1] ?? mapped[2] ?? plain;
+  if (!plain.includes(':')) return plain;
+  const [head = '', tail] = plain.split('::');
+  const left = head === '' ? [] : head.split(':');
+  const right = tail === undefined || tail === '' ? [] : tail.split(':');
+  const groups = tail === undefined ? left : [...left, ...Array<string>(Math.max(0, 8 - left.length - right.length)).fill('0'), ...right];
+  return `${groups
+    .slice(0, 4)
+    .map((group) => (Number.parseInt(group, 16) || 0).toString(16))
+    .join(':')}::/64`;
+}
+
+/**
+ * Counts posts per address in this server's memory: `limit` in any stretch of `windowMs`. An
+ * IPv6 address is counted with the rest of its block (`limitedAddress`).
+ */
 export class MemoryRateLimiter implements RateLimiter {
   readonly #taken = new Map<string, number[]>();
+  #sweptAt = Number.NEGATIVE_INFINITY;
 
   constructor(
     private readonly limit = 8,
@@ -43,17 +67,21 @@ export class MemoryRateLimiter implements RateLimiter {
 
   /** `limit` is the most to take from one address just now, when it is not the one this was made with. */
   take(address: string, limit: number = this.limit): boolean {
-    const since = this.now() - this.windowMs;
-    // Forgets addresses that have gone quiet, so the list cannot grow without end.
-    if (this.#taken.size > 5000) {
+    const now = this.now();
+    const since = now - this.windowMs;
+    // Forgets addresses that have gone quiet, so the list cannot grow without end. Done at most
+    // once a minute: a flood of new addresses must not make every post walk the whole list.
+    if (this.#taken.size > 5000 && now - this.#sweptAt >= 60_000) {
+      this.#sweptAt = now;
       for (const [known, times] of this.#taken) if ((times.at(-1) ?? 0) <= since) this.#taken.delete(known);
     }
-    const times = (this.#taken.get(address) ?? []).filter((time) => time > since);
+    const key = limitedAddress(address);
+    const times = (this.#taken.get(key) ?? []).filter((time) => time > since);
     if (times.length >= limit) {
-      this.#taken.set(address, times);
+      this.#taken.set(key, times);
       return false;
     }
-    this.#taken.set(address, [...times, this.now()]);
+    this.#taken.set(key, [...times, now]);
     return true;
   }
 }
