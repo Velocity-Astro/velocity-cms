@@ -4,6 +4,7 @@ Every package is released together under one version. While versions are `0.x`, 
 
 ## Unreleased
 
+- **Pages ask the database less.** The parts of one page (its head, its body, the menu, the theme, every link and button) used to ask for the site's content types, a type's entries and the entry at the address each on their own, one after another; on Turso or D1 each was a trip. Now each is read once while a page, or the editor's preview of it, is drawn. The starter's layout asks for its head, menu and theme together; a site made from an earlier starter can do the same with `Promise.all`.
 - **The editor asks the server less while you type.** An autosave no longer reloads every list shown beside the form (a picker, the entry's other languages): they are asked for again when a change could move the entry in them (its address, language, state or time to publish), or the next time they are shown. The page beside the form keeps its link through a save instead of asking for a new one each time, an entry's other languages are found by its translation group instead of by reading every entry of its type, and a long list asks for its remaining pages together. `GET /entries` takes `translationGroup`.
 
 ## 0.1.0-beta.42
