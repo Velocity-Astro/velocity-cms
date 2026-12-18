@@ -1,13 +1,13 @@
 import type { Cms } from '@velocity-astro/cms-core';
 import { sharedConnection } from './connection.js';
-import { DEFAULT_LOCALE, entriesOf } from './link.js';
+import { DEFAULT_LOCALE, entriesOf, siteTypes } from './link.js';
 import type { DrawnPage } from './page-head.js';
 import { isPreview, withPreviewDraft } from './preview.js';
 import { withRichText } from './rich-text.js';
 
 /** `single` for a CMS already at hand. `preview` reads the version being worked on. */
 export async function singleFrom(cms: Cms, locale: string, type: string, preview = false): Promise<Readonly<Record<string, unknown>> | undefined> {
-  const holder = (await cms.schema.list()).find((candidate) => candidate.key === type);
+  const holder = (await siteTypes(cms)).find((candidate) => candidate.key === type);
   if (!holder || holder.kind !== 'single') return undefined;
   const shown = (await entriesOf(cms, holder)).filter((entry) => preview || entry.published !== undefined);
   // What a site says about itself (its name, its phone number) holds in every language, so a

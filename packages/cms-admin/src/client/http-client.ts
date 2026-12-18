@@ -137,6 +137,7 @@ export class HttpAdminClient implements AdminClient {
     if (query.type !== undefined) search.set('type', query.type);
     if (query.locale !== undefined) search.set('locale', query.locale);
     if (query.search !== undefined && query.search !== '') search.set('search', query.search);
+    if (query.translationGroup !== undefined) search.set('translationGroup', query.translationGroup);
     if (query.limit !== undefined) search.set('limit', String(query.limit));
     if (query.offset !== undefined) search.set('offset', String(query.offset));
     return this.#get(`/entries?${search}`);

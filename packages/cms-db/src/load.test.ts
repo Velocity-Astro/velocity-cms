@@ -1,7 +1,7 @@
 import { createClient, type Client, type InValue } from '@libsql/client';
 import { afterAll, describe, expect, it } from 'vitest';
 import { ConflictError, type ContentTypeDef } from '@velocity-astro/cms-core';
-import { d1Client, loadDatabase, openDatabase, SqliteSchemaRepository, SqliteSearchIndex, type D1Binding, type D1Statement, type Database } from './index.js';
+import { d1Client, isKeptOut, loadDatabase, openDatabase, SqliteSchemaRepository, SqliteSearchIndex, type D1Binding, type D1Statement, type Database } from './index.js';
 
 /** D1's rules that matter here: no transaction held open, a batch all or none, and no SQL over 100 KB. */
 function fakeD1(client: Client): D1Binding & { sql: string[] } {
@@ -81,6 +81,25 @@ describe('loading a starting database', () => {
     const from = await seed();
     const into = await open(':memory:', createClient({ url: ':memory:' }));
     await loadDatabase({ from, into: into.client });
+    expect(await new SqliteSchemaRepository(into.db).list()).toHaveLength(1);
+  });
+
+  it("leaves out people, sign-in, what visitors sent and the site's own settings, and says so", async () => {
+    const from = await seed();
+    await from.execute({
+      sql: 'INSERT INTO auth_user (id, name, email, email_verified, role, created_at, updated_at) VALUES (?, ?, ?, 1, ?, 0, 0)',
+      args: ['u1', 'Template author', 'author@example.com', 'owner'],
+    });
+    await from.execute({ sql: 'INSERT INTO site_settings (key, value, revision) VALUES (?, ?, 1)', args: ['email', '{}'] });
+    const into = await open(':memory:', createClient({ url: ':memory:' }));
+    const report = await loadDatabase({ from, into: into.client });
+    expect([...report.left].sort((a, b) => a.name.localeCompare(b.name))).toEqual([
+      { name: 'auth_user', rows: 1 },
+      { name: 'site_settings', rows: 1 },
+    ]);
+    expect(report.tables.some((table) => isKeptOut(table.name))).toBe(false);
+    const people = await into.client.execute('SELECT count(*) AS n FROM auth_user');
+    expect(Number(people.rows[0]?.['n'])).toBe(0);
     expect(await new SqliteSchemaRepository(into.db).list()).toHaveLength(1);
   });
 

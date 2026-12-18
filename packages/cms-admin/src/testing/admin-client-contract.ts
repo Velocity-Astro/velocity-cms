@@ -103,6 +103,14 @@ export function adminClientContract(name: string, make: (seed: AdminClientSeed) 
       expect((await client.listEntries({ type: 'listings', locale: 'es' })).total).toBe(0);
     });
 
+    it('lists the versions of one entry by its translation group', async () => {
+      const entry = await client.getEntry('e1');
+      const versions = await client.listEntries({ type: 'listings', translationGroup: entry.translationGroup });
+      expect(versions.items.map((version) => version.id)).toContain('e1');
+      expect(versions.items.every((version) => version.translationGroup === entry.translationGroup)).toBe(true);
+      expect((await client.listEntries({ type: 'listings', translationGroup: 'no-such-group' })).total).toBe(0);
+    });
+
     it('finds entries of every type by what they hold', async () => {
       expect((await client.listEntries({ search: 'santa fe' })).items.map((entry) => entry.id)).toEqual(['e3']);
       expect((await client.listEntries({ search: '6214' })).items.map((entry) => entry.id)).toEqual(['e1']);

@@ -270,6 +270,15 @@ export interface SettingsStore {
   save(area: string, value: unknown, revision: number, expectedRevision: number | null): Promise<void>;
 }
 
+/**
+ * How work that the person waiting need not wait for (a plugin's work, a plugin hearing of an
+ * event) goes on after they are answered, which only the host knows: a Worker's `waitUntil`, a
+ * server that keeps running. It runs `work` and settles once the request may be answered: at once
+ * where the host keeps the work going, after it where it cannot. The host hands one over with
+ * `plugins.useLater`; without one, all work is done before the answer, as before.
+ */
+export type Later = (work: () => Promise<void>) => Promise<void>;
+
 /** How the site's email leaves, which only its host knows. The host hands one over with `settings.useMail`. */
 export interface MailRoom {
   /** Who decides how email is sent when the editor's settings do not, or `null` when they do. */

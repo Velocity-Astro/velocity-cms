@@ -4,6 +4,11 @@ import { ConflictError } from '@velocity-astro/cms-core';
 /** What `loadDatabase` copied, table by table. */
 export interface LoadReport {
   readonly tables: ReadonlyArray<{ readonly name: string; readonly rows: number }>;
+  /**
+   * Tables of the starting database that held rows and were not copied, because they hold people,
+   * what visitors sent or a site's own settings (`isKeptOut`). Empty for a clean starting database.
+   */
+  readonly left: ReadonlyArray<{ readonly name: string; readonly rows: number }>;
 }
 
 export interface LoadOptions {
@@ -17,6 +22,25 @@ export interface LoadOptions {
 
 /** The tables the migrator keeps for itself: the target already has its own. */
 const OWN = new Set(['__drizzle_migrations']);
+
+/**
+ * Tables that belong to one site and never to a starting database: what visitors sent, the people
+ * a site keeps in touch with, its own settings and keys, plugins' settings and secrets, and likes.
+ * Copied, a person in a template's database would be an owner of every site made from it.
+ */
+const SITE_OWN = new Set([
+  'form_submissions',
+  'contacts',
+  'contact_notes',
+  'deals',
+  'entry_like',
+  'entry_presence',
+  'plugin_data',
+  'site_settings',
+]);
+
+/** Whether a table is left out of a copy: everyone who signs in, and how (`auth_*`), and `SITE_OWN`. */
+export const isKeptOut = (table: string): boolean => table.startsWith('auth_') || SITE_OWN.has(table);
 
 /**
  * Statements sent together. A batch is kept whole or not at all, and is kept small enough for a
@@ -79,8 +103,9 @@ async function inOrder(client: Client, tables: Table[]): Promise<Table[]> {
 }
 
 /**
- * Copies a whole database into the site's own, which must hold no content yet: how a template's
+ * Copies a database's content into the site's own, which must hold no content yet: how a template's
  * starting content (`cms/seed.db`) becomes a site's, on any database the CMS runs on, D1 included.
+ * People, sign-in, what visitors sent and a site's own settings are never copied (`isKeptOut`).
  *
  * It copies rows, never the file, so it works where there is no file to copy (D1, a hosted libSQL
  * database). Every value is sent as a bound value, so no statement is larger than its SQL, which D1
@@ -96,7 +121,14 @@ export async function loadDatabase({ from, into, onTable }: LoadOptions): Promis
       throw new ConflictError('The site\'s database already holds content or people, so nothing was loaded into it. Load into a new, empty database: on Cloudflare, make a new D1 database and bind it in place of this one.');
     }
   }
-  const source = (await tablesOf(from)).filter((table) => target.has(table.name));
+  const all = await tablesOf(from);
+  const left: Array<{ name: string; rows: number }> = [];
+  for (const table of all.filter((one) => isKeptOut(one.name))) {
+    const held = await from.execute(`SELECT count(*) AS n FROM ${quote(table.name)}`);
+    const rows = Number(held.rows[0]?.['n'] ?? 0);
+    if (rows > 0) left.push({ name: table.name, rows });
+  }
+  const source = all.filter((table) => target.has(table.name) && !isKeptOut(table.name));
   const report: Array<{ name: string; rows: number }> = [];
   for (const table of await inOrder(from, source)) {
     const theirs = new Set(await columnsOf(into, table.name));
@@ -123,7 +155,7 @@ export async function loadDatabase({ from, into, onTable }: LoadOptions): Promis
     report.push({ name: table.name, rows: rows.rows.length });
     onTable?.(table.name, rows.rows.length);
   }
-  return { tables: report };
+  return { tables: report, left };
 }
 
 /** `loadDatabase` from a SQLite file on this computer, such as a template's `cms/seed.db`. */

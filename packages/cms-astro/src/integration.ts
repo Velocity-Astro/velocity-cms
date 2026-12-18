@@ -111,6 +111,8 @@ export default function velocityCms(options: VelocityCmsOptions = {}): AstroInte
   let root = '';
   let demoBar: DemoBarConfig | undefined;
   let workers = false;
+  // A Node server keeps running between requests, so work can go on after an answer there.
+  let longLived = false;
   return {
     name: PACKAGE,
     hooks: {
@@ -151,6 +153,7 @@ export default function velocityCms(options: VelocityCmsOptions = {}): AstroInte
 
         // Cloudflare Workers have no node_modules to load from at run time: everything is bundled.
         workers = config.integrations.some((one) => one.name === '@astrojs/cloudflare') || config.adapter?.name === '@astrojs/cloudflare';
+        longLived = config.adapter?.name === '@astrojs/node';
         const external = { resolve: { external: [PACKAGE] } };
         updateConfig({
           vite: {
@@ -197,7 +200,7 @@ export default function velocityCms(options: VelocityCmsOptions = {}): AstroInte
                 load: (id: string) => {
                   if (id === `\0${OPTIONS}`) {
                     const editor = { site, siteName: options.siteName ?? 'Velocity CMS', adminPath: ADMIN_PATH, ...(demoBar && { demoBar }) };
-                    return `export default ${JSON.stringify({ unlisted: options.unlisted ?? [], entryPages: options.entryPages ?? [], clientDir, editor })};`;
+                    return `export default ${JSON.stringify({ unlisted: options.unlisted ?? [], entryPages: options.entryPages ?? [], clientDir, editor, longLived })};`;
                   }
                   if (id === `\0${MAILER}`) {
                     return options.mailer

@@ -947,6 +947,7 @@ export function EntryForm({ type, entry, onCreated, versions = [], onSwitch, onT
                 }
                 pane={
                   <PagePane
+                    type={type}
                     entry={entry}
                     data={data}
                     title={title ?? typeName}

@@ -4,6 +4,14 @@
  */
 import { isPreview } from './preview.js';
 import { liveContentVersion } from './live-loader.js';
+import { siteKey } from './hosted.js';
+
+/**
+ * How long a running copy keeps a collection it read. A publish clears this copy's at once
+ * (`liveContentVersion`), but a site on Vercel, Netlify or Workers runs many copies, and only the
+ * one that saved the publish hears of it: the others read again once this has passed.
+ */
+export const LIVE_KEPT_MS = 5000;
 
 export interface StaticPath {
   readonly params: Readonly<Record<string, string | undefined>>;
@@ -108,7 +116,8 @@ interface LiveResult {
 
 /**
  * Stands in for `getCollection`: same call, same entries, read from the CMS at request time.
- * Entries are checked with the collection's own schema, read once per publish and kept in memory.
+ * Entries are checked with the collection's own schema and kept in memory for a few seconds
+ * (`LIVE_KEPT_MS`), or until this copy hears of a publish, for the site being drawn alone.
  * A preview reads the versions being worked on, fresh every time and never remembered.
  *
  * ```ts
@@ -121,7 +130,8 @@ export function liveCollections<Schemas extends Record<string, { parse(data: unk
 ) {
   type Name = keyof Schemas & string;
   type Entry = LiveEntry<ReturnType<Schemas[Name]['parse']>>;
-  const memo = new Map<string, { version: number; entries: Promise<Entry[]> }>();
+  // By site and collection: one running copy may draw many sites (`hosted.ts`).
+  const memo = new Map<string, { version: number; at: number; entries: Promise<Entry[]> }>();
 
   const load = async (name: Name): Promise<Entry[]> => {
     const { entries, error } = await getLiveCollection(`${name}Live`);
@@ -137,10 +147,18 @@ export function liveCollections<Schemas extends Record<string, { parse(data: unk
       entries = await load(name);
     } else {
       const version = liveContentVersion();
-      let cached = memo.get(name);
-      if (!cached || cached.version !== version) {
-        cached = { version, entries: load(name) };
-        memo.set(name, cached);
+      const key = `${siteKey()}\u0000${name}`;
+      const now = Date.now();
+      let cached = memo.get(key);
+      if (!cached || cached.version !== version || now - cached.at >= LIVE_KEPT_MS) {
+        const read = load(name);
+        cached = { version, at: now, entries: read };
+        memo.set(key, cached);
+        // A failed read is not kept, or every page would fail until the next publish.
+        const kept = cached;
+        read.catch(() => {
+          if (memo.get(key) === kept) memo.delete(key);
+        });
       }
       entries = await cached.entries;
     }

@@ -1,8 +1,8 @@
-import { isSafeLink, type Entry, type EntryData } from '@velocity-astro/cms-core';
+import { isSafeLink, type ContentTypeDef, type Entry, type EntryData } from '@velocity-astro/cms-core';
 import { Button, Dialog, Form, PagePreview, Segmented, TextField } from '@velocity-astro/cms-ui';
 import { Maximize2, Monitor, Smartphone, Tablet, type LucideIcon } from 'lucide-react';
 import { useState } from 'react';
-import { usePagePreview } from '../../client/queries.js';
+import { addressOf, usePagePreview } from '../../client/queries.js';
 import { usePageFocus } from '../../fields/index.js';
 import { useLast } from '../../lib/use-closing.js';
 import { useEscapes } from '../../lib/use-escapes.js';
@@ -57,6 +57,8 @@ export interface PagePaneProps {
   readonly onSave?: () => void;
   /** Called when a part every page shows (a header, a footer) is pressed on the page: the key of its single page, and the field, as keys. */
   readonly onPartPress?: (key: string, field?: string) => void;
+  /** The entry's type: its address patterns say which fields the page's address is made from. */
+  readonly type: Pick<ContentTypeDef, 'urlPattern' | 'localizedUrlPatterns' | 'fields'>;
   /** Other entries tried on the page along with this one and not saved: the site's settings, while their colours are chosen. */
   readonly also?: readonly { readonly id: string; readonly data: EntryData }[];
 }
@@ -70,11 +72,11 @@ const pageOf = (path: string) => path.split('?')[0];
  * The entry's page beside its form, drawn by the site from what the form holds now. Nothing is
  * saved to show it: the draft goes with the request for the page and is kept nowhere.
  */
-export function PagePane({ entry, data, title, width, onWidthChange, isWhole, onWhole, onFormWanted, onPartPress, onUndo, onRedo, onSave, also = [] }: PagePaneProps) {
+export function PagePane({ type, entry, data, title, width, onWidthChange, isWhole, onWhole, onFormWanted, onPartPress, onUndo, onRedo, onSave, also = [] }: PagePaneProps) {
   const messages = useMessages();
   const escapes = useEscapes();
   const focus = usePageFocus();
-  const link = usePagePreview(entry?.id, entry?.revision);
+  const link = usePagePreview(entry?.id, entry ? addressOf(type, entry) : undefined);
   // Every save brings a new link, nearly always to the page already shown. The page is drawn again
   // for it only when it leads somewhere else, or when the link in use is getting old.
   const [shown, setShown] = useState<{ readonly path: string; readonly at: number } | null>(null);
