@@ -312,6 +312,7 @@ export class MemoryAdminClient implements AdminClient {
         ...(type !== null && { typeId: type.id }),
         ...(query.locale !== undefined && { locale: query.locale }),
         ...(query.search !== undefined && { search: query.search }),
+        ...(query.translationGroup !== undefined && { translationGroup: query.translationGroup }),
       });
     });
   }
