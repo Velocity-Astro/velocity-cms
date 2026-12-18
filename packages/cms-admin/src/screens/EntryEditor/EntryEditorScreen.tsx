@@ -7,7 +7,7 @@ import { useGo } from '../../app/use-go.js';
 import { NEW_ENTRY, paths } from '../../app/paths.js';
 import { ErrorState, LoadingState } from '../../app/RequestState.js';
 import { AdminRequestError } from '../../client/errors.js';
-import { useContentTypes, useEntry, useFieldTypes } from '../../client/queries.js';
+import { useContentTypes, useEntry, useFieldTypes, useTranslations } from '../../client/queries.js';
 import { localized } from '../../lib/content.js';
 import { useLocale, useMessages } from '../../messages/messages-context.js';
 import { EntryForm } from './EntryForm.js';
