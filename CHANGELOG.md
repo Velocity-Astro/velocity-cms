@@ -4,6 +4,8 @@ Every package is released together under one version. While versions are `0.x`, 
 
 ## Unreleased
 
+- **Saving, publishing and sending a form answer before the plugins' work.** On Cloudflare Workers, Netlify, Vercel and a Node server, the editor's API and the form route now answer first, and then let the plugins do their work (`tasks.add`), hear of the change (`events.on`) and have the changed pages read for search, so a publish no longer waits on the services the plugins call. Elsewhere nothing changes. For plugins: a listener, and the first try of a piece of work, may now run just after the request is answered rather than before; a host hands over how with `cms.plugins.useLater` (`Later`, from `@velocity-astro/cms-core`).
+
 ## 0.1.0-beta.42
 
 - **Cleaner settings windows.** A plugin's settings are short labels in named groups, with each setting's help behind an (i) beside its label (steps where there are some), and its keys as rows: Saved with a menu to replace or remove one, or Add, and Optional where one is. Sales opens with a short status of orders, Google Analytics and contacts, and its webhook address and checkout script have Copy buttons. Analytics shows its Google connection as rows, and a form's settings put their help behind the same (i). The long key names no longer push the window sideways.
