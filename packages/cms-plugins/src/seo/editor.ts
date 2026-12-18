@@ -94,8 +94,11 @@ export function seoEditor({ React, ui, client, links, register }: PluginEditorAp
   /** Who wrote a suggestion, as a person reads it. */
   const BY: Readonly<Record<SuggestedBy, string>> = { rules: 'Shortened, not reworded', agent: 'Suggested by your agent', anthropic: 'Written by Claude', openai: 'Written by ChatGPT' };
 
-  const SearchPreview: Parameters<typeof register.entryPanel>[0]['Component'] = ({ type, entry, data }) => {
+  const SearchPreview: Parameters<typeof register.entryPanel>[0]['Component'] = ({ type, entry, data, onState }) => {
     const config = useConfig();
+    // An editor that saves a panel with the page is told what waits here, and the page's Save
+    // button saves it; an older one has none, and the panel keeps a button of its own.
+    const savesWithPage = onState !== undefined;
     const entryId = entry?.id ?? null;
     // What is saved for this entry, and what is typed over it and not saved yet.
     const [saved, setSaved] = React.useState<Written | null>(entryId === null ? EMPTY : null);
@@ -127,7 +130,7 @@ export function seoEditor({ React, ui, client, links, register }: PluginEditorAp
     const useSuggestion = (offered: SeoSuggestion) => {
       setTyped((current) => ({ ...current, ...(offered.title !== undefined && { title: offered.title }), ...(offered.description !== undefined && { description: offered.description }) }));
       putAway(true);
-      ui.toast({ title: 'Suggestion added below', description: 'Read it over, then press Save for search.', tone: 'success' });
+      ui.toast({ title: 'Suggestion added below', description: savesWithPage ? 'Read it over, then save the page.' : 'Read it over, then press Save for search.', tone: 'success' });
     };
     React.useEffect(() => {
       if (entryId === null) return undefined;
@@ -146,21 +149,33 @@ export function seoEditor({ React, ui, client, links, register }: PluginEditorAp
       };
     }, [entryId]);
 
-    if (config === null || saved === null) return h(Stack, { gap: 2, children: [h(Skeleton, { key: 'a', width: '1/3' }), h(Skeleton, { key: 'b', width: '1/4' })] });
-    const found = analyse(type, data, config, typed);
+    const hasChanges = saved !== null && (typed.title !== saved.title || typed.description !== saved.description || typed.hidden !== saved.hidden || typed.imageAlt !== saved.imageAlt);
+    const write = (): Promise<void> => {
+      if (entryId === null) return Promise.resolve();
+      return client.put(`/entries/${encodeURIComponent(entryId)}`, { title: typed.title, description: typed.description, hidden: typed.hidden, imageAlt: typed.imageAlt }).then((answer) => {
+        setSaved(toWritten(answer));
+        setTyped(toWritten(answer));
+      });
+    };
+    const latest = React.useRef(write);
+    latest.current = write;
+    const saveWithPage = React.useCallback(() => latest.current(), []);
+    const found = config === null || saved === null ? null : analyse(type, data, config, typed);
+    // Too long is said on the tab, so it is not missed while the page's content is in view.
+    const tooLong = found === null ? 0 : found.problems.filter((problem) => problem === 'long-title' || problem === 'long-description').length;
+    const waits = hasChanges && entryId !== null;
+    React.useEffect(() => {
+      onState?.({ ...(waits && { save: saveWithPage }), problems: tooLong });
+    }, [onState, waits, tooLong, saveWithPage]);
+    React.useEffect(() => () => onState?.({}), [onState]);
+
+    if (config === null || saved === null || found === null) return h(Stack, { gap: 2, children: [h(Skeleton, { key: 'a', width: '1/3' }), h(Skeleton, { key: 'b', width: '1/4' })] });
     const has = (problem: SeoProblem) => found.problems.includes(problem);
-    const hasChanges = typed.title !== saved.title || typed.description !== saved.description || typed.hidden !== saved.hidden || typed.imageAlt !== saved.imageAlt;
     const save = () => {
-      if (entryId === null) return;
       setSaving(true);
-      client
-        .put(`/entries/${encodeURIComponent(entryId)}`, { title: typed.title, description: typed.description, hidden: typed.hidden, imageAlt: typed.imageAlt })
+      write()
         .then(
-          (answer) => {
-            setSaved(toWritten(answer));
-            setTyped(toWritten(answer));
-            ui.toast({ title: 'Saved for search engines', description: 'The page on the site shows it now.', tone: 'success' });
-          },
+          () => ui.toast({ title: 'Saved for search engines', description: 'The page on the site shows it now.', tone: 'success' }),
           (error: unknown) => ui.toast({ title: 'This was not saved', description: messageOf(error), tone: 'danger' }),
         )
         .finally(() => setSaving(false));
@@ -248,14 +263,16 @@ export function seoEditor({ React, ui, client, links, register }: PluginEditorAp
                   onChange: (imageAlt: string) => setTyped((current) => ({ ...current, imageAlt })),
                 }),
                 h(Switch, { key: 'hidden', label: 'Hide this page from search engines', isSelected: typed.hidden, onChange: (hidden: boolean) => setTyped((current) => ({ ...current, hidden })) }),
-                h(Inline, {
-                  key: 'save',
-                  gap: 3,
-                  children: [
-                    h(Button, { key: 'button', variant: 'secondary', size: 'sm', isDisabled: !hasChanges || isSaving, isPending: isSaving, onPress: save, children: 'Save for search' }),
-                    h(Text, { key: 'note', size: 'sm', tone: 'muted', children: 'Shows on the site at once.' }),
-                  ],
-                }),
+                savesWithPage
+                  ? h(Text, { key: 'save', size: 'sm', tone: 'muted', children: 'Saved with the page, and shown on the site as soon as it is saved.' })
+                  : h(Inline, {
+                      key: 'save',
+                      gap: 3,
+                      children: [
+                        h(Button, { key: 'button', variant: 'secondary', size: 'sm', isDisabled: !hasChanges || isSaving, isPending: isSaving, onPress: save, children: 'Save for search' }),
+                        h(Text, { key: 'note', size: 'sm', tone: 'muted', children: 'Shows on the site at once.' }),
+                      ],
+                    }),
               ],
             }),
       ],

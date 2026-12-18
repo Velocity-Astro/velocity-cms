@@ -1,5 +1,5 @@
-import { ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, GripVertical, Plus, type LucideIcon } from 'lucide-react';
-import { memo, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Ellipsis, GripVertical, List, ListTree, Plus, type LucideIcon } from 'lucide-react';
+import { memo, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Button as AriaButton, Disclosure, DisclosurePanel, Heading, isTextDropItem, useDrag, useDrop } from 'react-aria-components';
 import { Button } from '../../components/Button/index.js';
 import { IconButton } from '../../components/IconButton/index.js';
@@ -12,6 +12,10 @@ import {
   sectionGripClass,
   sectionHeaderVariants,
   sectionHeadingClass,
+  sectionHeaderPositionClass,
+  sectionInsertClass,
+  sectionInsertButtonClass,
+  sectionListTopClass,
   sectionIconSize,
   sectionIconVariants,
   sectionListAddClass,
@@ -22,7 +26,6 @@ import {
   sectionListItemsClass,
   sectionListLabelClass,
   sectionPanelClass,
-  sectionPositionClass,
   sectionProblemClass,
   sectionDetailClass,
   sectionStepsClass,
@@ -47,6 +50,11 @@ export interface SectionListItem {
   readonly tag?: string;
   /** Who else is working in the section now, as words: "Ana Ruiz". Shown beside the title. */
   readonly presence?: string;
+  /**
+   * Something to see to that is not wrong, shown beside the title in a warning tone and without
+   * making the row quieter: "No heading".
+   */
+  readonly flag?: string;
   /** What is wrong inside the section, shown while it is closed too. */
   readonly problem?: string;
   /** The section's own fields, shown when it is open. */
@@ -69,7 +77,18 @@ export interface SectionListProps {
   readonly emptyText: string;
   /** The words on the button that adds a section. */
   readonly addLabel: string;
-  readonly onAdd: () => void;
+  /** Called with where the new section goes, counted from 0; left out, it goes at the end. */
+  readonly onAdd: (at?: number) => void;
+  /**
+   * The name of the button between two sections that adds one there, given the place of the one
+   * above it, counted from 1: "Add a section after section 2". Given, a + shows between rows.
+   */
+  readonly insertLabel?: ((position: number) => string) | undefined;
+  /**
+   * The words for moving a section up or down, given here when the moves belong in its menu, with
+   * its other actions, instead of as two buttons on every row: "Move up", "Move down".
+   */
+  readonly menuMoveLabels?: { readonly up: string; readonly down: string } | undefined;
   /** Set to stop more sections being added, when the list is full. */
   readonly isFull?: boolean;
   /** Called with where a section is and where it should go, counted from 0. */
@@ -95,6 +114,10 @@ export interface SectionListProps {
 export interface StepLabels {
   readonly previous: string;
   readonly next: string;
+  /** The button in an open section's heading that closes it, back to all of them: "All sections". */
+  readonly back: string;
+  /** The button above the list that opens any section by its name: "Jump to". */
+  readonly jump: string;
   /** Where a section is, counted from 1, among all of them: "3 of 9". */
   readonly position: (position: number, total: number) => string;
 }
@@ -119,6 +142,8 @@ export function SectionList({
   dragLabel,
   revealId,
   stepLabels,
+  insertLabel,
+  menuMoveLabels,
 }: SectionListProps) {
   const help = useFieldHelp(label, description);
   const labelId = useId();
@@ -126,8 +151,8 @@ export function SectionList({
   const list = useRef<HTMLOListElement>(null);
   // What a row calls, as the list is given it now. The same for a row from one drawing to the next,
   // so a closed row nothing changed in is not drawn again with every key typed in an open one.
-  const latest = useRef({ ids, onOpenChange, onMove, onAction });
-  latest.current = { ids, onOpenChange, onMove, onAction };
+  const latest = useRef({ ids, onOpenChange, onMove, onAction, onAdd });
+  latest.current = { ids, onOpenChange, onMove, onAction, onAdd };
   // The section stepped to from the one before or after it, and when, so the same one counts again.
   const [stepped, setStepped] = useState<{ readonly id: string; readonly at: number } | null>(null);
   const [said] = useState<RowCalls>(() => ({
@@ -135,6 +160,7 @@ export function SectionList({
     openChange: (id, isOpen) => latest.current.onOpenChange(id, isOpen),
     move: (from, to) => latest.current.onMove(from, to),
     act: (id, action) => latest.current.onAction(id, action),
+    add: (at) => latest.current.onAdd(at),
     step: (to) => {
       const id = latest.current.ids[to];
       if (id === undefined) return;
@@ -157,13 +183,42 @@ export function SectionList({
     section.querySelector<HTMLElement>('button[aria-expanded]')?.focus({ preventScroll: true });
     if (typeof section.scrollIntoView === 'function') section.scrollIntoView({ block: 'start' });
   }, [stepped]);
+  // J and K go to the next section and the one before, as in a list of mail, while the keyboard is
+  // in the list and not in something being typed in or chosen from.
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (stepLabels === undefined || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+    const key = event.key.toLowerCase();
+    if ((key !== 'j' && key !== 'k') || isTypedIn(event.target)) return;
+    const at = ids.findIndex((id) => openIds.includes(id));
+    const to = key === 'j' ? at + 1 : at - 1;
+    if (at === -1 || to < 0 || to >= ids.length) return;
+    event.preventDefault();
+    said.step(to);
+  };
   return (
-    <div role="group" aria-labelledby={labelId} className={sectionListClass}>
-      <LabelWithTip tip={help.tip}>
-        <span id={labelId} className={sectionListLabelClass}>
-          {label}
-        </span>
-      </LabelWithTip>
+    <div role="group" aria-labelledby={labelId} className={sectionListClass} onKeyDown={onKeyDown}>
+      <div className={sectionListTopClass}>
+        <LabelWithTip tip={help.tip}>
+          <span id={labelId} className={sectionListLabelClass}>
+            {label}
+          </span>
+        </LabelWithTip>
+        {/* Any section by its name, without scrolling down the list to it. */}
+        {stepLabels !== undefined && items.length > 1 && (
+          <Menu
+            trigger={
+              <Button variant="ghost" size="sm" icon={ListTree}>
+                {stepLabels.jump}
+              </Button>
+            }
+            actions={items.map((item) => ({ id: item.id, label: item.title, ...(item.icon !== undefined && { icon: item.icon }) }))}
+            onAction={(id) => {
+              const at = ids.indexOf(id);
+              if (at !== -1) said.step(at);
+            }}
+          />
+        )}
+      </div>
       {help.below !== undefined && <p className={sectionListDescriptionClass}>{help.below}</p>}
       {items.length === 0 ? (
         <p className={sectionListEmptyClass}>{emptyText}</p>
@@ -182,7 +237,14 @@ export function SectionList({
                 down: moveDownLabel(index + 1),
                 more: moreLabel(index + 1),
                 drag: dragLabel(index + 1),
-                ...(stepLabels !== undefined && { previous: stepLabels.previous, next: stepLabels.next, position: stepLabels.position(index + 1, items.length) }),
+                ...(stepLabels !== undefined && {
+                  previous: stepLabels.previous,
+                  next: stepLabels.next,
+                  back: stepLabels.back,
+                  position: stepLabels.position(index + 1, items.length),
+                }),
+                ...(insertLabel !== undefined && !isFull && { insert: insertLabel(index + 1) }),
+                ...(menuMoveLabels !== undefined && { upInMenu: menuMoveLabels.up, downInMenu: menuMoveLabels.down }),
               }}
             />
           ))}
@@ -190,11 +252,19 @@ export function SectionList({
       )}
       {errorMessage !== undefined && <p className={sectionListErrorClass}>{errorMessage}</p>}
       <div className={sectionListAddClass}>
-        <Button variant="secondary" size="sm" icon={Plus} isDisabled={isFull} onPress={onAdd}>
+        <Button variant="secondary" size="sm" icon={Plus} isDisabled={isFull} onPress={() => onAdd()}>
           {addLabel}
         </Button>
       </div>
     </div>
+  );
+}
+
+/** Whether a key pressed here is typed into something, or chooses in a list of its own, and is not the list's to hear. */
+function isTypedIn(target: EventTarget): boolean {
+  return (
+    target instanceof Element &&
+    target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="textbox"], [role="combobox"], [role="menu"], [role="listbox"], [role="grid"], [role="slider"]') !== null
   );
 }
 
@@ -208,6 +278,8 @@ interface RowCalls {
   readonly openChange: (id: string, isOpen: boolean) => void;
   readonly move: (from: number, to: number) => void;
   readonly act: (id: string, action: string) => void;
+  /** Adds a section at this place, counted from 0. */
+  readonly add: (at: number) => void;
   /** Opens the section at this place, counted from 0, as the next one worked on. */
   readonly step: (to: number) => void;
 }
@@ -229,8 +301,17 @@ interface RowLabels {
   readonly drag: string;
   readonly previous?: string;
   readonly next?: string;
+  readonly back?: string;
   readonly position?: string;
+  /** The + under it that adds a section there. */
+  readonly insert?: string;
+  /** Moving it up and down from its menu, in place of the two buttons. */
+  readonly upInMenu?: string;
+  readonly downInMenu?: string;
 }
+
+const MOVE_UP = 'section-list:move-up';
+const MOVE_DOWN = 'section-list:move-down';
 
 const sameActions = (one: readonly MenuAction[], other: readonly MenuAction[]): boolean =>
   one.length === other.length &&
@@ -256,6 +337,7 @@ const sameRow = (before: SectionRowProps, after: SectionRowProps): boolean => {
     was.summary === now.summary &&
     was.icon === now.icon &&
     was.tag === now.tag &&
+    was.flag === now.flag &&
     was.presence === now.presence &&
     was.problem === now.problem &&
     sameActions(was.actions, now.actions)
@@ -264,7 +346,7 @@ const sameRow = (before: SectionRowProps, after: SectionRowProps): boolean => {
 
 /** One section: it is dragged by its heading, and takes a section dropped on it before or after itself. */
 const SectionRow = memo(function SectionRow({ item, index, isLast, isOpen, said, labels }: SectionRowProps) {
-  const { id, title, summary, icon: Icon, tag, presence, problem, content, actions } = item;
+  const { id, title, summary, icon: Icon, tag, flag, presence, problem, content, actions } = item;
   const row = useRef<HTMLLIElement>(null);
   // Where a section held over this one would land. With the keyboard there is no "where": it takes this one's place.
   const [landing, setLanding] = useState<'before' | 'after' | 'here' | null>(null);
@@ -290,6 +372,20 @@ const SectionRow = memo(function SectionRow({ item, index, isLast, isOpen, said,
   });
   const tone = tag === undefined ? 'default' : 'quiet';
   const Chevron = isOpen ? ChevronDown : ChevronRight;
+  const movesInMenu = labels.upInMenu !== undefined && labels.downInMenu !== undefined;
+  const menuActions: readonly MenuAction[] = movesInMenu
+    ? [
+        { id: MOVE_UP, label: labels.upInMenu, icon: ArrowUp, isDisabled: index === 0 },
+        { id: MOVE_DOWN, label: labels.downInMenu, icon: ArrowDown, isDisabled: isLast },
+        ...actions,
+      ]
+    : actions;
+  const onMenu = (action: string) => {
+    if (action === MOVE_UP) return said.move(index, index - 1);
+    if (action === MOVE_DOWN) return said.move(index, index + 1);
+    said.act(id, action);
+  };
+  const steps = isOpen && labels.previous !== undefined && labels.next !== undefined;
   return (
     <li ref={row} data-section={id} {...dropProps}>
       {landing === 'before' && <div className={sectionDropLineClass} />}
@@ -313,10 +409,13 @@ const SectionRow = memo(function SectionRow({ item, index, isLast, isOpen, said,
               )}
               <span className={sectionTextClass}>
                 <span className={sectionTitleVariants({ tone })}>{title}</span>
-                {(tag !== undefined || summary !== undefined || presence !== undefined) && (
+                {(tag !== undefined || flag !== undefined || summary !== undefined || presence !== undefined || (isOpen && labels.position !== undefined)) && (
                   <span className={sectionDetailClass}>
+                    {/* Open, the heading says where this section is among them, so the place is never lost. */}
+                    {isOpen && labels.position !== undefined && <span className={sectionHeaderPositionClass}>{labels.position}</span>}
                     {summary !== undefined && <span className={sectionSummaryClass}>{summary}</span>}
                     {tag !== undefined && <Tag>{tag}</Tag>}
+                    {flag !== undefined && <Tag tone="warning">{flag}</Tag>}
                     {presence !== undefined && <Tag tone="info">{presence}</Tag>}
                   </span>
                 )}
@@ -324,18 +423,38 @@ const SectionRow = memo(function SectionRow({ item, index, isLast, isOpen, said,
             </AriaButton>
           </Heading>
           <div className={sectionActionsVariants({ isOpen })}>
-            <IconButton size="sm" icon={ArrowUp} label={labels.up} isDisabled={index === 0} onPress={() => said.move(index, index - 1)} />
-            <IconButton size="sm" icon={ArrowDown} label={labels.down} isDisabled={isLast} onPress={() => said.move(index, index + 1)} />
-            <Menu trigger={<IconButton size="sm" icon={Ellipsis} label={labels.more} />} actions={actions} onAction={(action) => said.act(id, action)} />
+            {steps && (
+              <>
+                <IconButton size="sm" icon={ChevronUp} label={labels.previous ?? ''} isDisabled={index === 0} onPress={() => said.step(index - 1)} />
+                <IconButton size="sm" icon={ChevronDown} label={labels.next ?? ''} isDisabled={isLast} onPress={() => said.step(index + 1)} />
+              </>
+            )}
+            {!movesInMenu && (
+              <>
+                <IconButton size="sm" icon={ArrowUp} label={labels.up} isDisabled={index === 0} onPress={() => said.move(index, index - 1)} />
+                <IconButton size="sm" icon={ArrowDown} label={labels.down} isDisabled={isLast} onPress={() => said.move(index, index + 1)} />
+              </>
+            )}
+            <Menu trigger={<IconButton size="sm" icon={Ellipsis} label={labels.more} />} actions={menuActions} onAction={onMenu} />
+            {isOpen && labels.back !== undefined && (
+              <IconButton
+                size="sm"
+                icon={List}
+                label={labels.back}
+                onPress={() => {
+                  said.openChange(id, false);
+                  row.current?.querySelector<HTMLElement>('button[aria-expanded]')?.focus();
+                }}
+              />
+            )}
           </div>
         </div>
         {problem !== undefined && !isOpen && <p className={sectionProblemClass}>{problem}</p>}
         {/* A closed section's fields are not drawn: a long page holds hundreds, and each would be drawn again with every key typed anywhere. */}
         <DisclosurePanel>
           {isOpen && <div className={sectionPanelClass}>{content}</div>}
-          {isOpen && labels.previous !== undefined && labels.next !== undefined && (
+          {steps && (
             <div className={sectionStepsClass}>
-              <span className={sectionPositionClass}>{labels.position}</span>
               <div className={sectionStepButtonsClass}>
                 <Button variant="ghost" size="sm" icon={ChevronLeft} isDisabled={index === 0} onPress={() => said.step(index - 1)}>
                   {labels.previous}
@@ -349,6 +468,14 @@ const SectionRow = memo(function SectionRow({ item, index, isLast, isOpen, said,
         </DisclosurePanel>
       </Disclosure>
       {landing === 'after' && <div className={sectionDropLineClass} />}
+      {/* Between this section and the next: a + that adds one there, shown where a pointer is over it or the keyboard is on it. */}
+      {labels.insert !== undefined && !isLast && (
+        <div className={sectionInsertClass}>
+          <div className={sectionInsertButtonClass}>
+            <IconButton size="sm" variant="secondary" icon={Plus} label={labels.insert} onPress={() => said.add(index + 1)} />
+          </div>
+        </div>
+      )}
     </li>
   );
 }, sameRow);

@@ -233,3 +233,58 @@ it('draws a plugin\'s own part at the top of its settings, with links to a conta
   expect(screen.getByText('/plugins?settings=shop')).toBeTruthy();
   expect(screen.getByText('API key')).toBeTruthy();
 });
+
+/** A plugin whose panel holds something of the page's own, saved with the page's Save button. */
+const noter = () =>
+  definePlugin({
+    name: 'noter',
+    apiVersion: 1,
+    label: { en: 'Noter' },
+    editor: 'served by the site',
+    setup(plugin) {
+      plugin.routes.add('GET', '/note', async () => ({ note: (await plugin.store.get('note')) ?? '' }));
+      plugin.routes.add('PUT', '/note', async (request) => {
+        const note = String((request.body as { note?: unknown } | undefined)?.note ?? '');
+        await plugin.store.set('note', note);
+        return { note };
+      });
+    },
+  });
+
+function noterEditor({ React, ui, client, register }: PluginEditorApi) {
+  const h = React.createElement;
+  register.entryPanel({
+    id: 'note',
+    title: 'Note',
+    types: ['listings'],
+    Component: ({ onState }) => {
+      const [saved, setSaved] = React.useState('');
+      const [typed, setTyped] = React.useState('');
+      const latest = React.useRef(() => Promise.resolve());
+      latest.current = () => client.put('/note', { note: typed }).then((answer) => setSaved((answer as { note: string }).note));
+      const save = React.useCallback(() => latest.current(), []);
+      const waits = typed !== saved;
+      const problems = typed.length > 10 ? 1 : 0;
+      React.useEffect(() => onState?.({ ...(waits && { save }), problems }), [onState, waits, problems, save]);
+      return h(ui.Stack, { gap: 2 }, h(ui.TextField, { label: 'Note for the team', value: typed, onChange: setTyped }), h(ui.Text, null, `Kept: ${saved}`));
+    },
+  });
+}
+
+it('saves what is typed in a plugin\'s panel with the page, from the page\'s own Save button', async () => {
+  const user = userEvent.setup();
+  const entries = sampleEntries();
+  const listing = entries.find((entry) => entry.typeId === sampleContentTypes.find((type) => type.key === 'listings')?.id);
+  renderApp(`/content/listings/${listing?.id ?? ''}`, site({ plugins: [noter()], entries }), async (name) => {
+    if (name !== 'noter') throw new Error(`No file for ${name}.`);
+    return { default: noterEditor };
+  });
+  const note = await screen.findByRole('textbox', { name: 'Note for the team' });
+  const [save] = screen.getAllByRole('button', { name: 'Save draft' });
+  expect(save).toHaveProperty('disabled', true);
+  await user.type(note, 'Call back');
+  await waitFor(() => expect(save).toHaveProperty('disabled', false));
+  if (save) await user.click(save);
+  expect(await screen.findByText('Kept: Call back')).toBeTruthy();
+  await waitFor(() => expect(save).toHaveProperty('disabled', true));
+});

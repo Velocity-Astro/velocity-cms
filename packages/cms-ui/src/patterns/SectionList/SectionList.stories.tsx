@@ -74,7 +74,9 @@ export const OneAtATime: Story = {
         {...args}
         openIds={open}
         onOpenChange={(id, isOpen) => setOpen(isOpen ? [id] : [])}
-        stepLabels={{ previous: 'Previous', next: 'Next section', position: (position, total) => `${position} of ${total}` }}
+        stepLabels={{ previous: 'Previous', next: 'Next section', back: 'All sections', jump: 'Jump to', position: (position, total) => `Section ${position} of ${total}` }}
+        insertLabel={(position) => `Add a section after section ${position}`}
+        menuMoveLabels={{ up: 'Move up', down: 'Move down' }}
       />
     );
   },

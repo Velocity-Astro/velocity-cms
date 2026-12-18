@@ -469,10 +469,12 @@ export function BlocksControl({ field, label, help, value, onChange, path, probl
         {...(problem !== undefined && { errorMessage: problem })}
         emptyText={messages.editor.sectionsEmpty}
         addLabel={messages.editor.sectionAdd}
-        onAdd={() => {
-          setPick({ key: '', at: null });
+        onAdd={(at) => {
+          setPick({ key: '', at: at ?? null });
           setPicking(true);
         }}
+        insertLabel={messages.editor.sectionInsert}
+        menuMoveLabels={{ up: messages.editor.sectionMenuUp, down: messages.editor.sectionMenuDown }}
         isFull={own !== undefined && isFull(own)}
         openIds={openIds}
         revealId={pressed?.id}
@@ -484,7 +486,13 @@ export function BlocksControl({ field, label, help, value, onChange, path, probl
         onMove={(from, to) => {
           if (own) moveIn(own, from, to);
         }}
-        stepLabels={{ previous: messages.editor.sectionPrevious, next: messages.editor.sectionNext, position: messages.editor.sectionPosition }}
+        stepLabels={{
+          previous: messages.editor.sectionPrevious,
+          next: messages.editor.sectionNext,
+          back: messages.editor.sectionAll,
+          jump: messages.editor.sectionJump,
+          position: messages.editor.sectionPosition,
+        }}
         onAction={act}
         moveUpLabel={(position) => messages.editor.sectionMoveUp(nameOf(blockOf(blocks, sections[position - 1])), position)}
         moveDownLabel={(position) => messages.editor.sectionMoveDown(nameOf(blockOf(blocks, sections[position - 1])), position)}
@@ -498,6 +506,14 @@ export function BlocksControl({ field, label, help, value, onChange, path, probl
           const found = [...problems.keys()].filter((key) => key.startsWith(prefix)).length;
           const summary = block ? summaryOf(block, section, (inner) => controlFor(inner.type)?.width !== 'compact' && controlFor(inner.type)?.pictures === undefined) : undefined;
           const hidden = section.hidden === true;
+          // A section that could have words of its own but has none yet is easy to miss on the page.
+          const hasNoHeading =
+            !isRetired &&
+            summary === undefined &&
+            inner.some((field) => {
+              const control = controlFor(field.type);
+              return control?.words !== undefined && control.lists === undefined;
+            });
           // A section is named by its own words first, so two of a kind can be told apart at a
           // glance; its kind comes under them. One with no words yet goes by its kind.
           return {
@@ -505,6 +521,7 @@ export function BlocksControl({ field, label, help, value, onChange, path, probl
             title: summary ?? nameOf(block),
             icon: blockIcon(block?.icon),
             ...(summary !== undefined && { summary: nameOf(block) }),
+            ...(hasNoHeading && { flag: messages.editor.sectionNoHeading }),
             ...(isRetired ? { tag: messages.editor.sectionRetired } : hidden && { tag: messages.editor.sectionHidden }),
             ...(focus?.company[section.id] !== undefined && { presence: focus.company[section.id] }),
             ...(found > 0 && { problem: messages.editor.sectionProblems(found) }),

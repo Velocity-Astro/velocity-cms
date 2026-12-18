@@ -128,3 +128,30 @@ it('has no accessibility violations', async () => {
   const { container } = render(example());
   await expectAccessible(container);
 });
+
+it('shows the form or the pane at a time on a narrow screen, with a switch, and keeps both drawn', async () => {
+  const user = userEvent.setup();
+  render(
+    <Workbench paneLabel="The page" pane={<p>What it makes</p>} narrowSwitch={{ label: 'Show', form: 'Form', pane: 'Page' }}>
+      <button type="button">In the form</button>
+    </Workbench>,
+  );
+  const show = within(screen.getByRole('radiogroup', { name: 'Show' }));
+  const form = screen.getByRole('button', { name: 'In the form' });
+  const pane = screen.getByRole('region', { name: 'The page' });
+  expect(show.getByRole('radio', { name: 'Form' }).getAttribute('aria-checked')).toBe('true');
+  expect(pane.className).toContain('max-xl:hidden');
+  await user.click(show.getByRole('radio', { name: 'Page' }));
+  expect(pane.className).not.toContain('max-xl:hidden');
+  expect(form.closest('.max-xl\\:hidden')).not.toBeNull();
+  expect(screen.getByRole('button', { name: 'In the form' })).toBe(form);
+});
+
+it('shows what its owner says on a narrow screen', () => {
+  render(
+    <Workbench paneLabel="The page" pane={<p>What it makes</p>} narrowSwitch={{ label: 'Show', form: 'Form', pane: 'Page' }} narrowShows="pane">
+      <button type="button">In the form</button>
+    </Workbench>,
+  );
+  expect(screen.getByRole('radio', { name: 'Page' }).getAttribute('aria-checked')).toBe('true');
+});

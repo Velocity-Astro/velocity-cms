@@ -1,5 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { FocusScope, UNSAFE_PortalProvider, useFocusRing, useMove } from 'react-aria';
+import { Segmented } from '../../components/Segmented/index.js';
 import {
   WORKBENCH_FORM_DEFAULT,
   WORKBENCH_OUTLINE_DEFAULT,
@@ -8,6 +9,7 @@ import {
   workbenchFormWidthVariants,
   WORKBENCH_FORM_STEPS,
   workbenchHandleVariants,
+  workbenchSwitchClass,
   workbenchFormInnerClass,
   workbenchOutlineClass,
   workbenchOutlineWidthVariants,
@@ -46,7 +48,18 @@ export interface WorkbenchProps extends WorkbenchVariants {
   readonly onSizesChange?: (sizes: WorkbenchSizes) => void;
   /** What the edges between the columns are called, for screen readers: "Width of the sections", "Width of the form". */
   readonly resizeLabels?: { readonly outline: string; readonly form: string };
+  /**
+   * Beside the form, on a screen too narrow for both side by side: a switch above them, so one
+   * shows at a time and the pane does not push the form a long way down. What it is called, for
+   * screen readers, and the names of its two choices: "Show", "Form", "Page".
+   */
+  readonly narrowSwitch?: { readonly label: string; readonly form: string; readonly pane: string };
+  /** Which a narrow screen shows, when the owner keeps that: to show the form when something on the pane is pressed. */
+  readonly narrowShows?: WorkbenchNarrowShows;
+  readonly onNarrowShowsChange?: (shows: WorkbenchNarrowShows) => void;
 }
+
+export type WorkbenchNarrowShows = 'form' | 'pane';
 
 const clamp = (step: number, most: number) => Math.min(most, Math.max(0, step));
 
@@ -132,9 +145,15 @@ export function Workbench({
   sizes,
   onSizesChange,
   resizeLabels,
+  narrowSwitch,
+  narrowShows,
+  onNarrowShowsChange,
   view = 'beside',
 }: WorkbenchProps) {
   const isWhole = view === 'whole';
+  const [keptShows, setKeptShows] = useState<WorkbenchNarrowShows>('form');
+  // Both stay drawn, whichever shows: nothing typed is lost and the pane is not made again.
+  const shows = narrowSwitch === undefined || isWhole ? undefined : (narrowShows ?? keptShows);
   const [held, setHeld] = useState<WorkbenchSizes>({ outline: WORKBENCH_OUTLINE_DEFAULT, form: WORKBENCH_FORM_DEFAULT });
   const shown = sizes ?? held;
   const resize = (next: WorkbenchSizes) => {
@@ -145,7 +164,7 @@ export function Workbench({
   // Menus and windows opened inside the studio open inside it, so they take its dark theme too.
   const studio = useRef<HTMLDivElement>(null);
   const form = (
-    <div className={workbenchFormVariants({ view, isAway: isWhole && isFormAway })}>
+    <div className={workbenchFormVariants({ view, isAway: isWhole && isFormAway, isNarrowHidden: shows === 'pane' })}>
       {/* With the whole window, the panel is as wide as a person last dragged it. */}
       <div className={isWhole ? workbenchFormWidthVariants({ width: shown.form as 0 }) : workbenchFormInnerClass}>{children}</div>
     </div>
@@ -157,6 +176,23 @@ export function Workbench({
       <UNSAFE_PortalProvider getContainer={() => (isWhole && studio.current !== null ? studio.current : document.body)}>
         <div ref={studio} className={workbenchVariants({ view })}>
           {isWhole && bar}
+          {shows !== undefined && narrowSwitch !== undefined && (
+            <div className={workbenchSwitchClass}>
+              <Segmented
+                label={narrowSwitch.label}
+                options={[
+                  { id: 'form', label: narrowSwitch.form },
+                  { id: 'pane', label: narrowSwitch.pane },
+                ]}
+                selected={shows}
+                onChange={(id) => {
+                  const next: WorkbenchNarrowShows = id === 'pane' ? 'pane' : 'form';
+                  setKeptShows(next);
+                  onNarrowShowsChange?.(next);
+                }}
+              />
+            </div>
+          )}
           <div className={workbenchBodyVariants({ view })}>
             {isWhole && outline !== undefined && (
               <aside aria-label={outlineLabel} className={workbenchOutlineClass}>
@@ -187,7 +223,7 @@ export function Workbench({
             )}
             {/* The form keeps its place among the children in both views, so it is never made again: whole, it is drawn on the right. */}
             {form}
-            <section aria-label={paneLabel} className={workbenchPaneVariants({ view, isResizing })}>
+            <section aria-label={paneLabel} className={workbenchPaneVariants({ view, isResizing, isNarrowHidden: shows === 'form' })}>
               {pane}
             </section>
           </div>

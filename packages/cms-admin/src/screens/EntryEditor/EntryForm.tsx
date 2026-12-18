@@ -1,6 +1,6 @@
 import type { ContentTypeDef, Entry, EntryData, FieldDef, PresentOther } from '@velocity-astro/cms-core';
 import { HOME_SLUG, SLUG_PATH, hasOwnPages, isSlug, isSlugPath, liveFields, takesSlugPath } from '@velocity-astro/cms-core';
-import { Box, Button, Card, ConfirmDialog, Dialog, Fieldset, Form, Grid, IconButton, Menu, PageBody, SaveBar, Split, Stack, Tabs, Tag, Text, TextField, Workbench, toast } from '@velocity-astro/cms-ui';
+import { Box, Button, Card, ConfirmDialog, Dialog, Fieldset, Form, Grid, IconButton, Menu, PageBody, SaveBar, Split, Stack, Tabs, Tag, Text, TextField, Workbench, toast, type WorkbenchNarrowShows } from '@velocity-astro/cms-ui';
 import { RefreshCw, Bot, CalendarClock, Copy, Ellipsis, ExternalLink, Eye, EyeOff, GitCompareArrows, History, Languages, Palette, PanelRightClose, PanelRightOpen, Redo2, Save, Trash2, Undo2, Users } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
@@ -9,7 +9,7 @@ import { AdminRequestError } from '../../client/errors.js';
 import { useCreateEntry, useDuplicateEntry, useEntryPresence, useSession, usePreviewEntry, usePublishEntry, useRefreshEntry, useTrashEntry, useUnpublishEntry, useUpdateEntry, useWroteEntry } from '../../client/queries.js';
 import { HistoryDialog } from './HistoryDialog.js';
 import { ScheduleDialog, scheduledFor } from './ScheduleDialog.js';
-import { FieldGrid, PageFocusProvider, useControlFor } from '../../fields/index.js';
+import { FieldGrid, PageFocusProvider, useControlFor, usePageFocus } from '../../fields/index.js';
 import { entryAddress, entryState, entryTitle, languageName, localized, sameData, withValue, type EntryState } from '../../lib/content.js';
 import { mergeEntryData, type Prefer } from '../../lib/merge-entry.js';
 import { openPreviewTab } from '../../lib/preview-tab.js';
@@ -25,7 +25,7 @@ import { useUndoKeys } from '../../lib/use-undo-keys.js';
 import { usePanelSizes } from '../../lib/use-panel-sizes.js';
 import { useLocale, useMessages } from '../../messages/messages-context.js';
 import { PluginBoundary } from '../../plugins/PluginBoundary.js';
-import { usePluginExtensions } from '../../plugins/plugin-editor.js';
+import { usePluginExtensions, type PluginEntryPanelState } from '../../plugins/plugin-editor.js';
 import { EntryDeals } from './EntryDeals.js';
 import { EntryLikes } from './EntryLikes.js';
 import { PageCompany } from './PageCompany.js';
@@ -138,6 +138,20 @@ export function EntryForm({ type, entry, onCreated, versions = [], onSwitch, onT
   const [isShowingHistory, setShowingHistory] = useState(false);
   const [panelSizes, keepPanelSizes] = usePanelSizes();
   const [isScheduling, setScheduling] = useState(false);
+  // What each plugin's panel holds that saves with the page: typed and not saved yet, and how much is to fix.
+  const [panelStates, setPanelStates] = useState<Readonly<Record<string, PluginEntryPanelState>>>({});
+  const panelReporters = useRef(new Map<string, (state: PluginEntryPanelState) => void>());
+  const reporterFor = (key: string) => {
+    let reporter = panelReporters.current.get(key);
+    if (reporter === undefined) {
+      reporter = (state) =>
+        setPanelStates((states) => (states[key]?.save === state.save && (states[key]?.problems ?? 0) === (state.problems ?? 0) ? states : { ...states, [key]: state }));
+      panelReporters.current.set(key, reporter);
+    }
+    return reporter;
+  };
+  const panelSaves = Object.values(panelStates).flatMap((state) => (state.save === undefined ? [] : [state.save]));
+  const panelProblems = Object.values(panelStates).reduce((sum, state) => sum + (state.problems ?? 0), 0);
   // The visual editor: the page has the whole window, and the form is a panel at its side.
   // Which of the two is part of the address, so a reload keeps it, the browser's way back leads
   // from the page to the form, and the entry's other language opens the same way.
@@ -182,6 +196,8 @@ export function EntryForm({ type, entry, onCreated, versions = [], onSwitch, onT
   // Beside the page, the form is in two tabs: what is on the page, and the page's own settings
   // (its address, what search shows, what plugins add). Whatever is pressed on the page is content.
   const [formTab, setFormTab] = useState<FormTab>('content');
+  // On a screen too narrow for the page beside the form, which of the two shows.
+  const [narrowShows, setNarrowShows] = useState<WorkbenchNarrowShows>('form');
   // An address that will not do is in the settings: that tab comes forward to show it.
   useEffect(() => {
     if (slugProblem !== null) setFormTab('settings');
@@ -198,10 +214,12 @@ export function EntryForm({ type, entry, onCreated, versions = [], onSwitch, onT
   const isDeep = takesSlugPath(type);
   const slugFits = isDeep ? isSlugPath(slug) : isSlug(slug);
   const hasChanges = base === null || slug !== base.slug || !sameData(data, base.data);
+  // Something to save: in the form, or in a plugin's panel that saves with it.
+  const isUnsaved = hasChanges || panelSaves.length > 0;
   const state = entry ? entryState(entry) : 'draft';
   // What would be lost by leaving now. A new entry nobody has typed in holds nothing, and a save
   // under way moves on by itself.
-  const hasTyped = entry === null ? typedSlug !== null || Object.keys(data).length > 0 : hasChanges;
+  const hasTyped = entry === null ? typedSlug !== null || Object.keys(data).length > 0 : isUnsaved;
   const guard = useLeaveGuard((hasTyped || themed.length > 0) && running === null);
 
   // The draft saves itself once the typing pauses, so a closed tab or a lost connection costs a few
@@ -471,6 +489,10 @@ export function EntryForm({ type, entry, onCreated, versions = [], onSwitch, onT
       setRunning(null);
       return;
     }
+    // What was typed in a plugin's panel saves with the page. A plugin that fails says so, and
+    // stops neither the page's save nor its publish.
+    const missed = (await Promise.allSettled(panelSaves.map((save) => save()))).find((result) => result.status === 'rejected');
+    if (missed !== undefined) report(messages.editor.panelNotSaved, missed.reason);
     if (action === 'save') {
       toast({ title: messages.editor.draftSaved, description: messages.editor.draftSavedDescription, tone: 'success' });
     } else {
@@ -554,7 +576,7 @@ export function EntryForm({ type, entry, onCreated, versions = [], onSwitch, onT
   const isBusy = running !== null;
   // The keys people save with everywhere else save the draft here, from the form and from the page.
   const saveNow = () => {
-    if (!isBusy && hasChanges) void run('save');
+    if (!isBusy && isUnsaved) void run('save');
   };
   useSaveKey(saveNow);
   // The theme is the whole site's, so choosing it is for those who may publish.
@@ -635,7 +657,7 @@ export function EntryForm({ type, entry, onCreated, versions = [], onSwitch, onT
     .map((panel) => (
       <Card key={`${panel.plugin}/${panel.id}`} title={panel.title}>
         <PluginBoundary>
-          <panel.Component type={type} entry={entry} data={data} />
+          <panel.Component type={type} entry={entry} data={data} onState={reporterFor(`${panel.plugin}/${panel.id}`)} />
         </PluginBoundary>
       </Card>
     ));
@@ -652,8 +674,8 @@ export function EntryForm({ type, entry, onCreated, versions = [], onSwitch, onT
       ? messages.editor.notSavedYet
       : isClashing
         ? messages.editor.changedElsewhere
-        : hasChanges
-        ? autosaveFailed
+        : isUnsaved
+        ? autosaveFailed && hasChanges
           ? messages.editor.notAutosaved
           : messages.editor.unsavedChanges
         : entry.publishAt !== undefined
@@ -728,7 +750,7 @@ export function EntryForm({ type, entry, onCreated, versions = [], onSwitch, onT
   // What is wrong in the settings tab, said on the tab itself, so it is not missed while the content shows.
   const asideKeys = asideSections.flatMap((section) => section.fields.map((field) => field.key));
   const settingsProblems =
-    (slugProblem !== null ? 1 : 0) + [...problems.keys()].filter((path) => asideKeys.some((key) => path === key || path.startsWith(`${key}.`))).length;
+    (slugProblem !== null ? 1 : 0) + panelProblems + [...problems.keys()].filter((path) => asideKeys.some((key) => path === key || path.startsWith(`${key}.`))).length;
   const heading = isSingle ? typeName : (title ?? (entry ? messages.contentList.untitled : messages.editor.newTitle));
   const status = (
     <>
@@ -778,7 +800,7 @@ export function EntryForm({ type, entry, onCreated, versions = [], onSwitch, onT
     ? [
         { id: 'undo', label: messages.editor.undo, icon: Undo2, isDisabled: !history.canUndo },
         { id: 'redo', label: messages.editor.redo, icon: Redo2, isDisabled: !history.canRedo },
-        { id: 'save', label: messages.editor.saveDraft, icon: Save, isDisabled: !hasChanges },
+        { id: 'save', label: messages.editor.saveDraft, icon: Save, isDisabled: !isUnsaved },
       ]
     : [];
   // A tab of the page as it would be published is asked for less than the page beside the form: it is in the menu.
@@ -827,11 +849,11 @@ export function EntryForm({ type, entry, onCreated, versions = [], onSwitch, onT
         />
       )}
       {!isPhone && (
-        <Button variant="secondary" isDisabled={isBusy || !hasChanges} isPending={running === 'save'} onPress={() => void run('save')}>
+        <Button variant="secondary" isDisabled={isBusy || !isUnsaved} isPending={running === 'save'} onPress={() => void run('save')}>
           {messages.editor.saveDraft}
         </Button>
       )}
-      <Button isDisabled={isBusy || (state === 'published' && !hasChanges)} isPending={running === 'publish'} onPress={() => void run('publish')}>
+      <Button isDisabled={isBusy || (state === 'published' && !isUnsaved)} isPending={running === 'publish'} onPress={() => void run('publish')}>
         {entry?.status === 'published' && !isPhone ? messages.editor.publishChanges : messages.editor.publish}
       </Button>
     </>
@@ -857,6 +879,7 @@ export function EntryForm({ type, entry, onCreated, versions = [], onSwitch, onT
           {showsPage ? (
             // The page is beside the form, so everything else is in the form's one column.
             <PageFocusProvider>
+              <FormOnPress onPress={() => setNarrowShows('form')} />
               <PageCompany
                 company={sectionCompany}
                 onSection={(section) => {
@@ -873,6 +896,9 @@ export function EntryForm({ type, entry, onCreated, versions = [], onSwitch, onT
                 resizeLabels={{ outline: messages.editor.resizeOutline, form: messages.editor.resizeForm }}
                 outline={<SectionOutline onChosen={() => setFormAway(false)} />}
                 outlineLabel={messages.editor.outlineLabel}
+                narrowSwitch={{ label: messages.editor.narrowShow, form: messages.editor.narrowForm, pane: messages.editor.narrowPage }}
+                narrowShows={narrowShows}
+                onNarrowShowsChange={setNarrowShows}
                 bar={
                   <SaveBar
                     across="window"
@@ -907,12 +933,12 @@ export function EntryForm({ type, entry, onCreated, versions = [], onSwitch, onT
                         {/* Everything else is behind one button: another language, a preview tab and the rest. */}
                         <Menu trigger={<IconButton label={messages.editor.more} icon={Ellipsis} isDisabled={isBusy} />} actions={visualMore} onAction={onMore} />
                         {!isPhone && (
-                          <Button variant="secondary" isDisabled={isBusy || !hasChanges} isPending={running === 'save'} onPress={() => void run('save')}>
+                          <Button variant="secondary" isDisabled={isBusy || !isUnsaved} isPending={running === 'save'} onPress={() => void run('save')}>
                             {messages.editor.saveDraft}
                           </Button>
                         )}
                         {/* The one orange of the studio: what the whole view leads to. */}
-                        <Button variant="brand" isDisabled={isBusy || (state === 'published' && !hasChanges)} isPending={running === 'publish'} onPress={() => void run('publish')}>
+                        <Button variant="brand" isDisabled={isBusy || (state === 'published' && !isUnsaved)} isPending={running === 'publish'} onPress={() => void run('publish')}>
                           {entry?.status === 'published' && !isPhone ? messages.editor.publishChanges : messages.editor.publish}
                         </Button>
                       </>
@@ -936,6 +962,7 @@ export function EntryForm({ type, entry, onCreated, versions = [], onSwitch, onT
                       onPartPress: (key: string, field?: string) => {
                         setPressedPart({ key, field, at: Date.now() });
                         setFormAway(false);
+                        setNarrowShows('form');
                         setFormTab('content');
                       },
                     })}
@@ -1138,4 +1165,15 @@ function EntryArea({ showsPage, embedded, isAlone, children }: EntryAreaProps) {
       {children}
     </PageBody>
   );
+}
+
+/** Shows the form when a section is pressed on the page, where a narrow screen shows one of the two at a time. */
+function FormOnPress({ onPress }: { readonly onPress: () => void }) {
+  const at = usePageFocus()?.pressed?.at;
+  const latest = useRef(onPress);
+  latest.current = onPress;
+  useEffect(() => {
+    if (at !== undefined) latest.current();
+  }, [at]);
+  return null;
 }

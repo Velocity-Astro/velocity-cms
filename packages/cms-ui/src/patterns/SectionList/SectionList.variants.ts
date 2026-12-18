@@ -8,6 +8,8 @@ export const sectionListErrorClass = fieldErrorClass;
 export const sectionListItemsClass = 'flex flex-col gap-2';
 export const sectionListEmptyClass = 'rounded-md border border-dashed border-border px-3 py-6 text-center text-sm text-foreground-muted';
 export const sectionListAddClass = 'flex';
+/** The list's name, with the way to any section by its name at the other end. */
+export const sectionListTopClass = 'flex min-h-8 items-center justify-between gap-2';
 
 export const sectionVariants = cva('group/section motion-rise min-w-0 rounded-lg border bg-card', {
   variants: {
@@ -72,6 +74,8 @@ export const sectionTitleVariants = cva('truncate text-sm font-medium', {
 /** Under the title: the summary, which gives way to a tag after it (such as a block no longer used). */
 export const sectionDetailClass = 'flex min-w-0 items-center gap-2';
 export const sectionSummaryClass = 'min-w-0 truncate text-sm text-foreground-muted';
+/** In an open section's heading: where it is among them, "Section 3 of 9". */
+export const sectionHeaderPositionClass = 'shrink-0 text-xs font-medium text-foreground-subtle';
 /**
  * A closed row shows its buttons where a pointer is over it or the keyboard is in it, so a long list
  * reads as its titles. With touch there is nothing to point with, so they always show; open, too.
@@ -87,10 +91,19 @@ export const sectionActionsVariants = cva('flex shrink-0 items-center', {
 });
 /** The heading above it already draws the line between them while it is open. */
 export const sectionPanelClass = 'p-4';
-/** At the foot of an open section: where it is among them, and the way to the one before or after. */
-export const sectionStepsClass = 'flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-3';
-export const sectionPositionClass = 'text-sm text-foreground-muted';
+/** At the foot of an open section: the way to the one before or after, where its last field leaves off. */
+export const sectionStepsClass = 'flex flex-wrap items-center justify-end gap-2 border-t border-border px-4 py-3';
 export const sectionStepButtonsClass = 'flex items-center gap-2';
+/**
+ * The gap between two sections, holding the + that adds one there. It takes no room: the button sits
+ * over the gap, shown where a pointer is over it or the keyboard is on it. With touch, where nothing
+ * points, "Add section" under the list is the way.
+ */
+export const sectionInsertClass = 'group/insert relative layer-raised flex h-0 justify-center pointer-coarse:hidden';
+export const sectionInsertButtonClass = [
+  'absolute -top-3 transition-opacity motion-fast',
+  'opacity-0 group-hover/insert:opacity-100 focus-within:opacity-100',
+].join(' ');
 export const sectionProblemClass = 'px-4 pb-3 text-sm text-destructive';
 
 /** The sizes of a section's icons, in pixels. */
