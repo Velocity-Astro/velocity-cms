@@ -65,7 +65,7 @@ export function cmsLoader(options: CmsLoaderOptions): Loader {
         }
         logger.info(`${options.type}: ${seen.size} published, ${changed} changed since the last build`);
       } finally {
-        close();
+        await close();
       }
     },
   };

@@ -1,10 +1,9 @@
 import { passkey } from '@better-auth/passkey';
 import type { AccessToken, ApiSession, AskedConnection, Authenticator, ConnectedApp, ConnectionAnswer, Connections, MadeAccessToken, NewAccessToken, Profile, ProfileChanges, Profiles, Tokens } from '@velocity-astro/cms-api';
 import { AccessControl, CmsError, ConflictError, ForbiddenError, NotFoundError, ROLES, ValidationError, readImage, type Actor, type Role } from '@velocity-astro/cms-core';
-import { authAccount, authPasskey, authSession, authUser, authVerification, type Db } from '@velocity-astro/cms-db';
+import { flag, type Db } from '@velocity-astro/cms-db';
 import { betterAuth } from 'better-auth';
-import { and, eq, like, lt } from 'drizzle-orm';
-import { drizzleAdapter } from 'better-auth/adapters/drizzle';
+import { cmsAuthAdapter } from './adapter.js';
 import { magicLink } from 'better-auth/plugins';
 import { AppConnections, appToken } from './connections.js';
 import type { Mailer } from './mailer.js';
@@ -139,6 +138,10 @@ export class CmsAuth implements Authenticator, Tokens, Connections, Profiles {
   readonly #auth;
   readonly #tokens: AccessTokens;
   readonly #connections: AppConnections;
+  /** The CMS's tables; this file writes only `auth_user` and `auth_verification` itself. */
+  get #db() {
+    return this.#options.db.kysely;
+  }
   /** Links being made for `createSignInLink`, by email: they are handed back instead of emailed. */
   readonly #handBack = new Map<string, (url: string) => void>();
   /** When links were last emailed, by address. */
@@ -173,10 +176,7 @@ export class CmsAuth implements Authenticator, Tokens, Connections, Profiles {
       baseURL: origin.origin,
       basePath: options.basePath ?? '/api/cms/auth',
       secret: options.secret,
-      database: drizzleAdapter(options.db, {
-        provider: 'sqlite',
-        schema: { user: authUser, session: authSession, account: authAccount, verification: authVerification, passkey: authPasskey },
-      }),
+      database: cmsAuthAdapter(options.db),
       // The CMS role lives on the person. `input: false` means no sign-in request can set it.
       user: { additionalFields: { role: { type: 'string', required: true, defaultValue: 'author', input: false } } },
       telemetry: { enabled: false },
@@ -267,11 +267,11 @@ export class CmsAuth implements Authenticator, Tokens, Connections, Profiles {
   /** Everyone who can sign in, by name. */
   async listUsers(actor: Actor): Promise<AuthUser[]> {
     this.#access.require(actor, 'user:manage');
-    const rows = await this.#options.db.select().from(authUser);
+    const rows = await this.#db.selectFrom('auth_user').select(['id', 'email', 'name', 'role', 'email_verified']).execute();
     // Everyone who opens a public demo is its shared person: they see who else is here by name, never by address.
     const shownEmail = (id: string, email: string) => (actor.demo && !(actor.kind === 'user' && actor.id === id) ? HIDDEN_IN_DEMO : email);
     return rows
-      .map(({ id, email, name, role, emailVerified }) => ({ id, email: shownEmail(id, email), name, role: isRole(role) ? role : 'author', hasSignedIn: emailVerified }))
+      .map(({ id, email, name, role, email_verified }) => ({ id, email: shownEmail(id, email), name, role: isRole(role) ? role : 'author', hasSignedIn: flag(email_verified) }))
       .sort((a, b) => a.name.localeCompare(b.name) || a.email.localeCompare(b.email));
   }
 
@@ -294,7 +294,7 @@ export class CmsAuth implements Authenticator, Tokens, Connections, Profiles {
         ...(invitedBy !== undefined && { invitedBy }),
       });
     } catch (error) {
-      await this.#options.db.delete(authUser).where(eq(authUser.id, user.id));
+      await this.#db.deleteFrom('auth_user').where('id', '=', user.id).execute();
       console.error('[velocity-cms] An invitation could not be sent.', error);
       throw new ConflictError(`The invitation to ${user.email} could not be sent, so nobody was added. Check the site's email settings and try again.`);
     }
@@ -311,7 +311,7 @@ export class CmsAuth implements Authenticator, Tokens, Connections, Profiles {
     if (!isRole(role)) throw new ValidationError(`Choose a role: ${ROLES.join(', ')}.`, [{ path: ['role'], message: `Choose a role: ${ROLES.join(', ')}.` }]);
     const user = await this.#get(userId);
     if (user.role === 'owner' && role !== 'owner') await this.#requireAnotherOwner(userId, 'Make someone else an owner first.');
-    await this.#options.db.update(authUser).set({ role }).where(eq(authUser.id, userId));
+    await this.#db.updateTable('auth_user').set({ role, updated_at: Date.now() }).where('id', '=', userId).execute();
     return { ...user, role };
   }
 
@@ -321,7 +321,7 @@ export class CmsAuth implements Authenticator, Tokens, Connections, Profiles {
     this.#access.requireReal(actor, "renaming people");
     const user = await this.#get(userId);
     const kept = nameFrom(name);
-    await this.#options.db.update(authUser).set({ name: kept, updatedAt: new Date() }).where(eq(authUser.id, userId));
+    await this.#db.updateTable('auth_user').set({ name: kept, updated_at: Date.now() }).where('id', '=', userId).execute();
     return { ...user, name: kept };
   }
 
@@ -337,10 +337,11 @@ export class CmsAuth implements Authenticator, Tokens, Connections, Profiles {
     const name = changes.name === undefined ? undefined : nameFrom(changes.name);
     const image = changes.image === undefined ? undefined : changes.image === null ? null : photoFrom(changes.image);
     if (name !== undefined || image !== undefined) {
-      await this.#options.db
-        .update(authUser)
-        .set({ ...(name !== undefined && { name }), ...(image !== undefined && { image }), updatedAt: new Date() })
-        .where(eq(authUser.id, id));
+      await this.#db
+        .updateTable('auth_user')
+        .set({ ...(name !== undefined && { name }), ...(image !== undefined && { image }), updated_at: Date.now() })
+        .where('id', '=', id)
+        .execute();
     }
     return this.#profileOf(id);
   }
@@ -365,16 +366,22 @@ export class CmsAuth implements Authenticator, Tokens, Connections, Profiles {
     const token = btoa(String.fromCharCode(...globalThis.crypto.getRandomValues(new Uint8Array(32)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
     const now = Date.now();
     // Links asked for before, and ones that ended, go: only the latest works.
-    await this.#options.db.delete(authVerification).where(and(like(authVerification.identifier, `${EMAIL_CHANGE}%`), lt(authVerification.expiresAt, new Date(now))));
-    for (const row of await this.#options.db.select().from(authVerification).where(like(authVerification.identifier, `${EMAIL_CHANGE}%`))) {
-      if (this.#changeOf(row.value)?.user === id) await this.#options.db.delete(authVerification).where(eq(authVerification.id, row.id));
+    const changes = this.#db.selectFrom('auth_verification').where('identifier', 'like', `${EMAIL_CHANGE}%`);
+    await this.#db.deleteFrom('auth_verification').where('identifier', 'like', `${EMAIL_CHANGE}%`).where('expires_at', '<', now).execute();
+    for (const row of await changes.select(['id', 'value']).execute()) {
+      if (this.#changeOf(row.value)?.user === id) await this.#db.deleteFrom('auth_verification').where('id', '=', row.id).execute();
     }
-    await this.#options.db.insert(authVerification).values({
-      id: globalThis.crypto.randomUUID(),
-      identifier: `${EMAIL_CHANGE}${await sha256(token)}`,
-      value: JSON.stringify({ user: id, email: address }),
-      expiresAt: new Date(now + EMAIL_CHANGE_MINUTES * 60_000),
-    });
+    await this.#db
+      .insertInto('auth_verification')
+      .values({
+        id: globalThis.crypto.randomUUID(),
+        identifier: `${EMAIL_CHANGE}${await sha256(token)}`,
+        value: JSON.stringify({ user: id, email: address }),
+        expires_at: now + EMAIL_CHANGE_MINUTES * 60_000,
+        created_at: now,
+        updated_at: now,
+      })
+      .execute();
     try {
       await send({ email: address, name: user.name, url: `${this.#origin}${this.#adminPath}/profile?email=${token}`, expiresInMinutes: EMAIL_CHANGE_MINUTES, siteName: this.#options.siteName });
     } catch (error) {
@@ -387,14 +394,14 @@ export class CmsAuth implements Authenticator, Tokens, Connections, Profiles {
   async confirmEmailChange(actor: Actor, token: string): Promise<Profile> {
     const id = this.#self(actor);
     const identifier = `${EMAIL_CHANGE}${await sha256(token)}`;
-    const [row] = await this.#options.db.select().from(authVerification).where(eq(authVerification.identifier, identifier)).limit(1);
+    const row = await this.#db.selectFrom('auth_verification').select(['id', 'value', 'expires_at']).where('identifier', '=', identifier).limit(1).executeTakeFirst();
     const change = row ? this.#changeOf(row.value) : null;
-    if (!row || !change || change.user !== id || row.expiresAt.getTime() < Date.now()) {
+    if (!row || !change || change.user !== id || Number(row.expires_at) < Date.now()) {
       throw new ConflictError('This link has ended, or it was for someone else. Ask for a new one on your profile.');
     }
-    await this.#options.db.delete(authVerification).where(eq(authVerification.id, row.id));
+    await this.#db.deleteFrom('auth_verification').where('id', '=', row.id).execute();
     if (await this.#find(change.email)) throw new ConflictError('Someone on this site signs in with that address now. Choose another.');
-    await this.#options.db.update(authUser).set({ email: change.email, emailVerified: true, updatedAt: new Date() }).where(eq(authUser.id, id));
+    await this.#db.updateTable('auth_user').set({ email: change.email, email_verified: true, updated_at: Date.now() }).where('id', '=', id).execute();
     return this.#profileOf(id);
   }
 
@@ -410,7 +417,7 @@ export class CmsAuth implements Authenticator, Tokens, Connections, Profiles {
   }
 
   async #profileOf(id: string): Promise<Profile> {
-    const [user] = await this.#options.db.select().from(authUser).where(eq(authUser.id, id)).limit(1);
+    const user = await this.#db.selectFrom('auth_user').select(['id', 'email', 'name', 'role', 'image']).where('id', '=', id).limit(1).executeTakeFirst();
     if (!user) throw new NotFoundError('Person', id);
     return { id: user.id, email: user.email, name: user.name, role: isRole(user.role) ? user.role : 'author', ...(user.image !== null && user.image !== '' && { image: user.image }) };
   }
@@ -439,7 +446,7 @@ export class CmsAuth implements Authenticator, Tokens, Connections, Profiles {
     }
     if (user.role === 'owner') await this.#requireAnotherOwner(userId, 'Make someone else an owner first.');
     // Sessions, passkeys and accounts go with the person: their rows are tied to this one.
-    await this.#options.db.delete(authUser).where(eq(authUser.id, userId));
+    await this.#db.deleteFrom('auth_user').where('id', '=', userId).execute();
   }
 
   /**
@@ -448,7 +455,7 @@ export class CmsAuth implements Authenticator, Tokens, Connections, Profiles {
    * link. It refuses once anyone exists, so it cannot be used to take a site over.
    */
   async createFirstOwner(owner: Omit<Invitation, 'role'>): Promise<{ user: AuthUser; link: string }> {
-    const [existing] = await this.#options.db.select({ id: authUser.id }).from(authUser).limit(1);
+    const existing = await this.#db.selectFrom('auth_user').select('id').limit(1).executeTakeFirst();
     if (existing) {
       throw new ConflictError('This site already has people who can sign in. Ask an owner to invite you.');
     }
@@ -488,26 +495,27 @@ export class CmsAuth implements Authenticator, Tokens, Connections, Profiles {
     // a link sent to it, and using one is what verifies it. That is also how the People screen
     // tells who was invited from who has signed in.
     const id = globalThis.crypto.randomUUID();
-    await this.#options.db.insert(authUser).values({ id, email: address, name: name.trim(), emailVerified: false, role });
+    const now = Date.now();
+    await this.#db.insertInto('auth_user').values({ id, email: address, name: name.trim(), email_verified: false, role, created_at: now, updated_at: now }).execute();
     return { id, email: address, name: name.trim(), role, hasSignedIn: false };
   }
 
   async #get(userId: string): Promise<AuthUser> {
-    const [user] = await this.#options.db.select().from(authUser).where(eq(authUser.id, userId)).limit(1);
+    const user = await this.#db.selectFrom('auth_user').select(['id', 'email', 'name', 'role', 'email_verified']).where('id', '=', userId).limit(1).executeTakeFirst();
     if (!user) throw new NotFoundError('Person', userId);
-    return { id: user.id, email: user.email, name: user.name, role: isRole(user.role) ? user.role : 'author', hasSignedIn: user.emailVerified };
+    return { id: user.id, email: user.email, name: user.name, role: isRole(user.role) ? user.role : 'author', hasSignedIn: flag(user.email_verified) };
   }
 
   /** Refuses a change that would leave the site with no owner, who alone can let people in. */
   async #requireAnotherOwner(userId: string, whatToDo: string): Promise<void> {
-    const owners = await this.#options.db.select({ id: authUser.id }).from(authUser).where(eq(authUser.role, 'owner'));
+    const owners = await this.#db.selectFrom('auth_user').select('id').where('role', '=', 'owner').execute();
     if (!owners.some((owner) => owner.id !== userId)) {
       throw new ConflictError(`This is the site's only owner, and a site needs one. ${whatToDo}`);
     }
   }
 
   async #find(address: string) {
-    const [user] = await this.#options.db.select().from(authUser).where(eq(authUser.email, address)).limit(1);
+    const user = await this.#db.selectFrom('auth_user').select(['id', 'name']).where('email', '=', address).limit(1).executeTakeFirst();
     return user ?? null;
   }
 

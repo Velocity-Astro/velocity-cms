@@ -87,6 +87,25 @@ export function entryRepositoryContract(name: string, create: () => Promise<Entr
       await expect(repository.save(entry(), fresh)).rejects.toBeInstanceOf(ConflictError);
     });
 
+    it('lets exactly one of several saves made at the same moment from the same revision through', async () => {
+      await repository.save(entry(), fresh);
+      const tries = ['a', 'b', 'c', 'd'].map((who) =>
+        repository.save(entry({ revision: 2, data: { f1: who } }), { expectedRevision: 1, actorId: who }),
+      );
+      const settled = await Promise.allSettled(tries);
+      const kept = settled.filter((result) => result.status === 'fulfilled');
+      const refused = settled.flatMap((result) => (result.status === 'rejected' ? [result.reason] : []));
+      expect(kept).toHaveLength(1);
+      expect(refused.every((reason) => reason instanceof ConflictError)).toBe(true);
+      expect((await repository.history('e1')).map((revision) => revision.revision)).toEqual([2, 1]);
+    });
+
+    it('lets exactly one of several creations of the same entry made at the same moment through', async () => {
+      const settled = await Promise.allSettled(['a', 'b', 'c'].map((who) => repository.save(entry({ data: { f1: who } }), { ...fresh, actorId: who })));
+      expect(settled.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+      expect(settled.flatMap((result) => (result.status === 'rejected' ? [result.reason] : [])).every((reason) => reason instanceof ConflictError)).toBe(true);
+    });
+
     it('refuses a slug already used by the same type and locale', async () => {
       await repository.save(entry(), fresh);
       await expect(repository.save(entry({ id: 'e2', translationGroup: 'e2' }), fresh)).rejects.toBeInstanceOf(

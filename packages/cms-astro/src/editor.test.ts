@@ -47,8 +47,8 @@ beforeEach(async () => {
     editorDirectory: directory,
   });
 });
-afterEach(() => {
-  connection.close();
+afterEach(async () => {
+  await connection.close();
   fs.rmSync(directory, { recursive: true });
 });
 

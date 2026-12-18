@@ -1,26 +1,34 @@
-import { eq } from 'drizzle-orm';
 import { ConflictError, type CustomFields, type CustomFieldsStore } from '@velocity-astro/cms-core';
-import type { Db } from './database.js';
-import { siteSettings } from './tables.js';
+import { inTransaction, json, lockedFor, parsed, whole, type Db } from './dialect.js';
 
 const KEY = 'custom-fields';
 
-export class SqliteCustomFieldsStore implements CustomFieldsStore {
+export class SqlCustomFieldsStore implements CustomFieldsStore {
   constructor(private readonly db: Db) {}
 
   async get(): Promise<CustomFields | null> {
-    const [row] = await this.db.select().from(siteSettings).where(eq(siteSettings.key, KEY)).limit(1);
-    return row ? { ...(row.value as Omit<CustomFields, 'revision'>), revision: row.revision } : null;
+    const row = await this.db.kysely.selectFrom('site_settings').selectAll().where('key', '=', KEY).limit(1).executeTakeFirst();
+    return row ? { ...parsed<Omit<CustomFields, 'revision'>>(row.value), revision: whole(row.revision) } : null;
   }
 
   async save(fields: CustomFields, expectedRevision: number | null): Promise<CustomFields> {
+    const changed = 'These fields changed since they were read.';
     // The revision check and the write happen together or not at all.
-    await this.db.transaction(async (tx) => {
-      const [stored] = await tx.select({ revision: siteSettings.revision }).from(siteSettings).where(eq(siteSettings.key, KEY)).limit(1);
-      if ((stored?.revision ?? null) !== expectedRevision) throw new ConflictError('These fields changed since they were read.');
-      const { revision, ...kept } = fields;
-      await tx.insert(siteSettings).values({ key: KEY, revision, value: kept }).onConflictDoUpdate({ target: siteSettings.key, set: { revision, value: kept } });
-    });
+    await inTransaction(
+      this.db,
+      async (tx) => {
+        const stored = await lockedFor(this.db, tx.selectFrom('site_settings').select('revision').where('key', '=', KEY).limit(1)).executeTakeFirst();
+        if ((stored === undefined ? null : whole(stored.revision)) !== expectedRevision) throw new ConflictError(changed);
+        const { revision, ...kept } = fields;
+        const value = json(kept);
+        await tx
+          .insertInto('site_settings')
+          .values({ key: KEY, revision, value })
+          .onConflict((conflict) => conflict.column('key').doUpdateSet({ revision, value }))
+          .execute();
+      },
+      changed,
+    );
     return fields;
   }
 }

@@ -1,40 +1,39 @@
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { createCms } from '@velocity-astro/cms-core';
 import { contactRepositoryContract, dealRepositoryContract, pipelineStoreContract, presenceStoreContract, likeStoreContract, settingsStoreContract, customFieldsStoreContract, entryRepositoryContract, formRepositoryContract, submissionRepositoryContract, mediaRepositoryContract, pluginStoreContract, schemaRepositoryContract, searchIndexContract } from '@velocity-astro/cms-core/testing';
-import { openDatabase, SqliteEntryRepository, SqliteFormRepository, SqliteSubmissionRepository, SqliteContactRepository, SqliteDealRepository, SqlitePipelineStore, SqlitePresenceStore, SqliteLikeStore, SqliteSettingsStore, SqliteCustomFieldsStore, SqliteMediaRepository, SqlitePluginStore, SqliteSchemaRepository, SqliteSearchIndex, type Database } from './index.js';
+import { openDatabase, SqlEntryRepository, SqlFormRepository, SqlSubmissionRepository, SqlContactRepository, SqlDealRepository, SqlPipelineStore, SqlPresenceStore, SqlLikeStore, SqlSettingsStore, SqlCustomFieldsStore, SqlMediaRepository, SqlPluginStore, SqlSchemaRepository, SqlSearchIndex } from './index.js';
+import { testDatabases } from './testing.js';
 
-const opened: Database[] = [];
-const memory = async () => {
-  const database = await openDatabase({ url: ':memory:' });
-  opened.push(database);
-  return database.db;
-};
-afterAll(() => opened.forEach((database) => database.close()));
-
-entryRepositoryContract('SqliteEntryRepository', async () => new SqliteEntryRepository(await memory()));
-formRepositoryContract('SqliteFormRepository', async () => new SqliteFormRepository(await memory()));
-submissionRepositoryContract('SqliteSubmissionRepository', async () => new SqliteSubmissionRepository(await memory()));
-contactRepositoryContract('SqliteContactRepository', async () => new SqliteContactRepository(await memory()));
-dealRepositoryContract('SqliteDealRepository', async () => new SqliteDealRepository(await memory()));
-pipelineStoreContract('SqlitePipelineStore', async () => new SqlitePipelineStore(await memory()));
-presenceStoreContract('SqlitePresenceStore', async () => new SqlitePresenceStore(await memory()));
-likeStoreContract('SqliteLikeStore', async () => new SqliteLikeStore(await memory()));
-settingsStoreContract('SqliteSettingsStore', async () => new SqliteSettingsStore(await memory()));
-customFieldsStoreContract('SqliteCustomFieldsStore', async () => new SqliteCustomFieldsStore(await memory()));
-schemaRepositoryContract('SqliteSchemaRepository', async () => new SqliteSchemaRepository(await memory()));
-mediaRepositoryContract('SqliteMediaRepository', async () => new SqliteMediaRepository(await memory()));
-pluginStoreContract('SqlitePluginStore', async () => new SqlitePluginStore(await memory()));
-searchIndexContract('SqliteSearchIndex', async () => new SqliteSearchIndex(await memory()));
+for (const database of testDatabases()) {
+  describe(database.name, () => {
+    afterAll(() => database.close());
+    const fresh = () => database.fresh();
+    entryRepositoryContract('SqlEntryRepository', async () => new SqlEntryRepository(await fresh()));
+    formRepositoryContract('SqlFormRepository', async () => new SqlFormRepository(await fresh()));
+    submissionRepositoryContract('SqlSubmissionRepository', async () => new SqlSubmissionRepository(await fresh()));
+    contactRepositoryContract('SqlContactRepository', async () => new SqlContactRepository(await fresh()));
+    dealRepositoryContract('SqlDealRepository', async () => new SqlDealRepository(await fresh()));
+    pipelineStoreContract('SqlPipelineStore', async () => new SqlPipelineStore(await fresh()));
+    presenceStoreContract('SqlPresenceStore', async () => new SqlPresenceStore(await fresh()));
+    likeStoreContract('SqlLikeStore', async () => new SqlLikeStore(await fresh()));
+    settingsStoreContract('SqlSettingsStore', async () => new SqlSettingsStore(await fresh()));
+    customFieldsStoreContract('SqlCustomFieldsStore', async () => new SqlCustomFieldsStore(await fresh()));
+    schemaRepositoryContract('SqlSchemaRepository', async () => new SqlSchemaRepository(await fresh()));
+    mediaRepositoryContract('SqlMediaRepository', async () => new SqlMediaRepository(await fresh()));
+    pluginStoreContract('SqlPluginStore', async () => new SqlPluginStore(await fresh()));
+    searchIndexContract('SqlSearchIndex', async () => new SqlSearchIndex(await fresh()));
+  });
+}
 
 it('keeps content in a file between connections, and re-running migrations is harmless', async () => {
   const url = `file:${join(mkdtempSync(join(tmpdir(), 'cms-db-')), 'data.db')}`;
   const owner = { kind: 'cli', id: 'test', role: 'owner' } as const;
 
   const first = await openDatabase({ url });
-  const cms = createCms({ entries: new SqliteEntryRepository(first.db), types: new SqliteSchemaRepository(first.db) });
+  const cms = createCms({ entries: new SqlEntryRepository(first.db), types: new SqlSchemaRepository(first.db) });
   const type = await cms.schema.create(owner, {
     key: 'posts',
     kind: 'collection',
@@ -44,15 +43,15 @@ it('keeps content in a file between connections, and re-running migrations is ha
   const titleId = type.fields[0]?.id ?? '';
   const draft = await cms.content.create(owner, { typeId: type.id, locale: 'en', slug: 'hello', data: { [titleId]: 'Hello' } });
   await cms.content.publish(owner, draft.id);
-  first.close();
+  await first.close();
 
   const second = await openDatabase({ url });
   const reopened = createCms({
-    entries: new SqliteEntryRepository(second.db),
-    types: new SqliteSchemaRepository(second.db),
+    entries: new SqlEntryRepository(second.db),
+    types: new SqlSchemaRepository(second.db),
   });
   const posts = await reopened.schema.getByKey('posts');
   const found = await reopened.content.find(owner, { typeId: posts.id, status: 'published' });
   expect(found.items.map((entry) => reopened.content.toPublic(posts, entry).data)).toEqual([{ title: 'Hello' }]);
-  second.close();
+  await second.close();
 });

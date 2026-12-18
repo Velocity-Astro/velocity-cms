@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { AccessTokens, CmsAuth } from '@velocity-astro/cms-auth';
-import { loadDatabaseFile } from '@velocity-astro/cms-db';
+import { loadDatabase, loadDatabaseFile, openDatabase, type LoadReport } from '@velocity-astro/cms-db';
 import { CmsError, NotFoundError, TOKEN_ROLES, type Actor, type ContentTypeDef, type Role } from '@velocity-astro/cms-core';
 import { installAgentFiles } from './agent-files.js';
 import { checkSite, formatCheck } from './check.js';
@@ -36,15 +36,23 @@ const USAGE = `Usage:
                                       starting content (cms/seed.db) into an empty database, builds and deploys.
                                       With an email and a name, prints a link that signs you in. Run it again to
                                       deploy a change.
-  velocity-cms load <file>            Copy a database (such as a template's cms/seed.db) into the site's own,
-                                      which must be empty. Add --cloudflare for the database deployed to Cloudflare.
+  velocity-cms load <file or address> Copy a database into the site's own, which must be empty: a template's
+                                      cms/seed.db, or another database by its address (postgres://…, libsql://…,
+                                      file:…). The one copied from is only read. People, sign-in, what visitors
+                                      sent and the site's settings are left out unless you add --move, which
+                                      copies everything, to move a site from SQLite to Postgres or back.
+                                      Add --cloudflare for the database deployed to Cloudflare.
   velocity-cms check [--json]         Check the site against the CMS's rules: live pages, blocks, forms, setup.
   velocity-cms agents                 Bring .agents/cms.md and the cms-* skills up to date with this version.
 
 ${CONTENT_USAGE}
 
 Reads VELOCITY_CMS_SECRET, VELOCITY_CMS_ORIGIN (the site's address, such as https://example.com)
-and VELOCITY_CMS_DATABASE_URL from the environment or from a .env file in this folder.`;
+and VELOCITY_CMS_DATABASE_URL (a file, libsql://, d1:<binding> or postgres://) from the environment
+or from a .env file in this folder; for Postgres also VELOCITY_CMS_DATABASE_SCHEMA (velocity_cms).`;
+
+/** An address `load` reads a database from, rather than a file of this computer. */
+const DATABASE_ADDRESS = /^(postgres(ql)?|libsql|https|wss?|file):/i;
 
 /** The `velocity-cms` command. Returns the exit code. */
 export async function runCli(args: readonly string[], environment: CliEnvironment): Promise<number> {
@@ -102,10 +110,7 @@ export async function runCli(args: readonly string[], environment: CliEnvironmen
     return 1;
   }
 
-  const connection = await connect({
-    ...(env.VELOCITY_CMS_DATABASE_URL && { url: env.VELOCITY_CMS_DATABASE_URL }),
-    ...(env.VELOCITY_CMS_DATABASE_TOKEN && { authToken: env.VELOCITY_CMS_DATABASE_TOKEN }),
-  });
+  const connection = await connect({ ...(env.VELOCITY_CMS_DATABASE_URL && { url: env.VELOCITY_CMS_DATABASE_URL }), ...databaseSettings(env) });
   try {
     const auth = new CmsAuth({ db: connection.db, secret, origin, siteName: 'Velocity CMS', mailer: new LogMailer(print), access: connection.cms.access });
     // A site deployed to Cloudflare keeps its people there: the database here is only for working on it.
@@ -126,7 +131,7 @@ export async function runCli(args: readonly string[], environment: CliEnvironmen
     print(error.message);
     return 1;
   } finally {
-    connection.close();
+    await connection.close();
   }
 }
 
@@ -165,6 +170,14 @@ function deployedToCloudflare(dir: string): boolean {
 }
 
 /** Where the site's database is, for the commands that open it on this computer. */
+/** The database's token (libSQL) and schema (Postgres), as the site reads them. */
+function databaseSettings(env: CliEnvironment['env']): { authToken?: string; schema?: string } {
+  return {
+    ...(env.VELOCITY_CMS_DATABASE_TOKEN && { authToken: env.VELOCITY_CMS_DATABASE_TOKEN }),
+    ...(env.VELOCITY_CMS_DATABASE_SCHEMA && { schema: env.VELOCITY_CMS_DATABASE_SCHEMA }),
+  };
+}
+
 function databaseUrl(dir: string, env: CliEnvironment['env']): string {
   return env.VELOCITY_CMS_DATABASE_URL ?? `file:${path.join(dir, 'cms', 'data.db')}`;
 }
@@ -183,11 +196,11 @@ async function check(parsed: Parsed, dir: string, env: CliEnvironment['env'], pr
     typesSkipped = 'the database has not been made yet: run the seed, or start the site once';
   } else {
     try {
-      const connection = await connect({ url, ...(env.VELOCITY_CMS_DATABASE_TOKEN && { authToken: env.VELOCITY_CMS_DATABASE_TOKEN }) });
+      const connection = await connect({ url, ...databaseSettings(env) });
       try {
         types = await connection.cms.schema.list();
       } finally {
-        connection.close();
+        await connection.close();
       }
     } catch {
       typesSkipped = 'the database could not be opened from here';
@@ -217,7 +230,7 @@ async function makeToken(parsed: Parsed, dir: string, env: CliEnvironment['env']
     print("The site's database has not been made yet. Run the seed, or start the site once, then make the token.");
     return 1;
   }
-  const connection = await connect({ url, ...(env.VELOCITY_CMS_DATABASE_TOKEN && { authToken: env.VELOCITY_CMS_DATABASE_TOKEN }) });
+  const connection = await connect({ url, ...databaseSettings(env) });
   try {
     const made = await new AccessTokens(connection.db, connection.cms.access).createToken(COMMAND_OWNER, { name, role, publish: parsed.flags['publish'] === true, personalData: parsed.flags['personal-data'] === true, days });
     const what = `"${made.token.name}" acts as ${role}${made.token.publish ? ', may publish' : ''}${made.token.personalData ? ', may read personal data' : ''}, and works until ${made.token.expiresAt.slice(0, 10)}.`;
@@ -234,7 +247,7 @@ async function makeToken(parsed: Parsed, dir: string, env: CliEnvironment['env']
     print(error.message);
     return 1;
   } finally {
-    connection.close();
+    await connection.close();
   }
 }
 
@@ -283,13 +296,13 @@ function cloudflareData(dir: string, print: (line: string) => void, linkOnly = f
     load: async (file) => {
       const { connection } = await open();
       try {
-        await loadDatabaseFile(file, connection.client);
+        await loadDatabaseFile(file, connection.db);
         return true;
       } catch (error) {
         if (error instanceof CmsError) return false;
         throw error;
       } finally {
-        connection.close();
+        await connection.close();
       }
     },
     signIn: async ({ email, name }) => {
@@ -306,7 +319,7 @@ function cloudflareData(dir: string, print: (line: string) => void, linkOnly = f
           return await signInLink(auth, email, where);
         }
       } finally {
-        connection.close();
+        await connection.close();
       }
     },
   };
@@ -346,8 +359,9 @@ async function cloudflareCommand(head: string, parsed: Parsed, dir: string, envi
     }
     if (head === 'load') {
       const [file] = parsed.positional;
-      if (!file || !fs.existsSync(path.resolve(dir, file))) {
-        print(`Name the database to load, such as cms/seed.db.\n\n${USAGE}`);
+      const fromAddress = file !== undefined && DATABASE_ADDRESS.test(file);
+      if (!file || (!fromAddress && !fs.existsSync(path.resolve(dir, file)))) {
+        print(`Name the database to load: a file, such as cms/seed.db, or a database's address, such as postgres://… or libsql://….\n\n${USAGE}`);
         return 1;
       }
       let url = databaseUrl(dir, environment.env);
@@ -359,16 +373,29 @@ async function cloudflareCommand(head: string, parsed: Parsed, dir: string, envi
         }
         url = target.url;
       }
-      const connection = await connect({ url, ...(environment.env.VELOCITY_CMS_DATABASE_TOKEN && { authToken: environment.env.VELOCITY_CMS_DATABASE_TOKEN }) });
+      const connection = await connect({ url, ...databaseSettings(environment.env) });
       try {
-        const { left } = await loadDatabaseFile(path.resolve(dir, file), connection.client, (table, rows) => print(`${table}: ${rows}`));
-        if (left.length > 0) {
-          print(`Left out, since a starting database never brings these: ${left.map(({ name, rows }) => `${name} (${rows})`).join(', ')}.`);
+        const told = (table: string, rows: number) => print(`${table}: ${rows}`);
+        const move = parsed.flags['move'] === true;
+        let report: LoadReport;
+        if (fromAddress) {
+          // Read as it is: the database copied from is never changed, not even brought up to date.
+          const from = await openDatabase({ url: file, migrate: false, ...(environment.env.VELOCITY_CMS_LOAD_FROM_TOKEN && { authToken: environment.env.VELOCITY_CMS_LOAD_FROM_TOKEN }) });
+          try {
+            report = await loadDatabase({ from: from.db, into: connection.db, onTable: told, move });
+          } finally {
+            await from.close();
+          }
+        } else {
+          report = await loadDatabaseFile(path.resolve(dir, file), connection.db, told, { move });
+        }
+        if (report.left.length > 0) {
+          print(`Left out, since a starting database never brings these: ${report.left.map(({ name, rows }) => `${name} (${rows})`).join(', ')}. To move a whole site, people and settings included, load it into a new, empty database with --move.`);
         }
         print('Loaded.');
         return 0;
       } finally {
-        connection.close();
+        await connection.close();
       }
     }
     // link and owner, for the site deployed to Cloudflare.

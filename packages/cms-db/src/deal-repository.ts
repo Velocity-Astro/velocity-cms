@@ -1,74 +1,118 @@
-import { and, asc, count, desc, eq, isNull, sum, type SQL } from 'drizzle-orm';
-import { ConflictError, type Deal, type DealQuery, type DealRepository, type Page, type StageTotal } from '@velocity-astro/cms-core';
-import type { Db } from './database.js';
-import { deals } from './tables.js';
+import type { Expression, ExpressionBuilder, Selectable, SqlBool } from 'kysely';
+import { ConflictError, type Deal, type DealQuery, type DealRepository, type EntryData, type Page, type StageTotal } from '@velocity-astro/cms-core';
+import { byText, inTransaction, json, lockedFor, parsedOrNull, whole, type Db } from './dialect.js';
+import type { DealsTable, Tables } from './schema.js';
 
-type Row = typeof deals.$inferSelect;
+const toDeal = (row: Selectable<DealsTable>): Deal => {
+  const data = parsedOrNull<EntryData>(row.data);
+  return {
+    id: row.id,
+    contactId: row.contact_id,
+    title: row.title,
+    value: whole(row.value),
+    stage: row.stage,
+    revision: whole(row.revision),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    ...(row.about_type !== null && row.about_entry !== null && { about: { typeId: row.about_type, entry: row.about_entry } }),
+    ...(row.owner_id !== null && { ownerId: row.owner_id }),
+    ...(row.close_on !== null && { closeOn: row.close_on }),
+    ...(row.closed_at !== null && { closedAt: row.closed_at }),
+    ...(data !== null && { data }),
+  };
+};
 
-const toDeal = ({ ownerId, closeOn, closedAt, data, aboutType, aboutEntry, ...row }: Row): Deal => ({
-  ...row,
-  ...(aboutType !== null && aboutEntry !== null && { about: { typeId: aboutType, entry: aboutEntry } }),
-  ...(ownerId !== null && { ownerId }),
-  ...(closeOn !== null && { closeOn }),
-  ...(closedAt !== null && { closedAt }),
-  ...(data !== null && { data }),
+const toRow = (deal: Deal) => ({
+  id: deal.id,
+  contact_id: deal.contactId,
+  title: deal.title,
+  about_type: deal.about?.typeId ?? null,
+  about_entry: deal.about?.entry ?? null,
+  value: deal.value,
+  stage: deal.stage,
+  owner_id: deal.ownerId ?? null,
+  close_on: deal.closeOn ?? null,
+  closed_at: deal.closedAt ?? null,
+  data: deal.data === undefined ? null : json(deal.data),
+  revision: deal.revision,
+  created_at: deal.createdAt,
+  updated_at: deal.updatedAt,
 });
 
-const toRow = ({ about, ...deal }: Deal): Row => ({ ...deal, aboutType: about?.typeId ?? null, aboutEntry: about?.entry ?? null, ownerId: deal.ownerId ?? null, closeOn: deal.closeOn ?? null, closedAt: deal.closedAt ?? null, data: deal.data ?? null });
-
-export class SqliteDealRepository implements DealRepository {
+export class SqlDealRepository implements DealRepository {
   constructor(private readonly db: Db) {}
 
   async get(id: string): Promise<Deal | null> {
-    const [row] = await this.db.select().from(deals).where(eq(deals.id, id)).limit(1);
+    const row = await this.db.kysely.selectFrom('deals').selectAll().where('id', '=', id).limit(1).executeTakeFirst();
     return row ? toDeal(row) : null;
   }
 
   async find(query: DealQuery = {}): Promise<Page<Deal>> {
-    const conditions: (SQL | undefined)[] = [];
-    if (query.contactId !== undefined) conditions.push(eq(deals.contactId, query.contactId));
-    if (query.stage !== undefined) conditions.push(eq(deals.stage, query.stage));
-    if (query.ownerId !== undefined) conditions.push(query.ownerId === null ? isNull(deals.ownerId) : eq(deals.ownerId, query.ownerId));
-    if (query.about !== undefined) conditions.push(eq(deals.aboutType, query.about.typeId), eq(deals.aboutEntry, query.about.entry));
-    const where = and(...conditions);
-    const rows = await this.db
-      .select()
-      .from(deals)
+    const where = (eb: ExpressionBuilder<Tables, 'deals'>) => {
+      const conditions: Array<Expression<SqlBool>> = [];
+      if (query.contactId !== undefined) conditions.push(eb('contact_id', '=', query.contactId));
+      if (query.stage !== undefined) conditions.push(eb('stage', '=', query.stage));
+      if (query.ownerId !== undefined) conditions.push(query.ownerId === null ? eb('owner_id', 'is', null) : eb('owner_id', '=', query.ownerId));
+      if (query.about !== undefined) conditions.push(eb('about_type', '=', query.about.typeId), eb('about_entry', '=', query.about.entry));
+      return eb.and(conditions);
+    };
+    const rows = await this.db.kysely
+      .selectFrom('deals')
+      .selectAll()
       .where(where)
-      .orderBy(desc(deals.createdAt), asc(deals.id))
+      .orderBy(byText(this.db, 'created_at'), 'desc')
+      .orderBy(byText(this.db, 'id'), 'asc')
       .limit(query.limit ?? 50)
-      .offset(query.offset ?? 0);
-    const [counted] = await this.db.select({ total: count() }).from(deals).where(where);
-    return { items: rows.map(toDeal), total: counted?.total ?? 0 };
+      .offset(query.offset ?? 0)
+      .execute();
+    const counted = await this.db.kysely
+      .selectFrom('deals')
+      .select((eb) => eb.fn.countAll<number>().as('total'))
+      .where(where)
+      .executeTakeFirst();
+    return { items: rows.map(toDeal), total: whole(counted?.total ?? 0) };
   }
 
   async totals(): Promise<StageTotal[]> {
-    const rows = await this.db.select({ stage: deals.stage, count: count(), value: sum(deals.value) }).from(deals).groupBy(deals.stage);
-    return rows.map((row) => ({ stage: row.stage, count: row.count, value: Number(row.value ?? 0) }));
+    const rows = await this.db.kysely
+      .selectFrom('deals')
+      .select((eb) => ['stage', eb.fn.countAll<number>().as('count'), eb.fn.sum<number | string | null>('value').as('value')])
+      .groupBy('stage')
+      .execute();
+    return rows.map((row) => ({ stage: row.stage, count: whole(row.count), value: Number(row.value ?? 0) }));
   }
 
   async save(deal: Deal, expectedRevision: number | null): Promise<Deal> {
+    const changed = `Deal "${deal.id}" changed since it was read.`;
     // The revision check and the write happen together or not at all.
-    await this.db.transaction(async (tx) => {
-      const [stored] = await tx.select({ revision: deals.revision }).from(deals).where(eq(deals.id, deal.id)).limit(1);
-      if ((stored?.revision ?? null) !== expectedRevision) throw new ConflictError(`Deal "${deal.id}" changed since it was read.`);
-      const row = toRow(deal);
-      await tx.insert(deals).values(row).onConflictDoUpdate({ target: deals.id, set: row });
-    });
+    await inTransaction(
+      this.db,
+      async (tx) => {
+        const stored = await lockedFor(this.db, tx.selectFrom('deals').select('revision').where('id', '=', deal.id).limit(1)).executeTakeFirst();
+        if ((stored === undefined ? null : whole(stored.revision)) !== expectedRevision) throw new ConflictError(changed);
+        const { id, ...changes } = toRow(deal);
+        await tx
+          .insertInto('deals')
+          .values({ id, ...changes })
+          .onConflict((conflict) => conflict.column('id').doUpdateSet(changes))
+          .execute();
+      },
+      changed,
+    );
     return deal;
   }
 
   async moveStage(from: string, to: string): Promise<number> {
-    const moved = await this.db.update(deals).set({ stage: to }).where(eq(deals.stage, from)).returning({ id: deals.id });
-    return moved.length;
+    const moved = await this.db.kysely.updateTable('deals').set({ stage: to }).where('stage', '=', from).executeTakeFirst();
+    return Number(moved.numUpdatedRows);
   }
 
   async remove(id: string): Promise<void> {
-    await this.db.delete(deals).where(eq(deals.id, id));
+    await this.db.kysely.deleteFrom('deals').where('id', '=', id).execute();
   }
 
   async removeOfContact(contactId: string): Promise<number> {
-    const gone = await this.db.delete(deals).where(eq(deals.contactId, contactId)).returning({ id: deals.id });
-    return gone.length;
+    const gone = await this.db.kysely.deleteFrom('deals').where('contact_id', '=', contactId).executeTakeFirst();
+    return Number(gone.numDeletedRows);
   }
 }

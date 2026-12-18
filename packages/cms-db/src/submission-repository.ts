@@ -1,84 +1,104 @@
-import { and, asc, count, desc, eq, inArray, lt, type SQL } from 'drizzle-orm';
-import { ConflictError, type Page, type Submission, type SubmissionQuery, type SubmissionRepository, type SubmissionStatus } from '@velocity-astro/cms-core';
-import type { Db } from './database.js';
-import { formSubmissions } from './tables.js';
+import type { Expression, ExpressionBuilder, Selectable, SqlBool } from 'kysely';
+import { ConflictError, type EntryData, type Page, type Submission, type SubmissionQuery, type SubmissionRepository, type SubmissionStatus } from '@velocity-astro/cms-core';
+import { byText, json, parsed, whole, type Db } from './dialect.js';
+import type { FormSubmissionsTable, Tables } from './schema.js';
 
-type Row = typeof formSubmissions.$inferSelect;
-
-const toSubmission = ({ email, locale, page, aboutType, aboutEntry, handledAt, handledBy, ...row }: Row): Submission => ({
-  ...row,
-  ...(email !== null && { email }),
-  ...(locale !== null && { locale }),
-  ...(page !== null && { page }),
-  ...(aboutType !== null && aboutEntry !== null && { about: { typeId: aboutType, entry: aboutEntry } }),
-  ...(handledAt !== null && { handledAt }),
-  ...(handledBy !== null && { handledBy }),
+const toSubmission = (row: Selectable<FormSubmissionsTable>): Submission => ({
+  id: row.id,
+  formId: row.form_id,
+  status: row.status as SubmissionStatus,
+  data: parsed<EntryData>(row.data),
+  createdAt: row.created_at,
+  ...(row.email !== null && { email: row.email }),
+  ...(row.locale !== null && { locale: row.locale }),
+  ...(row.page !== null && { page: row.page }),
+  ...(row.about_type !== null && row.about_entry !== null && { about: { typeId: row.about_type, entry: row.about_entry } }),
+  ...(row.handled_at !== null && { handledAt: row.handled_at }),
+  ...(row.handled_by !== null && { handledBy: row.handled_by }),
 });
 
-const toRow = ({ about, ...submission }: Submission): Row => ({
-  ...submission,
-  aboutType: about?.typeId ?? null,
-  aboutEntry: about?.entry ?? null,
+const toRow = (submission: Submission) => ({
+  id: submission.id,
+  form_id: submission.formId,
+  status: submission.status,
+  data: json(submission.data),
   email: submission.email ?? null,
   locale: submission.locale ?? null,
   page: submission.page ?? null,
-  handledAt: submission.handledAt ?? null,
-  handledBy: submission.handledBy ?? null,
+  about_type: submission.about?.typeId ?? null,
+  about_entry: submission.about?.entry ?? null,
+  created_at: submission.createdAt,
+  handled_at: submission.handledAt ?? null,
+  handled_by: submission.handledBy ?? null,
 });
 
-export class SqliteSubmissionRepository implements SubmissionRepository {
+export class SqlSubmissionRepository implements SubmissionRepository {
   constructor(private readonly db: Db) {}
 
   async get(id: string): Promise<Submission | null> {
-    const [row] = await this.db.select().from(formSubmissions).where(eq(formSubmissions.id, id)).limit(1);
+    const row = await this.db.kysely.selectFrom('form_submissions').selectAll().where('id', '=', id).limit(1).executeTakeFirst();
     return row ? toSubmission(row) : null;
   }
 
   async find(query: SubmissionQuery = {}): Promise<Page<Submission>> {
-    const filters: SQL[] = [];
-    if (query.formId !== undefined) filters.push(eq(formSubmissions.formId, query.formId));
-    if (query.status !== undefined) filters.push(eq(formSubmissions.status, query.status));
-    if (query.email !== undefined) filters.push(eq(formSubmissions.email, query.email));
-    if (query.before !== undefined) filters.push(lt(formSubmissions.createdAt, query.before));
-    const where = filters.length > 0 ? and(...filters) : undefined;
-    const rows = await this.db
-      .select()
-      .from(formSubmissions)
+    const where = (eb: ExpressionBuilder<Tables, 'form_submissions'>) => {
+      const filters: Array<Expression<SqlBool>> = [];
+      if (query.formId !== undefined) filters.push(eb('form_id', '=', query.formId));
+      if (query.status !== undefined) filters.push(eb('status', '=', query.status));
+      if (query.email !== undefined) filters.push(eb('email', '=', query.email));
+      if (query.before !== undefined) filters.push(eb('created_at', '<', query.before));
+      return eb.and(filters);
+    };
+    const rows = await this.db.kysely
+      .selectFrom('form_submissions')
+      .selectAll()
       .where(where)
-      .orderBy(desc(formSubmissions.createdAt), asc(formSubmissions.id))
+      .orderBy(byText(this.db, 'created_at'), 'desc')
+      .orderBy(byText(this.db, 'id'), 'asc')
       .limit(query.limit ?? 50)
-      .offset(query.offset ?? 0);
-    const [counted] = await this.db.select({ total: count() }).from(formSubmissions).where(where);
-    return { items: rows.map(toSubmission), total: counted?.total ?? 0 };
+      .offset(query.offset ?? 0)
+      .execute();
+    const counted = await this.db.kysely
+      .selectFrom('form_submissions')
+      .select((eb) => eb.fn.countAll<number>().as('total'))
+      .where(where)
+      .executeTakeFirst();
+    return { items: rows.map(toSubmission), total: whole(counted?.total ?? 0) };
   }
 
   async counts(formId: string): Promise<Readonly<Record<SubmissionStatus, number>>> {
-    const rows = await this.db
-      .select({ status: formSubmissions.status, total: count() })
-      .from(formSubmissions)
-      .where(eq(formSubmissions.formId, formId))
-      .groupBy(formSubmissions.status);
+    const rows = await this.db.kysely
+      .selectFrom('form_submissions')
+      .select((eb) => ['status', eb.fn.countAll<number>().as('total')])
+      .where('form_id', '=', formId)
+      .groupBy('status')
+      .execute();
     const counts = { new: 0, handled: 0, spam: 0 };
-    for (const row of rows) counts[row.status] = row.total;
+    for (const row of rows) counts[row.status as SubmissionStatus] = whole(row.total);
     return counts;
   }
 
   async add(submission: Submission): Promise<Submission> {
-    const added = await this.db.insert(formSubmissions).values(toRow(submission)).onConflictDoNothing().returning({ id: formSubmissions.id });
-    if (added.length === 0) throw new ConflictError(`Submission "${submission.id}" already exists.`);
+    const added = await this.db.kysely
+      .insertInto('form_submissions')
+      .values(toRow(submission))
+      .onConflict((conflict) => conflict.doNothing())
+      .executeTakeFirst();
+    if (Number(added.numInsertedOrUpdatedRows ?? 0) === 0) throw new ConflictError(`Submission "${submission.id}" already exists.`);
     return submission;
   }
 
   async update(submission: Submission): Promise<void> {
-    await this.db.update(formSubmissions).set(toRow(submission)).where(eq(formSubmissions.id, submission.id));
+    const { id, ...changes } = toRow(submission);
+    await this.db.kysely.updateTable('form_submissions').set(changes).where('id', '=', id).execute();
   }
 
   async remove(ids: readonly string[]): Promise<void> {
     if (ids.length === 0) return;
-    await this.db.delete(formSubmissions).where(inArray(formSubmissions.id, [...ids]));
+    await this.db.kysely.deleteFrom('form_submissions').where('id', 'in', [...ids]).execute();
   }
 
   async removeOfForm(formId: string): Promise<void> {
-    await this.db.delete(formSubmissions).where(eq(formSubmissions.formId, formId));
+    await this.db.kysely.deleteFrom('form_submissions').where('form_id', '=', formId).execute();
   }
 }

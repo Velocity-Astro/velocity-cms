@@ -1,30 +1,38 @@
-import { eq } from 'drizzle-orm';
 import { ConflictError, type Pipeline, type PipelineStage, type PipelineStore } from '@velocity-astro/cms-core';
-import type { Db } from './database.js';
-import { siteSettings } from './tables.js';
+import { inTransaction, json, lockedFor, parsed, whole, type Db } from './dialect.js';
 
 const KEY = 'pipeline';
 
-export class SqlitePipelineStore implements PipelineStore {
+export class SqlPipelineStore implements PipelineStore {
   constructor(private readonly db: Db) {}
 
   async get(): Promise<Pipeline | null> {
-    const [row] = await this.db.select().from(siteSettings).where(eq(siteSettings.key, KEY)).limit(1);
+    const row = await this.db.kysely.selectFrom('site_settings').selectAll().where('key', '=', KEY).limit(1).executeTakeFirst();
     if (!row) return null;
+    const value = parsed<unknown>(row.value);
     // The first version kept the stages alone, as a list.
-    const kept = Array.isArray(row.value) ? { stages: row.value as PipelineStage[] } : (row.value as Omit<Pipeline, 'revision'>);
-    return { ...kept, revision: row.revision };
+    const kept = Array.isArray(value) ? { stages: value as PipelineStage[] } : (value as Omit<Pipeline, 'revision'>);
+    return { ...kept, revision: whole(row.revision) };
   }
 
   async save(pipeline: Pipeline, expectedRevision: number | null): Promise<Pipeline> {
+    const changed = 'The stages changed since they were read.';
     // The revision check and the write happen together or not at all.
-    await this.db.transaction(async (tx) => {
-      const [stored] = await tx.select({ revision: siteSettings.revision }).from(siteSettings).where(eq(siteSettings.key, KEY)).limit(1);
-      if ((stored?.revision ?? null) !== expectedRevision) throw new ConflictError('The stages changed since they were read.');
-      const { revision, ...kept } = pipeline;
-      const row = { key: KEY, revision, value: kept };
-      await tx.insert(siteSettings).values(row).onConflictDoUpdate({ target: siteSettings.key, set: { revision: row.revision, value: row.value } });
-    });
+    await inTransaction(
+      this.db,
+      async (tx) => {
+        const stored = await lockedFor(this.db, tx.selectFrom('site_settings').select('revision').where('key', '=', KEY).limit(1)).executeTakeFirst();
+        if ((stored === undefined ? null : whole(stored.revision)) !== expectedRevision) throw new ConflictError(changed);
+        const { revision, ...kept } = pipeline;
+        const value = json(kept);
+        await tx
+          .insertInto('site_settings')
+          .values({ key: KEY, revision, value })
+          .onConflict((conflict) => conflict.column('key').doUpdateSet({ revision, value }))
+          .execute();
+      },
+      changed,
+    );
     return pipeline;
   }
 }

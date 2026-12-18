@@ -1,7 +1,6 @@
 import type { AccessToken, ApiSession, MadeAccessToken, NewAccessToken, Tokens } from '@velocity-astro/cms-api';
 import { AccessControl, NotFoundError, TOKEN_ROLES, ValidationError, tokenPermissions, type Actor, type Role } from '@velocity-astro/cms-core';
-import { authToken, authUser, type Db } from '@velocity-astro/cms-db';
-import { and, desc, eq, gt } from 'drizzle-orm';
+import { flag, type Db } from '@velocity-astro/cms-db';
 
 /** What every token starts with, so a leaked one is easy to recognise and to search for. */
 export const TOKEN_PREFIX = 'vcms_';
@@ -47,13 +46,16 @@ export class AccessTokens implements Tokens {
 
   async listTokens(actor: Actor): Promise<AccessToken[]> {
     this.#access.require(actor, 'user:manage');
-    const rows = await this.#db
-      .select({ token: authToken, maker: authUser.name })
-      .from(authToken)
-      .leftJoin(authUser, eq(authToken.userId, authUser.id))
-      .where(gt(authToken.expiresAt, new Date()))
-      .orderBy(desc(authToken.createdAt));
-    return rows.map(({ token, maker }) => shown(token, maker));
+    const rows = await this.#db.kysely
+      .selectFrom('auth_token')
+      .leftJoin('auth_user', 'auth_user.id', 'auth_token.user_id')
+      .selectAll('auth_token')
+      .select('auth_user.name as maker')
+      .where('auth_token.expires_at', '>', Date.now())
+      .orderBy('auth_token.created_at', 'desc')
+      .orderBy('auth_token.id')
+      .execute();
+    return rows.map((row) => shown(row, row.maker));
   }
 
   /** Makes a token. The token itself is in the answer and nowhere else, ever: only its hash is kept. */
@@ -71,30 +73,31 @@ export class AccessTokens implements Tokens {
 
     const secret = newToken();
     const id = globalThis.crypto.randomUUID();
+    const now = Date.now();
     const row = {
       id,
       name,
       hash: await hashOf(secret),
       hint: secret.slice(-4),
       role: input.role,
-      canPublish: input.publish,
-      personalData: input.personalData,
+      can_publish: input.publish,
+      personal_data: input.personalData,
       // Made from the command line, a token belongs to nobody, and lasts until it ends or is taken away.
-      userId: actor.kind === 'user' ? actor.id : null,
-      expiresAt: new Date(Date.now() + input.days * DAY_MS),
-      lastUsedAt: null,
-      createdAt: new Date(),
+      user_id: actor.kind === 'user' ? actor.id : null,
+      expires_at: now + input.days * DAY_MS,
+      last_used_at: null,
+      created_at: now,
     };
-    await this.#db.insert(authToken).values(row);
-    const [maker] = row.userId ? await this.#db.select({ name: authUser.name }).from(authUser).where(eq(authUser.id, row.userId)).limit(1) : [];
+    await this.#db.kysely.insertInto('auth_token').values(row).execute();
+    const maker = row.user_id ? await this.#db.kysely.selectFrom('auth_user').select('name').where('id', '=', row.user_id).limit(1).executeTakeFirst() : undefined;
     return { token: shown(row, maker?.name ?? null), secret };
   }
 
   async revokeToken(actor: Actor, id: string): Promise<void> {
     this.#access.require(actor, 'user:manage');
     this.#access.requireReal(actor, 'taking access tokens away');
-    const removed = await this.#db.delete(authToken).where(eq(authToken.id, id)).returning({ id: authToken.id });
-    if (removed.length === 0) throw new NotFoundError('Access token', id);
+    const removed = await this.#db.kysely.deleteFrom('auth_token').where('id', '=', id).executeTakeFirst();
+    if (Number(removed.numDeletedRows) === 0) throw new NotFoundError('Access token', id);
   }
 
   /**
@@ -104,26 +107,44 @@ export class AccessTokens implements Tokens {
   async authenticate(request: Request): Promise<ApiSession | null> {
     const token = bearerToken(request);
     if (token === null) return null;
-    const [found] = await this.#db
-      .select({ token: authToken, makerRole: authUser.role })
-      .from(authToken)
-      .leftJoin(authUser, eq(authToken.userId, authUser.id))
-      .where(and(eq(authToken.hash, await hashOf(token)), gt(authToken.expiresAt, new Date())))
-      .limit(1);
-    if (!found) return null;
-    const { token: row, makerRole } = found;
+    const row = await this.#db.kysely
+      .selectFrom('auth_token')
+      .leftJoin('auth_user', 'auth_user.id', 'auth_token.user_id')
+      .selectAll('auth_token')
+      .select('auth_user.role as makerRole')
+      .where('auth_token.hash', '=', await hashOf(token))
+      .where('auth_token.expires_at', '>', Date.now())
+      .limit(1)
+      .executeTakeFirst();
+    if (!row) return null;
+    const { makerRole } = row;
     // A role this version does not know grants nothing. Nor does a token whose maker was made less than an owner.
     if (!isTokenRole(row.role)) return null;
-    if (row.userId !== null && makerRole !== 'owner') return null;
-    if (row.lastUsedAt === null || Date.now() - row.lastUsedAt.getTime() > USE_NOTED_EVERY_MS) {
-      await this.#db.update(authToken).set({ lastUsedAt: new Date() }).where(eq(authToken.id, row.id));
+    if (row.user_id !== null && makerRole !== 'owner') return null;
+    if (row.last_used_at === null || Date.now() - Number(row.last_used_at) > USE_NOTED_EVERY_MS) {
+      await this.#db.kysely.updateTable('auth_token').set({ last_used_at: Date.now() }).where('id', '=', row.id).execute();
     }
-    const permissions = tokenPermissions(row.role, { publish: row.canPublish, personalData: row.personalData });
+    const permissions = tokenPermissions(row.role, { publish: flag(row.can_publish), personalData: flag(row.personal_data) });
     return { user: { id: row.id, email: '', name: row.name }, actor: { kind: 'agent', id: row.id, role: row.role, permissions } };
   }
 }
 
-type Row = typeof authToken.$inferSelect;
+/** A token as kept: times in milliseconds, a yes or no as SQLite or Postgres keeps it. */
+interface Row {
+  readonly id: string;
+  readonly name: string;
+  readonly hash: string;
+  readonly hint: string;
+  readonly role: string;
+  readonly can_publish: boolean | number;
+  readonly personal_data: boolean | number;
+  readonly user_id: string | null;
+  readonly expires_at: number | string;
+  readonly last_used_at: number | string | null;
+  readonly created_at: number | string;
+}
+
+const iso = (ms: number | string): string => new Date(Number(ms)).toISOString();
 
 function shown(row: Row, maker: string | null): AccessToken {
   return {
@@ -131,11 +152,11 @@ function shown(row: Row, maker: string | null): AccessToken {
     name: row.name,
     hint: row.hint,
     role: isTokenRole(row.role) ? row.role : 'author',
-    publish: row.canPublish,
-    personalData: row.personalData,
-    expiresAt: row.expiresAt.toISOString(),
-    lastUsedAt: row.lastUsedAt?.toISOString() ?? null,
-    createdAt: row.createdAt.toISOString(),
+    publish: flag(row.can_publish),
+    personalData: flag(row.personal_data),
+    expiresAt: iso(row.expires_at),
+    lastUsedAt: row.last_used_at === null ? null : iso(row.last_used_at),
+    createdAt: iso(row.created_at),
     madeBy: maker,
   };
 }

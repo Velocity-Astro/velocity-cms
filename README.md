@@ -15,7 +15,7 @@ Run it in an Astro site with a server adapter. It installs the CMS, makes you th
 - **Edit on the page.** Pages are sections from your template. Type on the page, drag sections by name, swap pictures and links, and try the theme's colors and fonts before publishing.
 - **Forms and a CRM, built in.** Build a form in the editor and place it on a page. Everyone who writes in becomes a contact, on a pipeline board with deals and a forecast.
 - **Made for agents.** Paste the site's MCP address into Claude or ChatGPT, sign in and press Allow (OAuth). The agent builds pages from the template's own sections, and you see its changes arrive in your open editor as it saves.
-- **Host-neutral.** Node on a server, Vercel, or Cloudflare Workers (experimental, one command: `npx velocity-cms deploy cloudflare`), on SQLite, libSQL or D1. Nothing is tied to one cloud.
+- **Host-neutral.** Node on a server, Vercel, or Cloudflare Workers (experimental, one command: `npx velocity-cms deploy cloudflare`), on SQLite, libSQL, D1 or Postgres. Nothing is tied to one cloud.
 - **Yours.** MIT licensed, self-hosted, and the content is in a database you own.
 
 > **Open beta.** Versions are `0.x`: the plugin API and the template API may still change between releases, each change with a note on how to move. The packages are on npm as `@velocity-astro/cms-*`, with the `velocity-cms` command.
@@ -38,7 +38,7 @@ There is a demo for each [Velocity Premium](https://deployvelocity.com/premium) 
 | **Editor** | A home that says what is waiting, one bar at the top of every screen, search with Ctrl or Command and K, light and dark, and a layout that fits a phone. |
 | **AI agents** | Rules and skills for coding agents, installed into every site and kept to the CMS's version. A `check` command that names each rule a site breaks and how to fix it. An MCP server on every site that Claude and ChatGPT connect to by its address (OAuth), with tools that build pages from the template's own sections and skills that teach the job. Access tokens and content commands for scripts. |
 | **Site** | Live pages from a cache that a publish clears. Search and the sitemap follow. A fully static build is an option. |
-| **Hosting** | Astro 7, built and tested on 7.5. Node on a server and Vercel, with a SQLite file or a hosted libSQL database. Cloudflare Workers with D1 and R2 is experimental, set up and deployed with one command (`velocity-cms deploy cloudflare`). |
+| **Hosting** | Astro 7, built and tested on 7.5. Node on a server and Vercel, with a SQLite file, a hosted libSQL database or Postgres (Neon, Supabase, RDS or your own). Cloudflare Workers with D1 and R2 is experimental, set up and deployed with one command (`velocity-cms deploy cloudflare`). |
 
 ## A look around
 
@@ -68,7 +68,7 @@ npx velocity-cms init you@example.com "Your Name"
 
 `init` installs the CMS, writes a secret to `.env`, keeps it out of git, adds `velocityCms()` to the Astro config and makes you the owner. It prints a link that signs you in at `/admin`. It can be run again and changes nothing that is there. What a site then needs is what the starter has: a description of its content (`cms/model.mjs`), a route that draws pages, and a component for each kind of section. The [docs](https://docs.deployvelocity.com/cms/install/) walk through each, and [Converting a template](docs/converting-a-template.md) takes an existing Astro site there step by step, for a person or a coding agent.
 
-A deployed site needs `VELOCITY_CMS_SECRET` and its address (`site` in the Astro config, or `VELOCITY_CMS_ORIGIN`) on the host, and a database: a file on a machine that keeps its disk, or a hosted libSQL database (`VELOCITY_CMS_DATABASE_URL`, `VELOCITY_CMS_DATABASE_TOKEN`) anywhere else. Node on a server and Vercel are tried. Cloudflare Workers is experimental (below). Netlify is not tried yet.
+A deployed site needs `VELOCITY_CMS_SECRET` and its address (`site` in the Astro config, or `VELOCITY_CMS_ORIGIN`) on the host, and a database: a file on a machine that keeps its disk, or a hosted database anywhere else: libSQL (`VELOCITY_CMS_DATABASE_URL=libsql://…`, `VELOCITY_CMS_DATABASE_TOKEN`) or Postgres (`VELOCITY_CMS_DATABASE_URL=postgres://…`; the tables go in the schema `velocity_cms`, or the one `VELOCITY_CMS_DATABASE_SCHEMA` names). `npx velocity-cms load <address> --move` moves a whole site, people and settings included, from one database to another. Node on a server and Vercel are tried. Cloudflare Workers is experimental (below). Netlify is not tried yet.
 
 ## On Cloudflare Workers (experimental)
 
@@ -149,7 +149,7 @@ Open the link `init` printed once the site is running, then open Pages and chang
 
 ## Known limits
 
-- SQLite, libSQL and Cloudflare D1 only.
+- Postgres runs on a Node server and Vercel, not yet on Cloudflare Workers (use D1 there). MySQL is not supported.
 - On Cloudflare Workers it is experimental. It has run on a deployed Worker with D1, R2 and the Images binding: pages, the editor, publishing with Cloudflare's cache cleared, scheduled publishing, uploads and forms. Email, passkeys and plugins that send out have not been tried there.
 - The editor is in English. The site can be in any language.
 - The Mailchimp, Slack and HubSpot plugins pass their tests but have not run against the real services.
@@ -162,7 +162,7 @@ Open the link `init` printed once the site is running, then open Pages and chang
 | Package | What it owns |
 |---|---|
 | [`cms-core`](packages/cms-core) | The content model and every rule about it: types, fields, entries, forms, contacts, deals, plugins, permissions, events. Knows nothing about a database, Astro or HTTP. |
-| [`cms-db`](packages/cms-db) | SQLite and libSQL storage: tables, migrations, search. |
+| [`cms-db`](packages/cms-db) | Storage on SQLite, libSQL, D1 and Postgres: migrations, repositories, search. |
 | [`cms-api`](packages/cms-api) | The CMS over HTTP, on web-standard `Request` and `Response`. |
 | [`cms-auth`](packages/cms-auth) | Sign-in: email links and passkeys. |
 | [`cms-ui`](packages/cms-ui) | The editor's design system. |

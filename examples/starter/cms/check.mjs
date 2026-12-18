@@ -7,6 +7,9 @@
  *
  * With `--workers` (`npm run check:workers`) the same is asked of the site as a Cloudflare Worker:
  * built with the Cloudflare adapter, run in the Workers runtime by Wrangler, on a local D1 database.
+ *
+ * With `--postgres` (`npm run check:postgres`) the database is Postgres: the server that
+ * `VELOCITY_CMS_CHECK_POSTGRES_URL` names, in a schema of its own for this run.
  */
 import { execFileSync, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -22,10 +25,19 @@ const work = fs.mkdtempSync(path.join(os.tmpdir(), 'velocity-cms-starter-'));
 const port = 4391;
 const origin = `http://localhost:${port}`;
 const workers = process.argv.includes('--workers');
+const postgres = process.argv.includes('--postgres');
+if (postgres && !process.env.VELOCITY_CMS_CHECK_POSTGRES_URL) {
+  console.error('Name the Postgres server to check on: VELOCITY_CMS_CHECK_POSTGRES_URL=postgres://user:password@host:5432/database npm run check:postgres');
+  process.exit(1);
+}
 const secret = randomBytes(32).toString('base64url');
 // On Workers the database is the D1 binding of wrangler.jsonc and uploads go to its R2 bucket, both kept for this run in a folder of its own.
 const state = path.join(work, 'state');
-const database = workers ? { VELOCITY_CMS_DATABASE_URL: 'd1:DB', VELOCITY_CMS_R2_BUCKET: 'MEDIA', VELOCITY_CMS_WRANGLER_STATE: state, DEPLOY_TARGET: 'cloudflare' } : { VELOCITY_CMS_DATABASE_URL: `file:${path.join(work, 'data.db')}` };
+const database = workers
+  ? { VELOCITY_CMS_DATABASE_URL: 'd1:DB', VELOCITY_CMS_R2_BUCKET: 'MEDIA', VELOCITY_CMS_WRANGLER_STATE: state, DEPLOY_TARGET: 'cloudflare' }
+  : postgres
+    ? { VELOCITY_CMS_DATABASE_URL: process.env.VELOCITY_CMS_CHECK_POSTGRES_URL, VELOCITY_CMS_DATABASE_SCHEMA: `starter_check_${randomBytes(4).toString('hex')}`, VELOCITY_CMS_MEDIA_DIR: path.join(work, 'media') }
+    : { VELOCITY_CMS_DATABASE_URL: `file:${path.join(work, 'data.db')}` };
 const env = { ...process.env, ...database, VELOCITY_CMS_SECRET: secret, VELOCITY_CMS_ORIGIN: origin, SITE_URL: origin, PORT: String(port), HOST: '127.0.0.1' };
 /** A PNG of soft colours with some grain, as a photo saved as a PNG would be: heavy as it is, light as a WebP. */
 function photo(width, height) {
