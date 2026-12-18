@@ -670,6 +670,26 @@ export function EntryForm({ type, entry, onCreated, versions = [], onSwitch, onT
   /** A card in the form's column beside the page, where there is room for one field per row. */
   const narrowCard = (section: (typeof sections)[number]) => card({ ...section, aside: true });
 
+
+  // People with this entry open, and agents that just worked on it: said beside its state, so nobody is surprised by the other.
+  const listed = (those: readonly { readonly name: string }[]) => new Intl.ListFormat(locale, { type: 'conjunction' }).format(those.map((one) => one.name));
+  const people = others.filter((one) => one.kind === 'user' && one.name !== '');
+  const agents = others.filter((one) => one.kind === 'agent' && one.name !== '').map((one) => ({ name: whoIs(one) }));
+  // Where each of them is: at a field of the entry, or in a section of its page. Beside a page, a
+  // section says so on its own row and on the page; without one, the field that holds the sections does.
+  const hereAt = (pick: (where: ReturnType<typeof placeOf>) => string | undefined) => {
+    const byPlace = new Map<string, { name: string }[]>();
+    for (const one of people) {
+      const at = pick(placeOf(one.at));
+      if (at !== undefined) byPlace.set(at, [...(byPlace.get(at) ?? []), one]);
+    }
+    return Object.fromEntries([...byPlace].map(([at, those]) => [at, messages.editor.hereAt(listed(those), those.length)]));
+  };
+  const fieldCompany = {
+    labels: hereAt((where) => (where.section === undefined || !showsPage ? where.field : undefined)), // Coming from another field leaves the section behind; a section opened by the press that brought the focus here is kept.
+    onEnter: (field: string) => (place.current = place.current.field === undefined || place.current.field === field ? { ...place.current, field } : { field }),
+  };
+  const sectionCompany = hereAt((where) => where.section);
   // Beside the page: what is on it in one tab, and everything about the page itself in the other.
   const pageContent = (
     <>
@@ -709,26 +729,6 @@ export function EntryForm({ type, entry, onCreated, versions = [], onSwitch, onT
   const asideKeys = asideSections.flatMap((section) => section.fields.map((field) => field.key));
   const settingsProblems =
     (slugProblem !== null ? 1 : 0) + [...problems.keys()].filter((path) => asideKeys.some((key) => path === key || path.startsWith(`${key}.`))).length;
-
-  // People with this entry open, and agents that just worked on it: said beside its state, so nobody is surprised by the other.
-  const listed = (those: readonly { readonly name: string }[]) => new Intl.ListFormat(locale, { type: 'conjunction' }).format(those.map((one) => one.name));
-  const people = others.filter((one) => one.kind === 'user' && one.name !== '');
-  const agents = others.filter((one) => one.kind === 'agent' && one.name !== '').map((one) => ({ name: whoIs(one) }));
-  // Where each of them is: at a field of the entry, or in a section of its page. Beside a page, a
-  // section says so on its own row and on the page; without one, the field that holds the sections does.
-  const hereAt = (pick: (where: ReturnType<typeof placeOf>) => string | undefined) => {
-    const byPlace = new Map<string, { name: string }[]>();
-    for (const one of people) {
-      const at = pick(placeOf(one.at));
-      if (at !== undefined) byPlace.set(at, [...(byPlace.get(at) ?? []), one]);
-    }
-    return Object.fromEntries([...byPlace].map(([at, those]) => [at, messages.editor.hereAt(listed(those), those.length)]));
-  };
-  const fieldCompany = {
-    labels: hereAt((where) => (where.section === undefined || !showsPage ? where.field : undefined)), // Coming from another field leaves the section behind; a section opened by the press that brought the focus here is kept.
-    onEnter: (field: string) => (place.current = place.current.field === undefined || place.current.field === field ? { ...place.current, field } : { field }),
-  };
-  const sectionCompany = hereAt((where) => where.section);
   const heading = isSingle ? typeName : (title ?? (entry ? messages.contentList.untitled : messages.editor.newTitle));
   const status = (
     <>

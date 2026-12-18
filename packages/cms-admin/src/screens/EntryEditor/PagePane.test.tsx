@@ -56,7 +56,7 @@ it('sends what is typed to the page without saving it', async () => {
   const user = userEvent.setup();
   const { client } = renderApp('/content/pages/p1', site());
   await frame();
-  await user.click(await screen.findByRole('button', { name: /^Text/ }));
+  await user.click(await screen.findByRole('button', { name: /^How we work/ }));
   await user.type(screen.getByRole('textbox', { name: 'Words' }), 'Typed, not saved');
 
   const body = draft().data['f-body'] as { data: Record<string, unknown> }[];
@@ -215,7 +215,7 @@ it('saves the draft when the keys that save are pressed, in the form and on the 
   expect(await screen.findByText('Draft saved')).toBeTruthy();
   expect(((await client.getEntry('p1')).data['f-body'] as { data: Record<string, unknown> }[])[0]?.data['bf-hero-title']).toBe('Saved from the page');
 
-  await user.click(await screen.findByRole('button', { name: /^Text/ }));
+  await user.click(await screen.findByRole('button', { name: /^How we work/ }));
   await user.type(screen.getByRole('textbox', { name: 'Words' }), 'Saved from the form');
   await user.keyboard('{Control>}s{/Control}');
   await waitFor(async () => expect(((await client.getEntry('p1')).data['f-body'] as { data: Record<string, unknown> }[])[1]?.data['bf-text-body']).toBe('Saved from the form'));
