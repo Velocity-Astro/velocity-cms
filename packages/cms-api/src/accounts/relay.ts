@@ -133,6 +133,11 @@ export class AccountRelay {
       return page('Not a connection', '<h1>Something is missing from this connection</h1><p>Go back to your site and press Connect again.</p>', 400);
     }
     const { provider, client } = found;
+    // Only the scopes Velocity's plugins use: a link made by someone else asks for no more.
+    const scopes = [...new Set(scope.split(' ').filter(Boolean))];
+    if (scopes.some((one) => !provider.relayScopes.includes(one))) {
+      return page('Not a connection', '<h1>This connection asks for more than Velocity CMS uses</h1><p>Go back to your site and press Connect again. If someone sent you this link, close this page.</p>', 400);
+    }
     if (provider.client === 'public' && !/^[A-Za-z0-9_-]{43,128}$/.test(challenge)) return page('Not a connection', '<h1>Something is missing from this connection</h1><p>Go back to your site and press Connect again.</p>', 400);
 
     const verifier = provider.client === 'confidential' && provider.pkce ? randomToken(48) : undefined;
@@ -142,10 +147,7 @@ export class AccountRelay {
     authorize.searchParams.set('client_id', client.id);
     authorize.searchParams.set('redirect_uri', `${this.#origin}/callback`);
     authorize.searchParams.set('state', await sealWith(this.#options.secret, STATE, state));
-    if (provider.scopeSeparator !== 'none') {
-      const scopes = scope.split(' ').filter(Boolean);
-      if (scopes.length > 0) authorize.searchParams.set('scope', scopes.join(provider.scopeSeparator));
-    }
+    if (provider.scopeSeparator !== 'none' && scopes.length > 0) authorize.searchParams.set('scope', scopes.join(provider.scopeSeparator));
     const pkce = provider.client === 'public' ? challenge : verifier !== undefined ? await challengeOf(verifier) : undefined;
     if (pkce !== undefined) {
       authorize.searchParams.set('code_challenge', pkce);
@@ -163,7 +165,7 @@ export class AccountRelay {
       `<p class="eyebrow">Velocity CMS</p>
 <h1>Connect ${escape(provider.name)} to <span class="site">${escape(site)}</span>?</h1>
 <p>You will sign in at ${escape(provider.name)} and choose what to allow. The connection goes to <strong>${escape(site)}</strong> and nowhere else.</p>
-<p class="quiet">Only continue if you started this from your own site's editor.</p>
+<p class="quiet">Only continue if <strong>${escape(site)}</strong> is your own site and you pressed Connect in its editor just now. If someone sent you this link, press Cancel: whoever runs ${escape(site)} would be able to use your ${escape(provider.name)} account.</p>
 <div class="actions"><a class="go" href="${escape(authorize.toString())}">Continue to ${escape(provider.name)}</a><a class="back" href="${escape(cancel.toString())}">Cancel</a></div>`,
       200,
     );

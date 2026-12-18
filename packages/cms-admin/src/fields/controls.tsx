@@ -13,6 +13,7 @@ import { FieldEditor } from './FieldEditor.js';
 import { FieldGrid } from './FieldGrid.js';
 import { useControlFor } from './FieldSummary.js';
 import { LinkControl } from './LinkControl.js';
+import { usePageFocus } from './page-focus.js';
 import { RichTextControl } from './RichTextControl.js';
 import { SiteImagePicker } from './SiteImagePicker.js';
 
@@ -314,11 +315,55 @@ function ImageControl({ field, label, help, isLabelHidden = false, value, onChan
 }
 
 /** Several fields kept together as one value. Each is drawn by its own control, so groups nest. */
+/**
+ * A group inside a section, read in a few words for when it is closed: its words, the names of
+ * its choices and its colours, in the order of its fields. Nothing when none of them is set.
+ */
+function groupSummary(inner: readonly FieldDef[], values: Record<string, unknown>, controlFor: ControlFor, locale: string): string {
+  return inner
+    .flatMap((child) => {
+      const value = values[child.id];
+      if (value === undefined || value === null || value === '') return [];
+      const type = controlFor(child.type);
+      if (typeof value === 'boolean') return value ? [localized(child.label, locale)] : [];
+      if (typeof value === 'number') return [new Intl.NumberFormat(locale).format(value)];
+      if (typeof value !== 'string') return [];
+      if (type?.swatches !== undefined || type?.Summary === SelectSummary) return [choiceName(child, value, locale)];
+      if (type?.Summary === ColorSummary) return [value.toUpperCase()];
+      return type?.words !== undefined ? [value] : [];
+    })
+    .join(', ');
+}
+
 function GroupControl({ field, label, help, isLabelHidden = false, value, onChange, path, problem, problems }: FieldControlProps) {
+  const messages = useMessages();
+  const locale = useLocale();
+  const controlFor = useControlFor();
   const inner = Array.isArray(field.options['fields']) ? liveFields(field.options['fields'] as FieldDef[]) : [];
   const values = typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
+  // Inside a section of a page, the section is the frame: the group is a line with its name on it, not a box in a box.
+  const isInSection = usePageFocus()?.isInside === true;
+  const summary = groupSummary(inner, values, controlFor, locale);
+  // In a section, a group that is only how it looks, or whose words are already written, such as
+  // its buttons, closes to its name and what is set, so the section's own words stay in view.
+  // One whose words are still to write starts open, so a new section shows what to fill in.
+  const holdsWords = inner.some((child) => controlFor(child.type)?.words !== undefined);
+  const [isOpen, setOpen] = useState(() => holdsWords && summary === '');
+  const hasProblem = problem !== undefined || [...problems.keys()].some((key) => key.startsWith(`${path}.`));
   return (
-    <Fieldset legend={label} isLegendHidden={isLabelHidden} {...(help !== undefined && { description: help })}>
+    <Fieldset
+      legend={label}
+      isLegendHidden={isLabelHidden}
+      isFlat={isInSection}
+      {...(isInSection &&
+        !isLabelHidden && {
+          isCollapsible: true,
+          isOpen: isOpen || hasProblem,
+          onOpenChange: setOpen,
+          summary: summary === '' ? messages.editor.groupAsTemplate : summary,
+        })}
+      {...(help !== undefined && { description: help })}
+    >
       {problem !== undefined && (
         <Text size="sm" tone="danger">
           {problem}

@@ -1,6 +1,8 @@
 import { HOME_SLUG, isSlug, isSlugPath, type Cms, type ContentTypeDef, type PageHead, type PageInfo } from '@velocity-astro/cms-core';
 import { sharedConnection, SITE } from './connection.js';
+import { siteTypes } from './link.js';
 import { isPreview, withPreviewDraft } from './preview.js';
+import { once } from './request-memo.js';
 
 /** The language of the pages at a type's `urlPattern`. */
 const DEFAULT_LOCALE = 'en';
@@ -36,7 +38,8 @@ export async function pageAt(cms: Cms, types: readonly ContentTypeDef[], path: s
       const slug = pattern === undefined ? null : slugIn(pattern, path);
       if (slug === null) continue;
       const version = isPreview() ? 'working' : 'published';
-      const entry = await cms.content.findBySlug(SITE, { typeId: type.id, locale, slug, version });
+      // Each part of a page that asks which entry it is for (its head, its body, its form) finds it once.
+      const entry = await once(cms, `page:${type.id}:${locale}:${version}:${slug}`, () => cms.content.findBySlug(SITE, { typeId: type.id, locale, slug, version }));
       if (entry) return { type, locale, entry: cms.content.toPublic(type, withPreviewDraft(entry), version) };
     }
   }
@@ -58,7 +61,7 @@ export async function pageHead(page: DrawnPage, head: PageHead): Promise<PageHea
   try {
     const { cms } = await sharedConnection({});
     const path = page.url.pathname;
-    const found = await pageAt(cms, await cms.schema.list(), path);
+    const found = await pageAt(cms, await siteTypes(cms), path);
     const { locale = page.currentLocale ?? DEFAULT_LOCALE, ...entry } = found;
     return await cms.pages.run({ path, locale, ...entry }, head);
   } catch (error) {

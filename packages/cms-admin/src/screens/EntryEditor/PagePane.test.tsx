@@ -27,6 +27,20 @@ afterEach(() => {
   return act(() => dismissToasts());
 });
 
+it('keeps the page\'s own settings in a tab of their own, and brings the content back when a section is pressed on the page', async () => {
+  const user = userEvent.setup();
+  renderApp('/content/pages/p1', site());
+  await frame();
+  const tabs = within(await screen.findByRole('tablist', { name: 'Parts of the form' }));
+  expect(tabs.getByRole('tab', { name: 'Content' }).getAttribute('aria-selected')).toBe('true');
+  await user.click(tabs.getByRole('tab', { name: 'Page settings' }));
+  expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Slug' }).closest('[inert]')).toBeNull();
+  // The sections stay drawn behind the other tab, and come forward for a section pressed on the page.
+  await say({ source: 'velocity-cms', type: 'section', id: 's1' });
+  await waitFor(() => expect(tabs.getByRole('tab', { name: 'Content' }).getAttribute('aria-selected')).toBe('true'));
+  expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Slug' }).closest('[inert]')).toBeTruthy();
+});
+
 it('shows a page beside the form that builds it, asked for at its own address with a preview link', async () => {
   renderApp('/content/pages/p1', site());
   const pane = within(await screen.findByRole('region', { name: 'The page' }));
@@ -42,7 +56,7 @@ it('sends what is typed to the page without saving it', async () => {
   const user = userEvent.setup();
   const { client } = renderApp('/content/pages/p1', site());
   await frame();
-  await user.click(await screen.findByRole('button', { name: /^Text/ }));
+  await user.click(await screen.findByRole('button', { name: /^How we work/ }));
   await user.type(screen.getByRole('textbox', { name: 'Words' }), 'Typed, not saved');
 
   const body = draft().data['f-body'] as { data: Record<string, unknown> }[];
@@ -201,7 +215,7 @@ it('saves the draft when the keys that save are pressed, in the form and on the 
   expect(await screen.findByText('Draft saved')).toBeTruthy();
   expect(((await client.getEntry('p1')).data['f-body'] as { data: Record<string, unknown> }[])[0]?.data['bf-hero-title']).toBe('Saved from the page');
 
-  await user.click(await screen.findByRole('button', { name: /^Text/ }));
+  await user.click(await screen.findByRole('button', { name: /^How we work/ }));
   await user.type(screen.getByRole('textbox', { name: 'Words' }), 'Saved from the form');
   await user.keyboard('{Control>}s{/Control}');
   await waitFor(async () => expect(((await client.getEntry('p1')).data['f-body'] as { data: Record<string, unknown> }[])[1]?.data['bf-text-body']).toBe('Saved from the form'));
@@ -543,7 +557,7 @@ it('shows a section\'s background as swatches, in the form and on its bar on the
   await waitFor(() => expect((told()?.sections?.['s1']?.swatches as { chosen?: string }[])[0]?.chosen).toBe('secondary'));
 
   // The same choice in the form is a row of swatches, each by its name.
-  await user.click(await screen.findByRole('button', { name: /^Page opening/ }));
+  await user.click(await screen.findByRole('button', { name: /^Sell for more/ }));
   const background = within(screen.getByRole('radiogroup', { name: 'Background' }));
   expect(background.getByRole('radio', { name: 'Warm stone' }).getAttribute('aria-checked')).toBe('true');
   await user.click(background.getByRole('radio', { name: 'White' }));
@@ -774,7 +788,7 @@ it('opens an inner section pressed on the page, inside the section that holds it
   expect((await screen.findByRole<HTMLInputElement>('textbox', { name: 'Note' })).value).toBe('First note');
 });
 
-it('keeps the page it shows through a save: the frame stays, and is not asked for again over a new link to the same page', async () => {
+it('keeps the page it shows through a save: the frame stays, and no new link is asked for while the address is the same', async () => {
   const { client } = renderApp('/content/pages/p1', site());
   const page = await frame();
   await say({ source: 'velocity-cms', type: 'ready' });
@@ -782,9 +796,9 @@ it('keeps the page it shows through a save: the frame stays, and is not asked fo
   await say({ source: 'velocity-cms', type: 'words', id: 's1', field: 'title', words: 'Saved from the page' });
   await say({ source: 'velocity-cms', type: 'save' });
   expect(await screen.findByText('Draft saved')).toBeTruthy();
-  // The save brought a new link, and the page already shown is left alone.
-  await waitFor(() => expect(asked).toHaveBeenCalled());
+  // The save kept the page's address, so the link in use stays and the page already shown is left alone.
   await new Promise((done) => setTimeout(done, 700));
+  expect(asked).not.toHaveBeenCalled();
   expect(await frame()).toBe(page);
   expect(submit).toHaveBeenCalledOnce();
 });

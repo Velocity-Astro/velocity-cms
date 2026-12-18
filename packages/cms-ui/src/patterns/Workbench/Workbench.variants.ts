@@ -37,9 +37,11 @@ export const workbenchFormVariants = cva('flex min-w-0 flex-col gap-6', {
       whole: 'order-last max-w-full shrink-0 overflow-auto border-l border-border bg-card p-4',
     },
     isAway: { true: '', false: '' },
+    /** On a narrow screen, while the switch above shows the pane instead. */
+    isNarrowHidden: { true: 'max-xl:hidden', false: '' },
   },
   compoundVariants: [{ view: 'whole', isAway: true, class: 'hidden' }],
-  defaultVariants: { view: 'beside', isAway: false },
+  defaultVariants: { view: 'beside', isAway: false, isNarrowHidden: false },
 });
 
 /** How wide the form's panel is with the whole window, in the steps a person drags it through. */
@@ -93,9 +95,14 @@ export const workbenchPaneVariants = cva('min-w-0', {
     },
     /** While a panel is dragged wider or narrower, the page takes no pointer, so the drag is not lost over it. */
     isResizing: { true: 'pointer-events-none select-none', false: '' },
+    /** On a narrow screen, while the switch above shows the form instead. */
+    isNarrowHidden: { true: 'max-xl:hidden', false: '' },
   },
-  defaultVariants: { view: 'beside', isResizing: false },
+  defaultVariants: { view: 'beside', isResizing: false, isNarrowHidden: false },
 });
+
+/** The switch between the form and the pane, on a screen too narrow for both: gone once they fit side by side. */
+export const workbenchSwitchClass = 'mb-4 flex xl:hidden';
 
 /** Whole, the way around what is made, on the left: from `lg` up, where there is room for three columns. */
 export const workbenchOutlineClass = 'hidden shrink-0 flex-col overflow-auto border-r border-border bg-card p-3 lg:flex';

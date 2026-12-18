@@ -35,6 +35,9 @@ type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {};
 
+/** Below `xl`, one of the two at a time, with a switch above them. Make the window narrower to see it. */
+export const NarrowSwitch: Story = { args: { narrowSwitch: { label: 'Show', form: 'Form', pane: 'Page' } } };
+
 const bar = <Button variant="secondary">Back to the form</Button>;
 
 const outline = (

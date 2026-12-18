@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { AccessTokens, CmsAuth } from '@velocity-astro/cms-auth';
-import { loadDatabase, loadDatabaseFile, openDatabase } from '@velocity-astro/cms-db';
+import { loadDatabase, loadDatabaseFile, openDatabase, type LoadReport } from '@velocity-astro/cms-db';
 import { CmsError, NotFoundError, TOKEN_ROLES, type Actor, type ContentTypeDef, type Role } from '@velocity-astro/cms-core';
 import { installAgentFiles } from './agent-files.js';
 import { checkSite, formatCheck } from './check.js';
@@ -38,8 +38,10 @@ const USAGE = `Usage:
                                       deploy a change.
   velocity-cms load <file or address> Copy a database into the site's own, which must be empty: a template's
                                       cms/seed.db, or another database by its address (postgres://…, libsql://…,
-                                      file:…) to move a site from SQLite to Postgres or back. The one copied from
-                                      is only read. Add --cloudflare for the database deployed to Cloudflare.
+                                      file:…). The one copied from is only read. People, sign-in, what visitors
+                                      sent and the site's settings are left out unless you add --move, which
+                                      copies everything, to move a site from SQLite to Postgres or back.
+                                      Add --cloudflare for the database deployed to Cloudflare.
   velocity-cms check [--json]         Check the site against the CMS's rules: live pages, blocks, forms, setup.
   velocity-cms agents                 Bring .agents/cms.md and the cms-* skills up to date with this version.
 
@@ -374,16 +376,21 @@ async function cloudflareCommand(head: string, parsed: Parsed, dir: string, envi
       const connection = await connect({ url, ...databaseSettings(environment.env) });
       try {
         const told = (table: string, rows: number) => print(`${table}: ${rows}`);
+        const move = parsed.flags['move'] === true;
+        let report: LoadReport;
         if (fromAddress) {
           // Read as it is: the database copied from is never changed, not even brought up to date.
           const from = await openDatabase({ url: file, migrate: false, ...(environment.env.VELOCITY_CMS_LOAD_FROM_TOKEN && { authToken: environment.env.VELOCITY_CMS_LOAD_FROM_TOKEN }) });
           try {
-            await loadDatabase({ from: from.db, into: connection.db, onTable: told });
+            report = await loadDatabase({ from: from.db, into: connection.db, onTable: told, move });
           } finally {
             await from.close();
           }
         } else {
-          await loadDatabaseFile(path.resolve(dir, file), connection.db, told);
+          report = await loadDatabaseFile(path.resolve(dir, file), connection.db, told, { move });
+        }
+        if (report.left.length > 0) {
+          print(`Left out, since a starting database never brings these: ${report.left.map(({ name, rows }) => `${name} (${rows})`).join(', ')}. To move a whole site, people and settings included, load it into a new, empty database with --move.`);
         }
         print('Loaded.');
         return 0;

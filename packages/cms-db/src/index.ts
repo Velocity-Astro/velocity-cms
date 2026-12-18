@@ -29,5 +29,5 @@ export { SqlMediaRepository } from './media-repository.js';
 export { SqlPluginStore } from './plugin-store.js';
 export { SqlSchemaRepository } from './schema-repository.js';
 export { Fts5SearchIndex, PostgresSearchIndex, SqlSearchIndex } from './search-index.js';
-export { loadDatabase, loadDatabaseFile, type LoadOptions, type LoadReport } from './load.js';
+export { isKeptOut, loadDatabase, loadDatabaseFile, type LoadOptions, type LoadReport } from './load.js';
 export * from './aliases.js';

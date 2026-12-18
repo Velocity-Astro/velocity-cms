@@ -1,10 +1,11 @@
 import { createClient, type Client, type InValue } from '@libsql/client';
 import { afterAll, describe, expect, it } from 'vitest';
 import { ConflictError, type ContentTypeDef } from '@velocity-astro/cms-core';
+import { sql } from 'kysely';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { d1Client, loadDatabase, openDatabase, SqlContactRepository, SqlDealRepository, SqlEntryRepository, SqlLikeStore, SqlPluginStore, SqlSchemaRepository, SqlSearchIndex, SqlSettingsStore, type D1Binding, type D1Statement, type Database, type Db } from './index.js';
+import { d1Client, isKeptOut, loadDatabase, openDatabase, SqlContactRepository, SqlDealRepository, SqlEntryRepository, SqlLikeStore, SqlPluginStore, SqlSchemaRepository, SqlSearchIndex, SqlSettingsStore, type D1Binding, type D1Statement, type Database, type Db } from './index.js';
 import { pglite, POSTGRES_URL, realPostgres, type TestDatabase } from './testing.js';
 
 /** D1's rules that matter here: no transaction held open, a batch all or none, and no SQL over 100 KB. */
@@ -87,6 +88,31 @@ describe('loading a starting database', () => {
     expect(await new SqlSchemaRepository(into.db).list()).toHaveLength(1);
   });
 
+  it("leaves out people, sign-in, what visitors sent and the site's own settings, and says so", async () => {
+    const from = await seed();
+    await sql`INSERT INTO auth_user (id, name, email, email_verified, role, created_at, updated_at) VALUES (${'u1'}, ${'Template author'}, ${'author@example.com'}, 1, ${'owner'}, 0, 0)`.execute(from.kysely);
+    await sql`INSERT INTO site_settings (key, value, revision) VALUES (${'email'}, ${'{}'}, 1)`.execute(from.kysely);
+    const into = await open(':memory:', createClient({ url: ':memory:' }));
+    const report = await loadDatabase({ from, into: into.db });
+    expect([...report.left].sort((a, b) => a.name.localeCompare(b.name))).toEqual([
+      { name: 'auth_user', rows: 1 },
+      { name: 'site_settings', rows: 1 },
+    ]);
+    expect(report.tables.some((table) => isKeptOut(table.name))).toBe(false);
+    const people = await into.db.kysely.selectFrom('auth_user').select((eb) => eb.fn.countAll<number>().as('n')).executeTakeFirst();
+    expect(Number(people?.n)).toBe(0);
+    expect(await new SqlSchemaRepository(into.db).list()).toHaveLength(1);
+  });
+
+  it('copies people and settings too when a whole site moves', async () => {
+    const from = await seed();
+    await sql`INSERT INTO auth_user (id, name, email, email_verified, role, created_at, updated_at) VALUES (${'u1'}, ${'Owner'}, ${'owner@example.com'}, 1, ${'owner'}, 0, 0)`.execute(from.kysely);
+    const into = await open(':memory:', createClient({ url: ':memory:' }));
+    const report = await loadDatabase({ from, into: into.db, move: true });
+    expect(report.left).toEqual([]);
+    expect(report.tables.find((table) => table.name === 'auth_user')?.rows).toBe(1);
+  });
+
   it('refuses a database that already holds content, and changes nothing in it', async () => {
     const from = await seed();
     const into = await open(':memory:', createClient({ url: ':memory:' }));
@@ -137,13 +163,13 @@ for (const postgres of postgresKinds) {
       expect(before.search).toEqual([['/blog/hello/', 'Héllo wörld']]);
 
       const onPostgres = await postgres.fresh();
-      const there = await loadDatabase({ from, into: onPostgres });
+      const there = await loadDatabase({ from, into: onPostgres, move: true });
       expect(there.tables.find((table) => table.name === 'auth_user')?.rows).toBe(1);
       const held = await holdings(onPostgres);
       expect({ ...held, people: flags(held.people) }).toEqual({ ...before, people: flags(before.people) });
 
       const back = await open(':memory:', createClient({ url: ':memory:' }));
-      await loadDatabase({ from: onPostgres, into: back.db });
+      await loadDatabase({ from: onPostgres, into: back.db, move: true });
       const returned = await holdings(back.db);
       expect(returned).toEqual(before);
     });

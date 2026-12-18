@@ -24,6 +24,12 @@ export interface OAuthProvider {
   readonly scopeSeparator: ' ' | ',' | 'none';
   /** Scopes every connection asks for, such as the one that names the account. */
   readonly baseScopes: readonly string[];
+  /**
+   * Every scope the relay will ask the service for, `baseScopes` included. A connection that asks
+   * for any other is refused, so a link someone else made can ask an owner for no more than
+   * Velocity's own plugins use. A plugin that needs a new scope adds it here.
+   */
+  readonly relayScopes: readonly string[];
   /** More of the sign-in address, as the service needs it. */
   readonly authorizeParams?: Readonly<Record<string, string>>;
   /** How the relay hands the app's secret to the token address. */
@@ -44,6 +50,7 @@ export const OAUTH_PROVIDERS: Readonly<Record<AccountProvider, OAuthProvider>> =
     pkce: true,
     scopeSeparator: ' ',
     baseScopes: ['organizations:read'],
+    relayScopes: ['organizations:read', 'webhooks:read', 'webhooks:write', 'orders:read'],
     // One organization, chosen on Polar's own screen: the token reaches that one and no other.
     authorizeParams: { sub_type: 'organization' },
     identity: { path: '/v1/organizations/', id: 'items.0.id', name: 'items.0.name' },
@@ -59,6 +66,7 @@ export const OAUTH_PROVIDERS: Readonly<Record<AccountProvider, OAuthProvider>> =
     // A Stripe App names its permissions in its manifest, not in the sign-in.
     scopeSeparator: 'none',
     baseScopes: [],
+    relayScopes: [],
     secretIn: 'basic',
     identity: { path: '/v1/account', id: 'id', name: 'settings.dashboard.display_name' },
   },
@@ -73,8 +81,10 @@ export const OAUTH_PROVIDERS: Readonly<Record<AccountProvider, OAuthProvider>> =
     pkce: true,
     scopeSeparator: ' ',
     baseScopes: ['openid', 'email'],
-    // A renewing token every time: the site reads reports long after the owner has gone.
-    authorizeParams: { access_type: 'offline', prompt: 'consent', include_granted_scopes: 'true' },
+    relayScopes: ['openid', 'email', 'https://www.googleapis.com/auth/analytics.readonly', 'https://www.googleapis.com/auth/webmasters.readonly'],
+    // A renewing token every time: the site reads reports long after the owner has gone. Only the
+    // scopes asked for now: what the owner allowed Velocity's app before is never folded in.
+    authorizeParams: { access_type: 'offline', prompt: 'consent' },
     secretIn: 'body',
     identity: { host: 'https://openidconnect.googleapis.com', path: '/v1/userinfo', id: 'sub', name: 'email' },
   },
@@ -88,6 +98,7 @@ export const OAUTH_PROVIDERS: Readonly<Record<AccountProvider, OAuthProvider>> =
     pkce: false,
     scopeSeparator: ',',
     baseScopes: [],
+    relayScopes: ['incoming-webhook'],
     secretIn: 'body',
     identity: { fromToken: { id: 'team.id', name: 'team.name' } },
   },
@@ -101,6 +112,7 @@ export const OAUTH_PROVIDERS: Readonly<Record<AccountProvider, OAuthProvider>> =
     pkce: false,
     scopeSeparator: 'none',
     baseScopes: [],
+    relayScopes: [],
     secretIn: 'body',
     identity: { path: '/oauth2/metadata', id: 'user_id', name: 'accountname' },
   },
@@ -114,6 +126,7 @@ export const OAUTH_PROVIDERS: Readonly<Record<AccountProvider, OAuthProvider>> =
     pkce: false,
     scopeSeparator: ' ',
     baseScopes: ['oauth'],
+    relayScopes: ['oauth', 'crm.objects.contacts.read', 'crm.objects.contacts.write'],
     secretIn: 'body',
     identity: { path: '/account-info/v3/details', id: 'portalId', name: 'uiDomain' },
   },

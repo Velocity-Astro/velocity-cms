@@ -1,1 +1,1 @@
-export { Workbench, type WorkbenchProps, type WorkbenchSizes } from './Workbench.js';
+export { Workbench, type WorkbenchNarrowShows, type WorkbenchProps, type WorkbenchSizes } from './Workbench.js';

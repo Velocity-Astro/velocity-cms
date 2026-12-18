@@ -363,9 +363,9 @@ it('switches to the entry\'s other language', async () => {
   const spanish = { ...first, id: 'e-es', locale: 'es', slug: 'paseo-del-lago', data: { ...first.data, 'f-title': 'Paseo del Lago 6214' } };
   renderApp(`/content/listings/${first.id}`, { ...signedIn(), entries: [first, spanish, ...rest] });
 
-  // The language it is in names the button, which opens the others.
+  // The language it is in names the button, which opens the others. It shows once they are found.
   await screen.findByRole('heading', { level: 1, name: '6214 Lakeshore Drive' });
-  await user.click(saveBar().getByRole('button', { name: 'English' }));
+  await user.click(await saveBar().findByRole('button', { name: 'English' }));
   await user.click(await screen.findByRole('menuitem', { name: 'Edit in Spanish' }));
   expect(await screen.findByRole('heading', { level: 1, name: 'Paseo del Lago 6214' })).toBeTruthy();
   expect((await field('Slug')).value).toBe('paseo-del-lago');

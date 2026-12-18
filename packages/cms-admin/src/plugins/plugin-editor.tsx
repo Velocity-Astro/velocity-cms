@@ -43,6 +43,23 @@ export interface PluginEntryPanelProps {
   readonly entry: Entry | null;
   /** What is in the form now, by field id, saved or not. */
   readonly data: EntryData;
+  /**
+   * Tells the form what the panel holds that is the page's too, so it is saved with the page and
+   * not with a button of the panel's own. Call it again whenever that changes. Left out by an
+   * editor older than this: the panel then saves with a button of its own.
+   */
+  readonly onState?: (state: PluginEntryPanelState) => void;
+}
+
+/** What a panel on an entry tells the form it is on. */
+export interface PluginEntryPanelState {
+  /**
+   * Saves what was typed in the panel and is not saved yet. Left out when nothing waits. The form
+   * calls it when the page is saved, after the page; it rejects when it could not save.
+   */
+  readonly save?: () => Promise<void>;
+  /** How many things in the panel are to fix, said on the tab the panel is on. */
+  readonly problems?: number;
 }
 
 /** A card of a plugin's own beside an entry's fields. */

@@ -1,6 +1,6 @@
 {
   "name": "@velocity-astro/cms-db",
-  "version": "0.1.0-beta.42",
+  "version": "0.1.0-beta.43",
   "description": "Storage for Velocity CMS on SQLite, libSQL, Cloudflare D1 and Postgres: migrations and the repositories cms-core asks for, on Kysely.",
   "type": "module",
   "license": "MIT",

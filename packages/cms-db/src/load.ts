@@ -9,6 +9,12 @@ import { SqlSearchIndex } from './search-index.js';
 /** What `loadDatabase` copied, table by table. */
 export interface LoadReport {
   readonly tables: ReadonlyArray<{ readonly name: string; readonly rows: number }>;
+  /**
+   * Tables of the starting database that held rows and were not copied, because they hold people,
+   * what visitors sent or a site's own settings (`isKeptOut`). Empty for a clean starting database,
+   * and always empty with `move`.
+   */
+  readonly left: ReadonlyArray<{ readonly name: string; readonly rows: number }>;
 }
 
 export interface LoadOptions {
@@ -18,6 +24,12 @@ export interface LoadOptions {
   readonly into: Db;
   /** Told each table as it is copied. */
   readonly onTable?: (name: string, rows: number) => void;
+  /**
+   * Copy every table, people, sign-in, what visitors sent and settings included: for a site moving
+   * to another database. Leave it off for a starting database (a template's `cms/seed.db`), whose
+   * people and settings are never brought (`isKeptOut`).
+   */
+  readonly move?: boolean;
 }
 
 /** The tables the migrators keep for themselves: the target already has its own. */
@@ -25,6 +37,25 @@ const OWN = new Set(['__drizzle_migrations', 'velocity_cms_migrations']);
 
 /** Search is copied through the target's own index, which makes what Postgres searches by. */
 const SEARCH = 'search_documents';
+
+/**
+ * Tables that belong to one site and never to a starting database: what visitors sent, the people
+ * a site keeps in touch with, its own settings and keys, plugins' settings and secrets, and likes.
+ * Copied, a person in a template's database would be an owner of every site made from it.
+ */
+const SITE_OWN = new Set([
+  'form_submissions',
+  'contacts',
+  'contact_notes',
+  'deals',
+  'entry_like',
+  'entry_presence',
+  'plugin_data',
+  'site_settings',
+]);
+
+/** Whether a table is left out of a copy: everyone who signs in, and how (`auth_*`), and `SITE_OWN`. */
+export const isKeptOut = (table: string): boolean => table.startsWith('auth_') || SITE_OWN.has(table);
 
 /**
  * Rows sent together. A batch is kept whole or not at all, and is kept small enough for a D1
@@ -145,9 +176,12 @@ async function isEmpty(into: Db, tables: Map<string, Table>): Promise<boolean> {
 }
 
 /**
- * Copies a whole database into the site's own, which must hold no content yet: how a template's
- * starting content (`cms/seed.db`) becomes a site's, and how a site moves from one database to
- * another, on any database the CMS runs on (SQLite, libSQL, D1 and Postgres, either way).
+ * Copies a database into the site's own, which must hold no content yet: how a template's
+ * starting content (`cms/seed.db`) becomes a site's, and, with `move`, how a site moves from one
+ * database to another, on any database the CMS runs on (SQLite, libSQL, D1 and Postgres, either way).
+ * Without `move`, people, sign-in, what visitors sent and a site's own settings are never copied
+ * (`isKeptOut`): a person in a template's database would otherwise be an owner of every site made
+ * from it. With `move`, every table is copied, since the site is the same one.
  *
  * It copies rows, never the file, so it works where there is no file to copy (D1, a hosted
  * database). Every value is sent as a bound value, so no statement is larger than its SQL, which D1
@@ -155,12 +189,21 @@ async function isEmpty(into: Db, tables: Map<string, Table>): Promise<boolean> {
  * default. Search is copied through the site's own index. The site's own migrations are left as
  * they are, since `openDatabase` already ran them.
  */
-export async function loadDatabase({ from, into, onTable }: LoadOptions): Promise<LoadReport> {
+export async function loadDatabase({ from, into, onTable, move }: LoadOptions): Promise<LoadReport> {
   const target = await tablesOf(into);
   if (!(await isEmpty(into, target))) {
     throw new ConflictError('The site\'s database already holds content or people, so nothing was loaded into it. Load into a new, empty database: on Cloudflare, make a new D1 database and bind it in place of this one.');
   }
-  const source = [...(await tablesOf(from)).values()].filter((table) => target.has(table.name));
+  const all = [...(await tablesOf(from)).values()];
+  const left: Array<{ name: string; rows: number }> = [];
+  if (!move) {
+    for (const table of all.filter((one) => isKeptOut(one.name))) {
+      const { rows } = await sql<{ n: number | string }>`SELECT count(*) AS n FROM ${tableIn(from, table.name)}`.execute(from.kysely);
+      const held = Number(rows[0]?.n ?? 0);
+      if (held > 0) left.push({ name: table.name, rows: held });
+    }
+  }
+  const source = all.filter((table) => target.has(table.name) && (move === true || !isKeptOut(table.name)));
   const report: Array<{ name: string; rows: number }> = [];
   for (const table of inOrder(source)) {
     const theirs = new Map((target.get(table.name)?.columns ?? []).map((column) => [column.name, column]));
@@ -173,7 +216,7 @@ export async function loadDatabase({ from, into, onTable }: LoadOptions): Promis
     report.push({ name: table.name, rows: rows.length });
     onTable?.(table.name, rows.length);
   }
-  return { tables: report };
+  return { tables: report, left };
 }
 
 async function copyRows(into: Db, table: string, columns: readonly Column[], rows: readonly Row[]): Promise<void> {
@@ -218,11 +261,11 @@ async function copySearch(into: Db, rows: readonly Row[]): Promise<void> {
 }
 
 /** `loadDatabase` from a SQLite file on this computer, such as a template's `cms/seed.db`. */
-export async function loadDatabaseFile(file: string, into: Db, onTable?: (name: string, rows: number) => void): Promise<LoadReport> {
+export async function loadDatabaseFile(file: string, into: Db, onTable?: (name: string, rows: number) => void, options: { readonly move?: boolean } = {}): Promise<LoadReport> {
   const client = createClient({ url: `file:${file}` });
   const from = new Kysely<Tables>({ dialect: new LibsqlDialect(client) });
   try {
-    return await loadDatabase({ from: { kysely: from, dialect: 'sqlite' }, into, ...(onTable && { onTable }) });
+    return await loadDatabase({ from: { kysely: from, dialect: 'sqlite' }, into, ...(onTable && { onTable }), ...(options.move !== undefined && { move: options.move }) });
   } finally {
     client.close();
   }

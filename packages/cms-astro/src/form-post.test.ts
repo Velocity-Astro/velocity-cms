@@ -1,7 +1,7 @@
 import { createCms, definePlugin, type Actor, type Cms } from '@velocity-astro/cms-core';
 import { FakeClock, InMemoryEntryRepository, InMemorySchemaRepository, SequentialIds } from '@velocity-astro/cms-core/testing';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { FORM_ABOUT_FIELD, FORM_LOCALE_FIELD, FORM_PAGE_FIELD, FORM_TOKEN_FIELD, FORM_TRAP_FIELD, FormPosts, MAX_FORM_POST_BYTES, MemoryRateLimiter, aboutMark, type FormPostsOptions, type SubmissionNotice } from './form-post.js';
+import { FORM_ABOUT_FIELD, FORM_LOCALE_FIELD, FORM_PAGE_FIELD, FORM_TOKEN_FIELD, FORM_TRAP_FIELD, FormPosts, MAX_FORM_POST_BYTES, MemoryRateLimiter, aboutMark, limitedAddress, type FormPostsOptions, type SubmissionNotice } from './form-post.js';
 import { ResendMailer } from './resend-mailer.js';
 
 const owner: Actor = { kind: 'user', id: 'maya', role: 'owner' };
@@ -222,6 +222,22 @@ describe('what keeps a form from being abused', () => {
     expect((await taker.handle(plain(await filled(taker)), 'contact', '203.0.113.10')).status).toBe(200);
     now += 60_000;
     expect((await taker.handle(plain(await filled(taker)), 'contact', '203.0.113.9')).status).toBe(200);
+  });
+
+  it('counts an IPv6 address with the rest of its block, and an IPv4 address written as IPv6 as itself', async () => {
+    expect(limitedAddress('2001:db8:1:2:aaaa:bbbb:cccc:dddd')).toBe('2001:db8:1:2::/64');
+    expect(limitedAddress('2001:db8:1:2::9')).toBe('2001:db8:1:2::/64');
+    expect(limitedAddress('[2001:DB8::1]')).toBe('2001:db8:0:0::/64');
+    expect(limitedAddress('fe80::1%eth0')).toBe('fe80:0:0:0::/64');
+    expect(limitedAddress('::ffff:203.0.113.9')).toBe('203.0.113.9');
+    expect(limitedAddress('203.0.113.9')).toBe('203.0.113.9');
+    const taker = posts({ limiter: new MemoryRateLimiter(2, 60_000, () => now) });
+    const statuses: number[] = [];
+    for (const address of ['2001:db8:1:2::1', '2001:db8:1:2::2', '2001:db8:1:2::3']) {
+      statuses.push((await taker.handle(plain(await filled(taker)), 'contact', address)).status);
+    }
+    expect(statuses).toEqual([200, 200, 429]);
+    expect((await taker.handle(plain(await filled(taker)), 'contact', '2001:db8:1:3::1')).status).toBe(200);
   });
 
   it('takes as many as the limit says at that moment, when one is given with the post', async () => {

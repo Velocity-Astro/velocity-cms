@@ -7,4 +7,5 @@ export const tabClass = [
   'data-focus-visible:rounded-sm data-focus-visible:ring-2 data-focus-visible:ring-ring',
   'data-disabled:text-foreground-subtle',
 ].join(' ');
-export const tabPanelClass = 'outline-none data-focus-visible:rounded-sm data-focus-visible:ring-2 data-focus-visible:ring-ring';
+/** A panel kept while another tab shows (`keepsPanels`) is out of reach, and not shown either. */
+export const tabPanelClass = 'outline-none data-inert:hidden data-focus-visible:rounded-sm data-focus-visible:ring-2 data-focus-visible:ring-ring';

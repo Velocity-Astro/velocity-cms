@@ -33,6 +33,17 @@ it('changes tab with the arrow keys', async () => {
   expect(screen.getByRole('tab', { name: 'SEO' }).getAttribute('aria-selected')).toBe('true');
 });
 
+it('keeps a tab it is asked to keep drawn while another shows, hidden', async () => {
+  const user = userEvent.setup();
+  render(<Tabs label="Listing sections" tabs={tabs} keepsPanels />);
+  await user.click(screen.getByRole('tab', { name: 'SEO' }));
+  expect(screen.getByText('Search results').closest('[inert]')).toBeNull();
+  const kept = screen.getByText('The fields');
+  expect(kept.closest('[inert]')).toBeTruthy();
+  await user.click(screen.getByRole('tab', { name: 'Content' }));
+  expect(screen.getByText('The fields')).toBe(kept);
+});
+
 it('has no accessibility violations', async () => {
   const { container } = render(<Tabs label="Listing sections" tabs={tabs} />);
   await expectAccessible(container);

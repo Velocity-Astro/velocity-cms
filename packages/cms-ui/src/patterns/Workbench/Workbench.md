@@ -19,6 +19,11 @@ From `xl` up the two sit side by side and the pane stays under the bar at the to
 as tall as the room there is. Below `xl` the pane follows the form. The form comes first in the
 page, so the keyboard and screen readers reach it first; the pane is a named region.
 
+With `narrowSwitch`, below `xl` a switch above the two shows one at a time, the form first, so a
+phone is one column with the pane a tap away instead of far below. Both stay drawn while the other
+shows. `narrowShows` and `onNarrowShowsChange` let the owner keep the choice, for instance to show
+the form again when something on the pane is pressed.
+
 ## The whole window
 
 `view="whole"` gives the two the whole window, over the editor's frame: `bar` across the top (a

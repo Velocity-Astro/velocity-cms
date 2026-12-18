@@ -93,6 +93,11 @@ Rules:
   address to paste into another service, how the setup stands), so setup stays off its screens;
   `links.settings()` opens that window and `links.contact(id)` a contact.
 - A plugin's failure never stops a save or a publish; don't catch and hide errors to "help".
+- An `entryPanel` whose fields belong to the page calls `onState({ save, problems })` when it is
+  given one: the page's Save button then saves it, and `problems` shows on the tab it is on. Keep
+  a button of its own for when `onState` is left out. What it saves should wait with the page's
+  draft and reach the site on `entry.published`, as the SEO plugin's search settings do, so that
+  Save draft never changes the live page.
 - To change a page's head, use `pages.head` rules and call `pages.changed()`; nothing else of a
   page is a plugin's.
 - An editor part (`editor`) is one prebuilt module that builds only from the parts it is handed.
