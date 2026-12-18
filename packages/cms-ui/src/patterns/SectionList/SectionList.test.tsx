@@ -131,8 +131,108 @@ it('moves a section up the same way', async () => {
   expect(onMove).toHaveBeenCalledWith(2, 0);
 });
 
+const steps = { previous: 'Previous', next: 'Next', back: 'All sections', jump: 'Jump to', position: (position: number, total: number) => `${position} of ${total}` };
+/** The step buttons at the foot of the open section; its heading has the same two. */
+const foot = (name: string) => screen.getAllByRole('button', { name }).at(-1) as HTMLElement;
+
+it('names where an open section is in its heading, and ends it with the way to the one before or after, by pointer and by keyboard', async () => {
+  const user = userEvent.setup();
+  const all = props({ openIds: ['b'], stepLabels: steps });
+  render(<SectionList {...all} />);
+  expect(screen.getByRole('button', { name: 'Questions2 of 3' }).getAttribute('aria-expanded')).toBe('true');
+  await user.click(foot('Next'));
+  expect(all.onOpenChange).toHaveBeenCalledWith('c', true);
+  foot('Previous').focus();
+  await user.keyboard('{Enter}');
+  expect(all.onOpenChange).toHaveBeenCalledWith('a', true);
+  // The heading has them too, so the way on is in view from the top of a long section.
+  expect(screen.getAllByRole('button', { name: 'Next' })).toHaveLength(2);
+});
+
+it('has no way before the first section or after the last, and none without its words', () => {
+  const { rerender } = render(<SectionList {...props({ openIds: ['a'], stepLabels: steps })} />);
+  expect(screen.getAllByRole('button', { name: 'Previous' }).every((button) => (button as HTMLButtonElement).disabled)).toBe(true);
+  expect(foot('Next')).toHaveProperty('disabled', false);
+  rerender(<SectionList {...props({ openIds: ['c'], stepLabels: steps })} />);
+  expect(screen.getAllByRole('button', { name: 'Next' }).every((button) => (button as HTMLButtonElement).disabled)).toBe(true);
+  rerender(<SectionList {...props({ openIds: ['c'] })} />);
+  expect(screen.queryByRole('button', { name: 'Next' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Jump to' })).toBeNull();
+});
+
+it('puts the keyboard on the heading of the section stepped to', async () => {
+  const user = userEvent.setup();
+  const all = props({ openIds: ['a'], stepLabels: steps });
+  const { rerender } = render(<SectionList {...all} />);
+  await user.click(foot('Next'));
+  // The list is given the section it asked for as the one open.
+  rerender(<SectionList {...all} openIds={['b']} />);
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Questions2 of 3' }));
+});
+
+it('goes to the next section with J and back with K, but not while something is typed in', async () => {
+  const user = userEvent.setup();
+  const all = props({ openIds: ['b'], stepLabels: steps, items: props().items.map((item) => (item.id === 'b' ? { ...item, content: <input aria-label="Question" /> } : item)) });
+  render(<SectionList {...all} />);
+  screen.getByRole('button', { name: 'Questions2 of 3' }).focus();
+  await user.keyboard('j');
+  expect(all.onOpenChange).toHaveBeenLastCalledWith('c', true);
+  await user.keyboard('k');
+  expect(all.onOpenChange).toHaveBeenLastCalledWith('a', true);
+  vi.mocked(all.onOpenChange).mockClear();
+  await user.type(screen.getByRole('textbox', { name: 'Question' }), 'jk');
+  expect(all.onOpenChange).not.toHaveBeenCalled();
+});
+
+it('opens any section by its name from Jump to', async () => {
+  const user = userEvent.setup();
+  const all = props({ stepLabels: steps });
+  render(<SectionList {...all} />);
+  await user.click(screen.getByRole('button', { name: 'Jump to' }));
+  await user.click(screen.getByRole('menuitem', { name: 'Call to action' }));
+  expect(all.onOpenChange).toHaveBeenCalledWith('c', true);
+});
+
+it('closes an open section back to all of them, and keeps the keyboard on its heading', async () => {
+  const user = userEvent.setup();
+  const all = props({ openIds: ['b'], stepLabels: steps });
+  render(<SectionList {...all} />);
+  await user.click(screen.getByRole('button', { name: 'All sections' }));
+  expect(all.onOpenChange).toHaveBeenCalledWith('b', false);
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Questions2 of 3' }));
+});
+
+it('adds a section between two others from the + between them, and at the end from its button', async () => {
+  const user = userEvent.setup();
+  const all = props({ insertLabel: (position) => `Add a section after section ${position}` });
+  render(<SectionList {...all} />);
+  await user.click(screen.getByRole('button', { name: 'Add a section after section 1' }));
+  expect(all.onAdd).toHaveBeenCalledWith(1);
+  // None after the last: "Add section" is there.
+  expect(screen.queryByRole('button', { name: 'Add a section after section 3' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Add section' }));
+  expect(all.onAdd).toHaveBeenLastCalledWith();
+});
+
+it('moves a section from its menu when the moves are given words for it, with no arrows on the row', async () => {
+  const user = userEvent.setup();
+  const all = props({ menuMoveLabels: { up: 'Move up', down: 'Move down' } });
+  render(<SectionList {...all} />);
+  expect(screen.queryByRole('button', { name: 'Move section 2 up' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'More for section 2' }));
+  await user.click(screen.getByRole('menuitem', { name: 'Move down' }));
+  expect(all.onMove).toHaveBeenCalledWith(1, 2);
+  await user.click(screen.getByRole('button', { name: 'More for section 1' }));
+  expect(screen.getByRole('menuitem', { name: 'Move up' }).getAttribute('aria-disabled')).toBe('true');
+});
+
+it('flags a section beside its title without making it quieter', () => {
+  render(<SectionList {...props({ items: props().items.map((item) => (item.id === 'b' ? { ...item, flag: 'No heading' } : item)) })} />);
+  expect(screen.getByRole('button', { name: 'QuestionsNo heading' })).toBeTruthy();
+});
+
 it('has no accessibility violations', async () => {
-  const { container } = render(<SectionList {...props({ openIds: ['a'], description: 'What the page is made of, top to bottom.' })} />);
+  const { container } = render(<SectionList {...props({ openIds: ['a'], description: 'What the page is made of, top to bottom.', stepLabels: steps, insertLabel: (position) => `Add a section after section ${position}`, menuMoveLabels: { up: 'Move up', down: 'Move down' } })} />);
   await expectAccessible(container);
 });
 

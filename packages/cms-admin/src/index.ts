@@ -17,6 +17,7 @@ export type {
   PluginEditorModule,
   PluginEntryPanel,
   PluginEntryPanelProps,
+  PluginEntryPanelState,
   PluginHomeCard,
   PluginScreen,
   PluginSettingsPanel,

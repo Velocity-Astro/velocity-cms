@@ -64,6 +64,23 @@ export const Working: Story = {
 };
 
 export const OneOpen: Story = { args: { openIds: ['b'] } };
+
+/** One section open at a time, worked through in order: opening one closes the one before. */
+export const OneAtATime: Story = {
+  render: function Sections(args) {
+    const [open, setOpen] = useState<readonly string[]>(['a']);
+    return (
+      <SectionList
+        {...args}
+        openIds={open}
+        onOpenChange={(id, isOpen) => setOpen(isOpen ? [id] : [])}
+        stepLabels={{ previous: 'Previous', next: 'Next section', back: 'All sections', jump: 'Jump to', position: (position, total) => `Section ${position} of ${total}` }}
+        insertLabel={(position) => `Add a section after section ${position}`}
+        menuMoveLabels={{ up: 'Move up', down: 'Move down' }}
+      />
+    );
+  },
+};
 export const Hidden: Story = { args: { items: sections.map((section, index) => (index === 1 ? { ...section, tag: 'Hidden' } : section)) } };
 export const WithProblem: Story = { args: { items: sections.map((section, index) => (index === 2 ? { ...section, problem: 'Title: fill this in before publishing.' } : section)) } };
 export const Empty: Story = { args: { items: [] } };

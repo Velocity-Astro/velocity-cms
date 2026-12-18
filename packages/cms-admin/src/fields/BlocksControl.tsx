@@ -165,14 +165,26 @@ export function BlocksControl({ field, label, help, value, onChange, path, probl
     held.current = { sections, lists, listsOf, change, wordsOf, itemsOf, swatchesOf };
   });
 
-  const open = (id: string) => {
-    setOpenIds((ids) => (ids.includes(id) ? ids : [...ids, id]));
+  // One section of a list is open at a time: opening one closes the others beside it, so the
+  // list never piles up open sections and the one being worked on is the one in view. Sections
+  // inside it, or in other lists, stay as they were.
+  // A section just added is not in the lists the form held before it, so its list says who is beside it.
+  const opening = (ids: readonly string[], wanted: readonly string[], besideNew: readonly string[] = []): readonly string[] => {
+    const beside = new Set([
+      ...besideNew,
+      ...wanted.flatMap((one) => (locate(held.current.lists, one)?.list.sections ?? []).map((section) => section.id)),
+    ].filter((other) => !wanted.includes(other)));
+    const next = [...new Set([...ids.filter((one) => !beside.has(one)), ...wanted])];
+    return next.length === ids.length && next.every((one) => ids.includes(one)) ? ids : next;
+  };
+  const open = (id: string, besideNew?: readonly string[]) => {
+    setOpenIds((ids) => opening(ids, [id], besideNew));
     focus?.open(id);
   };
   // A section opens with every section it is inside.
   const reveal = (id: string) => {
     const wanted = [...(locate(held.current.lists, id)?.list.inside ?? []), id];
-    setOpenIds((ids) => (wanted.every((one) => ids.includes(one)) ? ids : [...new Set([...ids, ...wanted])]));
+    setOpenIds((ids) => opening(ids, wanted));
   };
   // A section pressed on the page beside the form opens here.
   useEffect(() => {
@@ -274,7 +286,7 @@ export function BlocksControl({ field, label, help, value, onChange, path, probl
       if (isFull(list)) return;
       const copy = copyOf(section);
       change(list.to([...list.sections.slice(0, at + 1), copy, ...list.sections.slice(at + 1)]));
-      open(copy.id);
+      open(copy.id, list.sections.map((existing) => existing.id));
     } else if (action === 'hide') {
       change(list.to(list.sections.map((existing) => (existing.id === id ? { ...existing, hidden: true as const } : existing))));
     } else if (action === 'show') {
@@ -457,10 +469,12 @@ export function BlocksControl({ field, label, help, value, onChange, path, probl
         {...(problem !== undefined && { errorMessage: problem })}
         emptyText={messages.editor.sectionsEmpty}
         addLabel={messages.editor.sectionAdd}
-        onAdd={() => {
-          setPick({ key: '', at: null });
+        onAdd={(at) => {
+          setPick({ key: '', at: at ?? null });
           setPicking(true);
         }}
+        insertLabel={messages.editor.sectionInsert}
+        menuMoveLabels={{ up: messages.editor.sectionMenuUp, down: messages.editor.sectionMenuDown }}
         isFull={own !== undefined && isFull(own)}
         openIds={openIds}
         revealId={pressed?.id}
@@ -471,6 +485,13 @@ export function BlocksControl({ field, label, help, value, onChange, path, probl
         }}
         onMove={(from, to) => {
           if (own) moveIn(own, from, to);
+        }}
+        stepLabels={{
+          previous: messages.editor.sectionPrevious,
+          next: messages.editor.sectionNext,
+          back: messages.editor.sectionAll,
+          jump: messages.editor.sectionJump,
+          position: messages.editor.sectionPosition,
         }}
         onAction={act}
         moveUpLabel={(position) => messages.editor.sectionMoveUp(nameOf(blockOf(blocks, sections[position - 1])), position)}
@@ -485,11 +506,22 @@ export function BlocksControl({ field, label, help, value, onChange, path, probl
           const found = [...problems.keys()].filter((key) => key.startsWith(prefix)).length;
           const summary = block ? summaryOf(block, section, (inner) => controlFor(inner.type)?.width !== 'compact' && controlFor(inner.type)?.pictures === undefined) : undefined;
           const hidden = section.hidden === true;
+          // A section that could have words of its own but has none yet is easy to miss on the page.
+          const hasNoHeading =
+            !isRetired &&
+            summary === undefined &&
+            inner.some((field) => {
+              const control = controlFor(field.type);
+              return control?.words !== undefined && control.lists === undefined;
+            });
+          // A section is named by its own words first, so two of a kind can be told apart at a
+          // glance; its kind comes under them. One with no words yet goes by its kind.
           return {
             id: section.id,
-            title: nameOf(block),
+            title: summary ?? nameOf(block),
             icon: blockIcon(block?.icon),
-            ...(summary !== undefined && { summary }),
+            ...(summary !== undefined && { summary: nameOf(block) }),
+            ...(hasNoHeading && { flag: messages.editor.sectionNoHeading }),
             ...(isRetired ? { tag: messages.editor.sectionRetired } : hidden && { tag: messages.editor.sectionHidden }),
             ...(focus?.company[section.id] !== undefined && { presence: focus.company[section.id] }),
             ...(found > 0 && { problem: messages.editor.sectionProblems(found) }),
@@ -541,7 +573,7 @@ export function BlocksControl({ field, label, help, value, onChange, path, probl
           if (!picking) return;
           const at = pick.at ?? picking.sections.length;
           change(picking.to([...picking.sections.slice(0, at), added, ...picking.sections.slice(at)]));
-          open(added.id);
+          open(added.id, picking.sections.map((existing) => existing.id));
         }}
       />
       {pictureIn && picture && (
