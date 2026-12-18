@@ -17,8 +17,13 @@ const REVIEWED_PER_TYPE = 500;
 
 const textOf = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
 
-/** Where what was written for one entry is kept in the plugin's store. */
+/** Where what was written for one entry is kept in the plugin's store: what its page on the site shows. */
 const WRITTEN = 'written:';
+/**
+ * Where what was written for one entry waits with its draft. It goes on the site when the entry is
+ * published, as the rest of the draft does, so saving a draft never changes the live page.
+ */
+const HELD = 'held:';
 const LONGEST_TITLE = 200;
 const LONGEST_DESCRIPTION = 500;
 const LONGEST_ALT = 300;
@@ -33,6 +38,11 @@ function writtenOf(stored: unknown): SeoOverrides {
     ...(hidden === true && { hidden: true }),
     ...(textOf(imageAlt) !== '' && { imageAlt: textOf(imageAlt) }),
   };
+}
+
+/** Whether two sets of what was written say the same. */
+function sameWritten(a: SeoOverrides, b: SeoOverrides): boolean {
+  return a.title === b.title && a.description === b.description && a.hidden === b.hidden && a.imageAlt === b.imageAlt;
 }
 
 /** Checks what the editor sent for an entry, and says which part is wrong. */
@@ -407,6 +417,24 @@ export const seo = definePlugin({
   // analysis it shares with the server, so both always judge an entry the same way.
   editor: `const analyse = ${analyse.toString()};\nconst editor = ${seoEditor.toString()};\nexport default (api) => editor(api, analyse);\n`,
   setup(cms) {
+    /** What waits with an entry's draft, or undefined when nothing does. An empty one clears what the page shows. */
+    const heldOf = async (entryId: string): Promise<SeoOverrides | undefined> => {
+      const stored = await cms.store.get(`${HELD}${entryId}`);
+      return stored === undefined || stored === null ? undefined : writtenOf(stored);
+    };
+    /** What the entry's page will show once it is published. */
+    const forPublish = async (entryId: string): Promise<SeoOverrides> => (await heldOf(entryId)) ?? writtenOf(await cms.store.get(`${WRITTEN}${entryId}`));
+    /** Puts what waited with the draft on the site. */
+    const goLive = async (entryId: string) => {
+      const held = await heldOf(entryId);
+      if (held === undefined) return;
+      if (Object.keys(held).length === 0) await cms.store.remove(`${WRITTEN}${entryId}`);
+      else await cms.store.set(`${WRITTEN}${entryId}`, held);
+      await cms.store.remove(`${HELD}${entryId}`);
+      await cms.pages.changed();
+    };
+    cms.events.on('entry.published', ({ entry }) => goLive(entry.id));
+
     cms.checks.add('publish', async ({ entry, type }) => {
       const config = await configOf(cms);
       if (!config.requireDescription) return [];
@@ -414,8 +442,8 @@ export const seo = definePlugin({
       const field = config.descriptionKeys.map((key) => fields.find((candidate) => candidate.key === key && candidate.type === 'text')).find((candidate) => candidate !== undefined);
       // A type with no description field has nothing to fill in.
       if (!field || textOf(entry.data[field.key]) !== '') return [];
-      // One written for search engines counts.
-      if (writtenOf(await cms.store.get(`${WRITTEN}${entry.id}`)).description !== undefined) return [];
+      // One written for search engines counts: one waiting with this draft goes on the site with it.
+      if ((await forPublish(entry.id)).description !== undefined) return [];
       return [{ path: [field.key], message: 'Write a description before publishing. Search engines show it under the page\'s title.' }];
     });
 
@@ -440,25 +468,30 @@ export const seo = definePlugin({
       };
     });
 
+    // What the editor shows: what waits with the draft, if anything does, and whether it waits.
     cms.routes.add('GET', '/entries/:id', async ({ actor, params }) => {
       // Asked as the person, so what is written for an entry is shown only to someone who may open it.
       const entry = await cms.content.get(actor, params['id'] ?? '');
-      return writtenOf(await cms.store.get(`${WRITTEN}${entry.id}`));
+      const held = await heldOf(entry.id);
+      return held === undefined ? writtenOf(await cms.store.get(`${WRITTEN}${entry.id}`)) : { ...held, waits: true };
     });
 
-    // It shows on the live page at once, with no draft, so it takes someone who may publish.
+    // It is kept with the entry's draft, and goes on the site when the entry is published, so it
+    // takes what saving a draft takes. What says the same as the live page waits for nothing.
     cms.routes.add(
       'PUT',
       '/entries/:id',
       async ({ actor, params, body }) => {
         const entry = await cms.content.get(actor, params['id'] ?? '');
         const written = checked(body);
-        if (Object.keys(written).length === 0) await cms.store.remove(`${WRITTEN}${entry.id}`);
-        else await cms.store.set(`${WRITTEN}${entry.id}`, written);
-        await cms.pages.changed();
-        return written;
+        if (sameWritten(written, writtenOf(await cms.store.get(`${WRITTEN}${entry.id}`)))) {
+          await cms.store.remove(`${HELD}${entry.id}`);
+          return written;
+        }
+        await cms.store.set(`${HELD}${entry.id}`, { ...written, held: true });
+        return { ...written, waits: true };
       },
-      { requires: 'entry:publish' },
+      { requires: 'entry:write' },
     );
 
     /* --- Search Console, through the Analytics plugin's connection ----------------------- */
@@ -992,7 +1025,8 @@ export const seo = definePlugin({
 
     cms.routes.add('GET', '/suggestions', ({ actor }) => waitingOf(actor));
 
-    // Using a suggestion shows on the live page at once, as writing one by hand does, so it takes someone who may publish.
+    // Using a suggestion from the review shows on the live page at once, so it takes someone who may publish.
+    // One written in the page's editor waits with its draft instead (see PUT /entries/:id).
     cms.routes.add(
       'POST',
       '/suggestions/use',
@@ -1010,8 +1044,12 @@ export const seo = definePlugin({
           const title = chosen.title ?? (one['title'] === undefined ? kept?.title : undefined);
           const description = chosen.description ?? (one['description'] === undefined ? kept?.description : undefined);
           if (title === undefined && description === undefined) continue;
+          const chosenNow = { ...(title !== undefined && { title }), ...(description !== undefined && { description }) };
           const before = writtenOf(await cms.store.get(`${WRITTEN}${entry.id}`));
-          await cms.store.set(`${WRITTEN}${entry.id}`, { ...before, ...(title !== undefined && { title }), ...(description !== undefined && { description }) });
+          await cms.store.set(`${WRITTEN}${entry.id}`, { ...before, ...chosenNow });
+          // What waits with a draft takes it too, so the next publish does not take it back.
+          const held = await heldOf(entry.id);
+          if (held !== undefined) await cms.store.set(`${HELD}${entry.id}`, { ...held, ...chosenNow, held: true });
           await cms.store.remove(`${SUGGESTED}${entry.id}`);
           await cms.store.remove(`${ASKED}${entry.id}`);
           used += 1;

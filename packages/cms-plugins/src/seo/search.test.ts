@@ -316,7 +316,8 @@ describe('the SEO plugin with Google connected under Analytics', () => {
   it('keeps what the share image shows for each page, and puts it in the page\'s head', async () => {
     const oak = ids['oak-lane'] ?? '';
     await call('seo', owner, 'PUT', `/entries/${oak}`, { body: { imageAlt: 'The farmhouse from the lake' } });
-    const entry = await cms.content.get(owner, oak);
+    // It waits with the draft, and goes in the head once the page is published.
+    const entry = await cms.content.publish(owner, oak);
     const head = await cms.pages.run({ path: '/listings/oak-lane/', locale: 'en', entry: cms.content.toPublic(listings, entry), type: listings }, { title: 'Oak Lane farmhouse' });
     expect(head).toMatchObject({ imageAlt: 'The farmhouse from the lake' });
   });

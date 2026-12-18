@@ -72,6 +72,9 @@ describe('the SEO plugin', () => {
     const refused = await cms.content.publish(owner, second.id).catch((error: unknown) => error);
     expect(refused).toBeInstanceOf(ValidationError);
     expect((refused as ValidationError).issues).toEqual([{ path: ['description'], message: 'Write a description before publishing. Search engines show it under the page\'s title.' }]);
+    // One for search engines saved with the draft counts, since it goes on the site with it.
+    await cms.plugins.call(owner, 'seo', 'PUT', `/entries/${second.id}`, { query: {}, body: { description: 'A cottage by the lake.' } });
+    expect((await cms.content.publish(owner, second.id)).status).toBe('published');
 
     // A type with no description field has nothing to fill in.
     const note = await cms.content.create(owner, { typeId: notes.id, locale: 'en', slug: 'a-note', data: { [id(notes, 'name')]: 'A note' } });
@@ -95,7 +98,7 @@ describe('the SEO plugin', () => {
     await expect(call('/review', { kind: 'user', id: 'nobody', role: 'unknown' as Actor['role'] })).rejects.toThrow();
   });
 
-  it('keeps a search title, description and a hide switch per entry, saved by someone who may publish', async () => {
+  it('keeps a search title, description and a hide switch per entry, saved with its draft by someone who may write', async () => {
     await cms.plugins.setEnabled(owner, 'seo', true);
     const entry = await cms.content.create(owner, { typeId: listings.id, locale: 'en', slug: 'farmhouse', data: { [id(listings, 'title')]: 'Farmhouse' } });
     const author: Actor = { kind: 'user', id: 'ana', role: 'author' };
@@ -105,18 +108,27 @@ describe('the SEO plugin', () => {
     const get = (actor = owner) => cms.plugins.call(actor, 'seo', 'GET', `/entries/${entry.id}`, { query: {}, body: undefined });
 
     expect(await get()).toEqual({});
-    await expect(put({ title: 'x' }, author)).rejects.toThrow(/does not allow/);
     await expect(put({ title: 'x'.repeat(201) })).rejects.toMatchObject({ issues: [{ path: ['title'], message: 'The search title can be at most 200 characters.' }] });
     await expect(put({ hidden: 'yes' })).rejects.toBeInstanceOf(ValidationError);
     expect(heard).toEqual([]);
 
-    expect(await put({ title: ' Lakeshore farmhouse ', description: 'Four bedrooms by the water.', hidden: true, extra: 'left out' })).toEqual({ title: 'Lakeshore farmhouse', description: 'Four bedrooms by the water.', hidden: true });
-    expect(await get(author)).toEqual({ title: 'Lakeshore farmhouse', description: 'Four bedrooms by the water.', hidden: true });
-    expect(heard).toEqual(['seo']);
+    // Saved with the draft: it waits for the page to be published, and the site hears of nothing.
+    expect(await put({ title: ' Lakeshore farmhouse ', description: 'Four bedrooms by the water.', hidden: true, extra: 'left out' }, author)).toEqual({ title: 'Lakeshore farmhouse', description: 'Four bedrooms by the water.', hidden: true, waits: true });
+    expect(await get(author)).toEqual({ title: 'Lakeshore farmhouse', description: 'Four bedrooms by the water.', hidden: true, waits: true });
+    expect(heard).toEqual([]);
+    // Publishing the page puts it on the site.
+    await cms.content.publish(owner, entry.id);
+    expect(await get()).toEqual({ title: 'Lakeshore farmhouse', description: 'Four bedrooms by the water.', hidden: true });
+    expect(heard).toContain('seo');
     // The review goes by what was written.
     expect(await cms.plugins.call(owner, 'seo', 'GET', '/review', { query: {}, body: undefined })).toMatchObject({ checked: 1, items: [] });
-    // Emptied again, nothing is kept.
-    expect(await put({ title: '', description: '', hidden: false })).toEqual({});
+    // The same as the site shows waits for nothing.
+    expect(await put({ title: 'Lakeshore farmhouse', description: 'Four bedrooms by the water.', hidden: true })).toEqual({ title: 'Lakeshore farmhouse', description: 'Four bedrooms by the water.', hidden: true });
+    expect(await get()).toEqual({ title: 'Lakeshore farmhouse', description: 'Four bedrooms by the water.', hidden: true });
+    // Emptied and published again, nothing is kept.
+    expect(await put({ title: '', description: '', hidden: false })).toEqual({ waits: true });
+    await cms.content.publish(owner, entry.id);
+    expect(await get()).toEqual({});
     await expect(cms.plugins.call(owner, 'seo', 'GET', '/entries/nothing', { query: {}, body: undefined })).rejects.toThrow();
   });
 
@@ -130,7 +142,16 @@ describe('the SEO plugin', () => {
     await settings({ titleSuffix: ' | Lakeshore' });
     expect(await cms.pages.run(page, template)).toEqual({ ...template, fullTitle: 'Farmhouse | Lakeshore' });
     await cms.plugins.call(owner, 'seo', 'PUT', `/entries/${entry.id}`, { query: {}, body: { title: 'Lakeshore farmhouse', description: 'Four bedrooms.', hidden: true } });
+    // Saved with the draft, the page is as it was until the entry is published.
+    expect(await cms.pages.run(page, template)).toEqual({ ...template, fullTitle: 'Farmhouse | Lakeshore' });
+    await cms.content.publish(owner, entry.id);
     expect(await cms.pages.run(page, template)).toEqual({ title: 'Lakeshore farmhouse', fullTitle: 'Lakeshore farmhouse | Lakeshore', description: 'Four bedrooms.', noindex: true });
+    // A change saved with a later draft leaves the live page alone until that draft is published.
+    await cms.plugins.call(owner, 'seo', 'PUT', `/entries/${entry.id}`, { query: {}, body: { title: 'Farmhouse by the lake', description: 'Four bedrooms.', hidden: true } });
+    expect(await cms.pages.run(page, template)).toMatchObject({ title: 'Lakeshore farmhouse' });
+    await cms.content.update(owner, entry.id, { data: { [id(listings, 'title')]: 'Farmhouse' }, expectedRevision: (await cms.content.get(owner, entry.id)).revision });
+    await cms.content.publish(owner, entry.id);
+    expect(await cms.pages.run(page, template)).toMatchObject({ title: 'Farmhouse by the lake' });
     expect(await cms.pages.run({ path: '/about/', locale: 'en' }, { title: 'About' })).toEqual({ title: 'About' });
 
     await cms.plugins.setEnabled(owner, 'seo', false);

@@ -91,6 +91,8 @@ export function seoEditor({ React, ui, client, links, register }: PluginEditorAp
     const given = (typeof answer === 'object' && answer !== null ? answer : {}) as SeoOverrides;
     return { title: given.title ?? '', description: given.description ?? '', hidden: given.hidden === true, imageAlt: given.imageAlt ?? '' };
   };
+  /** Whether the server said what it answered waits for the page to be published. */
+  const waitsIn = (answer: unknown) => typeof answer === 'object' && answer !== null && (answer as { waits?: unknown }).waits === true;
   /** Who wrote a suggestion, as a person reads it. */
   const BY: Readonly<Record<SuggestedBy, string>> = { rules: 'Shortened, not reworded', agent: 'Suggested by your agent', anthropic: 'Written by Claude', openai: 'Written by ChatGPT' };
 
@@ -104,6 +106,8 @@ export function seoEditor({ React, ui, client, links, register }: PluginEditorAp
     const [saved, setSaved] = React.useState<Written | null>(entryId === null ? EMPTY : null);
     const [typed, setTyped] = React.useState<Written>(EMPTY);
     const [isSaving, setSaving] = React.useState(false);
+    // Whether what is saved here waits for the page to be published: it goes on the site with it.
+    const [isHeld, setHeld] = React.useState(false);
     // A title and description an agent suggested, for the person to use or put away.
     const [suggestion, setSuggestion] = React.useState<SeoSuggestion | null>(null);
     React.useEffect(() => {
@@ -130,8 +134,10 @@ export function seoEditor({ React, ui, client, links, register }: PluginEditorAp
     const useSuggestion = (offered: SeoSuggestion) => {
       setTyped((current) => ({ ...current, ...(offered.title !== undefined && { title: offered.title }), ...(offered.description !== undefined && { description: offered.description }) }));
       putAway(true);
-      ui.toast({ title: 'Suggestion added below', description: savesWithPage ? 'Read it over, then save the page.' : 'Read it over, then press Save for search.', tone: 'success' });
+      ui.toast({ title: 'Suggestion added below', description: savesWithPage ? 'Read it over, then save the page.' : 'Read it over, then press Save with draft.', tone: 'success' });
     };
+    // Read again when the page is published, since what waited with its draft is on the site now.
+    const publishedAt = entry?.published?.at ?? null;
     React.useEffect(() => {
       if (entryId === null) return undefined;
       let isCurrent = true;
@@ -140,6 +146,7 @@ export function seoEditor({ React, ui, client, links, register }: PluginEditorAp
           if (!isCurrent) return;
           setSaved(toWritten(answer));
           setTyped(toWritten(answer));
+          setHeld(waitsIn(answer));
         },
         // The preview still works from the entry's own fields.
         () => isCurrent && setSaved(EMPTY),
@@ -147,7 +154,7 @@ export function seoEditor({ React, ui, client, links, register }: PluginEditorAp
       return () => {
         isCurrent = false;
       };
-    }, [entryId]);
+    }, [entryId, publishedAt]);
 
     const hasChanges = saved !== null && (typed.title !== saved.title || typed.description !== saved.description || typed.hidden !== saved.hidden || typed.imageAlt !== saved.imageAlt);
     const write = (): Promise<void> => {
@@ -155,6 +162,7 @@ export function seoEditor({ React, ui, client, links, register }: PluginEditorAp
       return client.put(`/entries/${encodeURIComponent(entryId)}`, { title: typed.title, description: typed.description, hidden: typed.hidden, imageAlt: typed.imageAlt }).then((answer) => {
         setSaved(toWritten(answer));
         setTyped(toWritten(answer));
+        setHeld(waitsIn(answer));
       });
     };
     const latest = React.useRef(write);
@@ -175,7 +183,7 @@ export function seoEditor({ React, ui, client, links, register }: PluginEditorAp
       setSaving(true);
       write()
         .then(
-          () => ui.toast({ title: 'Saved for search engines', description: 'The page on the site shows it now.', tone: 'success' }),
+          () => ui.toast({ title: 'Saved with the draft', description: 'It goes on the site when the page is published.', tone: 'success' }),
           (error: unknown) => ui.toast({ title: 'This was not saved', description: messageOf(error), tone: 'danger' }),
         )
         .finally(() => setSaving(false));
@@ -233,6 +241,7 @@ export function seoEditor({ React, ui, client, links, register }: PluginEditorAp
               children: `Description ${found.description.length} of ${config.maxDescription}`,
             }),
             typed.hidden && h(Tag, { key: 'hidden', tone: 'warning', children: 'Hidden from search' }),
+            isHeld && !hasChanges && h(Tag, { key: 'waits', tone: 'info', children: 'Goes live when you publish' }),
           ],
         }),
         entryId === null
@@ -264,13 +273,13 @@ export function seoEditor({ React, ui, client, links, register }: PluginEditorAp
                 }),
                 h(Switch, { key: 'hidden', label: 'Hide this page from search engines', isSelected: typed.hidden, onChange: (hidden: boolean) => setTyped((current) => ({ ...current, hidden })) }),
                 savesWithPage
-                  ? h(Text, { key: 'save', size: 'sm', tone: 'muted', children: 'Saved with the page, and shown on the site as soon as it is saved.' })
+                  ? h(Text, { key: 'save', size: 'sm', tone: 'muted', children: 'Saved with the page\'s draft, and shown on the site when the page is published.' })
                   : h(Inline, {
                       key: 'save',
                       gap: 3,
                       children: [
-                        h(Button, { key: 'button', variant: 'secondary', size: 'sm', isDisabled: !hasChanges || isSaving, isPending: isSaving, onPress: save, children: 'Save for search' }),
-                        h(Text, { key: 'note', size: 'sm', tone: 'muted', children: 'Shows on the site at once.' }),
+                        h(Button, { key: 'button', variant: 'secondary', size: 'sm', isDisabled: !hasChanges || isSaving, isPending: isSaving, onPress: save, children: 'Save with draft' }),
+                        h(Text, { key: 'note', size: 'sm', tone: 'muted', children: 'Shows on the site when the page is published.' }),
                       ],
                     }),
               ],
