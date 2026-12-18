@@ -4,6 +4,8 @@ Every package is released together under one version. While versions are `0.x`, 
 
 ## Unreleased
 
+- **The editor asks the server less while you type.** An autosave no longer reloads every list shown beside the form (a picker, the entry's other languages): they are asked for again when a change could move the entry in them (its address, language, state or time to publish), or the next time they are shown. The page beside the form keeps its link through a save instead of asking for a new one each time, an entry's other languages are found by its translation group instead of by reading every entry of its type, and a long list asks for its remaining pages together. `GET /entries` takes `translationGroup`.
+
 ## 0.1.0-beta.42
 
 - **Cleaner settings windows.** A plugin's settings are short labels in named groups, with each setting's help behind an (i) beside its label (steps where there are some), and its keys as rows: Saved with a menu to replace or remove one, or Add, and Optional where one is. Sales opens with a short status of orders, Google Analytics and contacts, and its webhook address and checkout script have Copy buttons. Analytics shows its Google connection as rows, and a form's settings put their help behind the same (i). The long key names no longer push the window sideways.
