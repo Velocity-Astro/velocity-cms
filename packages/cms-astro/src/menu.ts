@@ -1,6 +1,6 @@
 import type { Cms } from '@velocity-astro/cms-core';
 import { sharedConnection } from './connection.js';
-import { DEFAULT_LOCALE, entriesOf, linkResolver } from './link.js';
+import { DEFAULT_LOCALE, entriesOf, linkResolver, siteTypes } from './link.js';
 import type { DrawnPage } from './page-head.js';
 import { isPreview, withPreviewDraft } from './preview.js';
 
@@ -46,7 +46,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 
 /** `menuLinks` for a CMS already at hand. `preview` reads the versions being worked on. */
 export async function menuLinksFrom(cms: Cms, locale: string, options: MenuOptions, preview = false): Promise<MenuLink[]> {
-  const types = await cms.schema.list();
+  const types = await siteTypes(cms);
   const holder = types.find((type) => type.key === options.type);
   if (!holder) return [];
   // A language with no menu of its own has no links here, so the template shows its own, in that

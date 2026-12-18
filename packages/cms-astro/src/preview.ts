@@ -3,6 +3,7 @@ import type { MiddlewareHandler } from 'astro';
 import { PREVIEW_BRIDGE_SCRIPT } from '@velocity-astro/cms-admin/page-bridge';
 import { PREVIEW_PARAMETER, PreviewLinks, type EntryData } from '@velocity-astro/cms-core';
 import { siteSecret } from './secret.js';
+import { asOnePage, readAsOnePage } from './request-memo.js';
 import { refreshUploadedImages } from './site-media.js';
 import { redirectFor } from './redirects.js';
 
@@ -240,8 +241,23 @@ const previewRequest: MiddlewareHandler = async (context, next) => {
 };
 
 /** Previews, then a move an owner listed for an address that found no page. */
-export const onRequest: MiddlewareHandler = async (context, next) => {
+const pageRequest: MiddlewareHandler = async (context, next) => {
   const response = await previewRequest(context, next);
   if (context.isPrerendered || !(response instanceof Response)) return response ?? next();
   return (await redirectFor(context, response)) ?? response;
+};
+
+/**
+ * Each page is drawn as one page: what its parts read from the CMS (the content types, a type's
+ * entries, the entry at an address) is read once for all of them. Only a page being read, or the
+ * editor's preview of one; a request that changes something reads afresh each time.
+ */
+export const onRequest: MiddlewareHandler = (context, next) => {
+  // The editor's page beside the form is a post with what is in the form, drawn again as the person types.
+  const isEditorPage = !context.isPrerendered && context.request.method === 'POST' && !NOT_PAGES.test(context.url.pathname) && context.url.searchParams.has(PARAMETER);
+  if (!showsContent(context.request, context.url.pathname, context.isPrerendered) && !isEditorPage) return pageRequest(context, next);
+  return asOnePage(async () => {
+    const response = await pageRequest(context, next);
+    return response instanceof Response ? readAsOnePage(response) : response;
+  });
 };

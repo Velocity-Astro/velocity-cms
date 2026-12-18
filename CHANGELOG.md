@@ -4,6 +4,8 @@ Every package is released together under one version. While versions are `0.x`, 
 
 ## Unreleased
 
+- **Pages ask the database less.** The parts of one page (its head, its body, the menu, the theme, every link and button) used to ask for the site's content types, a type's entries and the entry at the address each on their own, one after another; on Turso or D1 each was a trip. Now each is read once while a page, or the editor's preview of it, is drawn. The starter's layout asks for its head, menu and theme together; a site made from an earlier starter can do the same with `Promise.all`.
+
 ## 0.1.0-beta.42
 
 - **Cleaner settings windows.** A plugin's settings are short labels in named groups, with each setting's help behind an (i) beside its label (steps where there are some), and its keys as rows: Saved with a menu to replace or remove one, or Add, and Optional where one is. Sales opens with a short status of orders, Google Analytics and contacts, and its webhook address and checkout script have Copy buttons. Analytics shows its Google connection as rows, and a form's settings put their help behind the same (i). The long key names no longer push the window sideways.

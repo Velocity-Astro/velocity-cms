@@ -2,6 +2,7 @@ import { isSafeLink, pageAddress, type Cms, type ContentTypeDef, type Entry } fr
 import { sharedConnection, SITE } from './connection.js';
 import type { DrawnPage } from './page-head.js';
 import { isPreview, noteLinkLeads } from './preview.js';
+import { once } from './request-memo.js';
 
 /** The language of the pages at a type's `urlPattern`. */
 export const DEFAULT_LOCALE = 'en';
@@ -17,8 +18,18 @@ export interface LinkTarget {
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const leaves = (href: string) => /^[a-z][a-z0-9+.-]*:/i.test(href);
 
-/** Every entry of a type. */
+/** The site's content types, read once for the page being drawn. */
+export const siteTypes = (cms: Cms): Promise<ContentTypeDef[]> => once(cms, 'types', () => cms.schema.list());
+
+/**
+ * Every entry of a type. In a page being drawn they are read once, however many links, menus and
+ * settings ask for them.
+ */
 export async function entriesOf(cms: Cms, type: ContentTypeDef): Promise<Entry[]> {
+  return [...(await once(cms, `entries:${type.id}`, () => readEntriesOf(cms, type)))];
+}
+
+async function readEntriesOf(cms: Cms, type: ContentTypeDef): Promise<Entry[]> {
   const entries: Entry[] = [];
   for (let offset = 0; ; offset += PAGE_SIZE) {
     const page = await cms.content.find(SITE, { typeId: type.id, limit: PAGE_SIZE, offset });
@@ -46,7 +57,7 @@ export function linkResolver(cms: Cms, locale: string, preview = false): (link: 
     if (link['kind'] !== 'entry') return undefined;
     // A link to an entry goes to wherever that entry's page is now, in this language if it has
     // one. An entry that is gone, or not published, has no page: there is no link.
-    types ??= cms.schema.list();
+    types ??= siteTypes(cms);
     const type = (await types).find((candidate) => candidate.key === link['type']);
     if (!type) return undefined;
     if (!read.has(type.id)) read.set(type.id, entriesOf(cms, type));
