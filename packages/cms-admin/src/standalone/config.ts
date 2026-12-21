@@ -1,4 +1,5 @@
 import { demoBarOf, type EditorDemoBar } from '../app/demo-bar.js';
+import { setupOf, type EditorSetup } from '../app/setup.js';
 
 /**
  * What the server tells the editor about the site it is running on. The server writes it into
@@ -17,6 +18,8 @@ export interface EditorConfig {
   readonly demoBar?: EditorDemoBar;
   /** `false` when the site sends no email yet, so sign-in links go only to the server's log. */
   readonly sendsEmail?: false;
+  /** Whether nobody can sign in yet, and what unlocks the setup screen. */
+  readonly setup: EditorSetup;
 }
 
 /** The id of the element that holds the config. */
@@ -44,5 +47,6 @@ export function parseEditorConfig(json: string | null | undefined): EditorConfig
     ...(Object.fromEntries(KEYS.map((key) => [key, config[key]])) as unknown as EditorConfig),
     ...(demoBar && { demoBar }),
     ...(config['sendsEmail'] === false && { sendsEmail: false as const }),
+    setup: setupOf(config['needsOwner'], config['setupKeys']),
   };
 }

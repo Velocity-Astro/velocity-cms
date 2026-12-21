@@ -3,7 +3,7 @@ import type { AccessToken, ApiSession, AskedConnection, Authenticator, Connected
 import { AccessControl, CmsError, ConflictError, ForbiddenError, NotFoundError, ROLES, ValidationError, readImage, type Actor, type Role } from '@velocity-astro/cms-core';
 import { authAccount, authPasskey, authSession, authUser, authVerification, type Db } from '@velocity-astro/cms-db';
 import { betterAuth } from 'better-auth';
-import { and, eq, like, lt } from 'drizzle-orm';
+import { and, eq, like, lt, sql } from 'drizzle-orm';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { magicLink } from 'better-auth/plugins';
 import { AppConnections, appToken } from './connections.js';
@@ -60,7 +60,30 @@ export interface CmsAuthOptions {
    * every visitor is them. Other people's addresses are hidden from them.
    */
   readonly demoPerson?: string;
+  /**
+   * What unlocks the setup screen, where whoever opens the editor of a site nobody can sign in to
+   * yet makes themselves its first owner: the setup code a site was given, and the site's secret.
+   * A code shorter than `MIN_SETUP_CODE` is never accepted. Left out or empty, the screen is shut,
+   * and the first owner is made from the command line.
+   */
+  readonly setupCodes?: readonly (string | undefined)[];
+  /**
+   * Whether email is sent now. While it is not, an owner who holds a setup code may use it to sign
+   * in, since no link can reach them. Left out, the code signs nobody in once the site has an owner.
+   */
+  readonly sendsEmail?: () => Promise<boolean>;
 }
+
+/** Where the setup screen and signing in with the setup code are answered, under `basePath`. */
+const SETUP_PATH = '/setup';
+const SETUP_SIGN_IN_PATH = '/setup/sign-in';
+/** The shortest setup code accepted: shorter ones can be guessed, so they unlock nothing. */
+export const MIN_SETUP_CODE = 12;
+/** How many wrong setup codes this server takes in ten minutes, from anyone, before it takes none. */
+const WRONG_CODES = 10;
+const WRONG_CODES_WINDOW_MS = 10 * 60_000;
+/** The most a setup request may carry: a name, an address and a code. */
+const SETUP_BYTES = 4096;
 
 /** The sign-in settings are wrong in a way that would leave the site unsafe or unreachable. */
 export class AuthSetupError extends CmsError {
@@ -107,6 +130,30 @@ function photoFrom(typed: string): string {
   if (problem !== null) throw new ValidationError(problem, [{ path: ['image'], message: problem }]);
   return typed;
 }
+/** Said when the site has someone who can sign in, so setting it up again would take it over. */
+const SETUP_DONE = 'This site already has people who can sign in. Sign in, or ask an owner to invite you.';
+/** Said when the site was given no setup code, so the screen cannot be used. */
+const SETUP_SHUT = 'This site has no setup code, so its first owner is made from the command line: npx velocity-cms owner you@example.com "Your name".';
+
+/** A refusal of the setup screen that is neither a mistake in a field nor a conflict. */
+class SetupRefusal extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+/** Whether two texts of the same length are the same, looking at every character either way. */
+function sameText(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let difference = 0;
+  for (let at = 0; at < a.length; at += 1) difference |= a.charCodeAt(at) ^ b.charCodeAt(at);
+  return difference === 0;
+}
+
 const isRole = (value: unknown): value is Role => ROLES.includes(value as Role);
 /** What the person a public demo shares is shown in place of anyone else's email address. */
 export const HIDDEN_IN_DEMO = 'hidden in the demo';
@@ -134,6 +181,7 @@ export class CmsAuth implements Authenticator, Tokens, Connections, Profiles {
   readonly #options: CmsAuthOptions;
   readonly #access: AccessControl;
   readonly #adminPath: string;
+  readonly #basePath: string;
   readonly #origin: string;
   readonly #lifetime: number;
   readonly #auth;
@@ -143,6 +191,12 @@ export class CmsAuth implements Authenticator, Tokens, Connections, Profiles {
   readonly #handBack = new Map<string, (url: string) => void>();
   /** When links were last emailed, by address. */
   readonly #emailed = new Map<string, number[]>();
+  /** The hashes of the codes that unlock setup. */
+  readonly #setupCodes: Promise<string[]>;
+  /** When a wrong setup code was last given, from anyone. */
+  #wrongCodes: number[] = [];
+  /** Set once the site is known to have someone who can sign in, which is for good: nobody removes the last owner. */
+  #hasPeople = false;
 
   constructor(options: CmsAuthOptions) {
     if (options.secret.length < 32) {
@@ -158,9 +212,15 @@ export class CmsAuth implements Authenticator, Tokens, Connections, Profiles {
     this.#options = options;
     this.#access = options.access ?? new AccessControl();
     this.#adminPath = options.adminPath ?? '/admin';
+    this.#basePath = (options.basePath ?? '/api/cms/auth').replace(/\/+$/, '');
     this.#origin = origin.origin;
     this.#lifetime = options.linkLifetimeMinutes ?? 10;
     this.#tokens = new AccessTokens(options.db, this.#access);
+    const codes = (options.setupCodes ?? []).map((code) => code?.trim() ?? '').filter((code) => code !== '');
+    for (const code of codes) {
+      if (code.length < MIN_SETUP_CODE) console.warn(`[velocity-cms] The setup code is shorter than ${MIN_SETUP_CODE} characters, so it unlocks nothing. Choose a longer one.`);
+    }
+    this.#setupCodes = Promise.all(codes.filter((code) => code.length >= MIN_SETUP_CODE).map(sha256));
     this.#connections = new AppConnections(options.db, {
       origin: origin.origin,
       access: this.#access,
@@ -194,7 +254,28 @@ export class CmsAuth implements Authenticator, Tokens, Connections, Profiles {
   }
 
   /** Answers a request to one of the sign-in addresses under `basePath`. Mount it there. */
-  readonly handle = (request: Request): Promise<Response> => this.#auth.handler(request);
+  readonly handle = (request: Request): Promise<Response> => {
+    const path = new URL(request.url).pathname.slice(this.#basePath.length);
+    if (path === SETUP_PATH) return this.#answerSetup(request, (body) => this.#setUp(body));
+    if (path === SETUP_SIGN_IN_PATH) return this.#answerSetup(request, (body) => this.#signInWithCode(body));
+    return this.#auth.handler(request);
+  };
+
+  /**
+   * Whether the site has nobody who can sign in yet, so its editor offers the setup screen. Once
+   * it has someone it always will (the last owner cannot be removed), so that is remembered.
+   */
+  async needsFirstOwner(): Promise<boolean> {
+    if (this.#hasPeople) return false;
+    const [anyone] = await this.#options.db.select({ id: authUser.id }).from(authUser).limit(1);
+    this.#hasPeople = anyone !== undefined;
+    return !this.#hasPeople;
+  }
+
+  /** Whether the setup screen can be used at all: a code long enough was given. */
+  async takesSetupCode(): Promise<boolean> {
+    return (await this.#setupCodes).length > 0;
+  }
 
   /**
    * Who a request comes from: by the access token it carries (`Authorization: Bearer vcms_…`),
@@ -443,17 +524,128 @@ export class CmsAuth implements Authenticator, Tokens, Connections, Profiles {
   }
 
   /**
+   * Answers the setup screen's two requests. Nobody is signed in for them, so they keep the rules
+   * the API keeps for a change (JSON, from the site's own pages, read within a limit), answer in
+   * its shape, and a refusal says what to do. A session, when one is made, comes back as cookies.
+   */
+  async #answerSetup(request: Request, act: (body: Record<string, unknown>) => Promise<Response>): Promise<Response> {
+    const refuse = (status: number, code: string, message: string, issues?: { path: string[]; message: string }[]) =>
+      Response.json({ error: { code, message, ...(issues && { issues }) } }, { status, headers: { 'cache-control': 'no-store' } });
+    if (request.method !== 'POST') return new Response(null, { status: 405, headers: { allow: 'POST', 'cache-control': 'no-store' } });
+    const origin = request.headers.get('origin');
+    if (origin !== null && origin !== this.#origin) return refuse(403, 'forbidden', 'This request came from another site, so it was refused.');
+    if ((request.headers.get('content-type') ?? '').split(';')[0]?.trim().toLowerCase() !== 'application/json') {
+      return refuse(415, 'unsupported_media_type', 'Send this as JSON.');
+    }
+    const length = Number(request.headers.get('content-length') ?? '0');
+    if (length > SETUP_BYTES) return refuse(413, 'too_large', 'This is more than setting up a site takes.');
+    let body: unknown;
+    try {
+      const text = await request.text();
+      if (text.length > SETUP_BYTES) return refuse(413, 'too_large', 'This is more than setting up a site takes.');
+      body = JSON.parse(text);
+    } catch {
+      return refuse(400, 'bad_request', 'This could not be read as JSON.');
+    }
+    if (typeof body !== 'object' || body === null || Array.isArray(body)) return refuse(400, 'bad_request', 'This could not be read as JSON.');
+    try {
+      return await act(body as Record<string, unknown>);
+    } catch (error) {
+      if (error instanceof SetupRefusal) return refuse(error.status, error.code, error.message);
+      if (error instanceof ValidationError) return refuse(422, 'validation_failed', error.message, error.issues.map((issue) => ({ path: issue.path.map(String), message: issue.message })));
+      if (error instanceof ConflictError) return refuse(409, 'conflict', error.message);
+      this.#options.onFault?.(error);
+      return refuse(500, 'internal', 'Something went wrong on the server. Try again in a moment.');
+    }
+  }
+
+  /**
+   * Makes whoever holds a setup code the site's first owner, and signs them in on the spot: they
+   * proved they run the site, so no link has to reach them. Shut for good once anyone can sign in.
+   */
+  async #setUp(body: Record<string, unknown>): Promise<Response> {
+    if (!(await this.takesSetupCode())) throw new SetupRefusal(403, 'forbidden', SETUP_SHUT);
+    if (!(await this.needsFirstOwner())) throw new ConflictError(SETUP_DONE);
+    await this.#requireCode(body['code']);
+    const { user, link } = await this.createFirstOwner({ email: String(body['email'] ?? ''), name: String(body['name'] ?? '') });
+    this.#hasPeople = true;
+    return this.#signedIn(link, { id: user.id, email: user.email, name: user.name });
+  }
+
+  /**
+   * Signs an owner in with the setup code, while the site sends no email and so no link can reach
+   * them. Only owners: anyone else asks an owner. Who the code holder names is theirs to know.
+   */
+  async #signInWithCode(body: Record<string, unknown>): Promise<Response> {
+    if (!(await this.takesSetupCode())) throw new SetupRefusal(403, 'forbidden', SETUP_SHUT);
+    if ((await this.#options.sendsEmail?.().catch(() => true)) !== false) {
+      throw new SetupRefusal(403, 'forbidden', 'This site sends sign-in links by email, so a setup code signs nobody in. Ask for a link, or use a passkey.');
+    }
+    await this.#requireCode(body['code']);
+    const address = normalised(String(body['email'] ?? ''));
+    const user = await this.#find(address);
+    if (!user || user.role !== 'owner') {
+      const message = 'No owner of this site signs in with that address. Check it, or ask an owner to sign you in.';
+      throw new ValidationError(message, [{ path: ['email'], message }]);
+    }
+    return this.#signedIn(await this.createSignInLink(address), { id: user.id, email: user.email, name: user.name });
+  }
+
+  /**
+   * Refuses a code that is not one of the site's. Each wrong one is counted, from anyone, and
+   * answered no sooner than a right one would be; after `WRONG_CODES` in ten minutes, none is tried.
+   */
+  async #requireCode(typed: unknown): Promise<void> {
+    const now = Date.now();
+    this.#wrongCodes = this.#wrongCodes.filter((time) => time > now - WRONG_CODES_WINDOW_MS);
+    if (this.#wrongCodes.length >= WRONG_CODES) {
+      throw new SetupRefusal(429, 'too_many', 'Too many wrong setup codes were tried. Wait ten minutes, then try again.');
+    }
+    const code = typeof typed === 'string' ? typed.trim() : '';
+    if (code === '') throw new ValidationError('Enter the setup code.', [{ path: ['code'], message: 'Enter the setup code.' }]);
+    const hash = await sha256(code);
+    // Every code is compared, and every character of each, so how long a refusal takes says nothing.
+    let right = false;
+    for (const known of await this.#setupCodes) right = sameText(hash, known) || right;
+    if (right) return;
+    this.#wrongCodes.push(now);
+    await new Promise((resolve) => setTimeout(resolve, this.#options.answerAfterMs ?? 1000));
+    const message = 'That is not this site\'s setup code. Check it in your hosting settings and try again.';
+    throw new ValidationError(message, [{ path: ['code'], message }]);
+  }
+
+  /** Opens a sign-in link here, on the server, and answers with the session it starts. */
+  async #signedIn(link: string, user: { id: string; email: string; name: string }): Promise<Response> {
+    const opened = await this.#auth.handler(new Request(link, { redirect: 'manual' }));
+    const headers = new Headers({ 'cache-control': 'no-store' });
+    for (const cookie of opened.headers.getSetCookie()) headers.append('set-cookie', cookie);
+    if (!headers.has('set-cookie')) throw new Error('A sign-in link made for setting up gave no session.');
+    return Response.json({ user }, { headers });
+  }
+
+  /**
    * Creates the site's first owner and a link that signs them in, without sending an email.
    * This is how a new site is reached before it has an email provider: the installer prints the
    * link. It refuses once anyone exists, so it cannot be used to take a site over.
    */
   async createFirstOwner(owner: Omit<Invitation, 'role'>): Promise<{ user: AuthUser; link: string }> {
-    const [existing] = await this.#options.db.select({ id: authUser.id }).from(authUser).limit(1);
-    if (existing) {
-      throw new ConflictError('This site already has people who can sign in. Ask an owner to invite you.');
-    }
-    const user = await this.#create({ ...owner, role: 'owner' });
-    return { user, link: await this.createSignInLink(user.email) };
+    const address = normalised(owner.email);
+    const issues = [
+      ...(EMAIL.test(address) ? [] : [{ path: ['email'], message: 'Enter an email address, such as name@example.com.' }]),
+      ...(owner.name.trim() === '' ? [{ path: ['name'], message: 'Enter the person\'s name.' }] : []),
+    ];
+    const [first] = issues;
+    if (first) throw new ValidationError(first.message, issues);
+    const name = nameFrom(owner.name);
+    // One statement that adds the owner only where nobody is, so two people setting a site up at
+    // the same moment cannot both become its owner: the second adds nobody and is refused.
+    const id = globalThis.crypto.randomUUID();
+    const added = await this.#options.db.run(
+      sql`INSERT INTO auth_user (id, email, name, email_verified, role) SELECT ${id}, ${address}, ${name}, 0, 'owner' WHERE NOT EXISTS (SELECT 1 FROM auth_user)`,
+    );
+    if (added.rowsAffected === 0) throw new ConflictError(SETUP_DONE);
+    this.#hasPeople = true;
+    return { user: { id, email: address, name, role: 'owner', hasSignedIn: false }, link: await this.createSignInLink(address) };
   }
 
   /**

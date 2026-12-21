@@ -1,5 +1,5 @@
 import { readImage, type HomeLayoutChanges, type HomeLayouts, type AccountInfo, type EntryPresence, type PresenceSaid, type FormsSettings, type FormsSettingsChanges, type GeneralSettings, type GeneralSettingsChanges, type EmailSettings, type EmailSettingsChanges, type StorageSettings, type StorageSettingsChanges, type ContactImportReport, type ContactImportRow, type CustomFields, type CustomFieldsChanges, type Contact, type ContactChanges, type Deal, type DealChanges, type Forecast, type LikeCount, type NewDeal, type Pipeline, type PipelineChanges, type TeamMember, type ContactNote, type NewContact, type TimelineItem, type Role, type ContentTypeChanges, type ContentTypeDef, type FieldArrangement, type FieldChanges, type FieldSection, type Entry, type NewUpload, type Page, type PluginInfo, type PluginSettings, type PluginTask, type PluginEditorInfo, type PluginRouteMethod, type EntryData, type FormChanges, type FormDef, type NewForm, type PreviewLink, type Revision, type SiteImage, type Submission, type SubmissionStatus } from '@velocity-astro/cms-core';
-import type { AccessToken, AdminClient, AskedConnection, ConnectedApp, ConnectionAnswer, MadeAccessToken, NewAccessToken, ContactListQuery, DealListQuery, EntryChanges, EntryListQuery, FieldTypeInfo, ImageList, NewEntry, NewPerson, NewType, NewTypeField, Passkey, Person, PluginCall, Profile, ProfileChanges, SessionUser, SubmissionCounts, SubmissionListQuery, TrashQuery } from './admin-client.js';
+import type { SiteOwner, AccessToken, AdminClient, AskedConnection, ConnectedApp, ConnectionAnswer, MadeAccessToken, NewAccessToken, ContactListQuery, DealListQuery, EntryChanges, EntryListQuery, FieldTypeInfo, ImageList, NewEntry, NewPerson, NewType, NewTypeField, Passkey, Person, PluginCall, Profile, ProfileChanges, SessionUser, SubmissionCounts, SubmissionListQuery, TrashQuery } from './admin-client.js';
 import { AdminRequestError, type RequestErrorCode, type RequestIssue } from './errors.js';
 
 /**
@@ -17,6 +17,10 @@ export interface AuthClient {
   listPasskeys(): Promise<readonly Passkey[]>;
   /** Removes one of the signed-in person's own passkeys. */
   removePasskey(id: string): Promise<void>;
+  /** Makes the first owner with the site's setup code, and starts their session. */
+  setUpSite(owner: SiteOwner): Promise<unknown>;
+  /** Starts an owner's session with the site's setup code, while the site sends no email. */
+  signInWithSetupCode(owner: Omit<SiteOwner, 'name'>): Promise<unknown>;
 }
 
 export interface HttpAdminClientOptions {
@@ -28,6 +32,21 @@ export interface HttpAdminClientOptions {
 }
 
 const CODES: ReadonlySet<string> = new Set<RequestErrorCode>(['validation_failed', 'conflict', 'not_found', 'forbidden', 'unauthenticated']);
+
+/**
+ * Waits for a request of the setup screen, and turns a refusal into the editor's own kind, with
+ * the field the server named, so the screen writes it under that field.
+ */
+async function setupRefusal(request: Promise<unknown>): Promise<void> {
+  try {
+    await request;
+  } catch (error) {
+    if (!(error instanceof Error)) throw error;
+    const { field, code } = error as Error & { field?: unknown; code?: unknown };
+    const known = typeof code === 'string' && CODES.has(code) ? (code as RequestErrorCode) : 'unknown';
+    throw new AdminRequestError(error.message, known, typeof field === 'string' ? [{ path: [field], message: error.message }] : []);
+  }
+}
 
 /** The `AdminClient` the editor uses on a real site: each method is one request to `cms-api`. */
 export class HttpAdminClient implements AdminClient {
@@ -60,6 +79,23 @@ export class HttpAdminClient implements AdminClient {
 
   signOut(): Promise<void> {
     return this.#auth.signOut();
+  }
+
+  async setUpSite(owner: SiteOwner): Promise<SessionUser> {
+    await setupRefusal(this.#auth.setUpSite(owner));
+    return this.#sessionStarted();
+  }
+
+  async signInWithSetupCode(owner: Omit<SiteOwner, 'name'>): Promise<SessionUser> {
+    await setupRefusal(this.#auth.signInWithSetupCode(owner));
+    return this.#sessionStarted();
+  }
+
+  /** Who the session the server just started is for, as the API knows them, with their role. */
+  async #sessionStarted(): Promise<SessionUser> {
+    const user = await this.getSession();
+    if (!user) throw new Error('The site was answered, but no session was started. Try again.');
+    return user;
   }
 
   async listContentTypes(): Promise<readonly ContentTypeDef[]> {

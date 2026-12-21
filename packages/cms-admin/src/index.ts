@@ -6,6 +6,7 @@ export type {
   FieldTypeInfo,
   NewEntry,
   SessionUser,
+  SiteOwner,
 } from './client/admin-client.js';
 export { HttpAdminClient, type AuthClient, type HttpAdminClientOptions } from './client/http-client.js';
 export { AdminRequestError, type RequestErrorCode, type RequestIssue } from './client/errors.js';

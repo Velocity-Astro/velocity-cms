@@ -4,7 +4,7 @@ import { parseEditorConfig } from './config.js';
 const config = { siteName: 'Lakeshore Realty', adminPath: '/admin', apiPath: '/api/cms', authPath: '/api/cms/auth' };
 
 it('reads what the server wrote into the page, and nothing else', () => {
-  expect(parseEditorConfig(JSON.stringify({ ...config, secret: 'never' }))).toEqual(config);
+  expect(parseEditorConfig(JSON.stringify({ ...config, secret: 'never' }))).toEqual({ ...config, setup: { needsOwner: false, keys: [] } });
 });
 
 it('says what is missing when the page was not served by the CMS', () => {
@@ -31,4 +31,9 @@ it('carries a public demo\'s strip, and leaves out a link that would leave the s
     ],
   });
   expect(parseEditorConfig(JSON.stringify({ ...config, demoBar: { label: 5 } })).demoBar).toBeUndefined();
+});
+
+it('reads whether the site needs its first owner, and only the keys it knows', () => {
+  expect(parseEditorConfig(JSON.stringify({ ...config, needsOwner: true, setupKeys: ['secret', 'code', 'password'] })).setup).toEqual({ needsOwner: true, keys: ['code', 'secret'] });
+  expect(parseEditorConfig(JSON.stringify({ ...config, needsOwner: 'yes', setupKeys: 'code' })).setup).toEqual({ needsOwner: false, keys: [] });
 });

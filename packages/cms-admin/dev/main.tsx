@@ -58,8 +58,11 @@ const richListings = (now: Date): Entry[] =>
   });
 document.documentElement.classList.toggle('dark', options.has('dark'));
 
+/** `?setup`: a site nobody can sign in to yet, which opens on the setup screen (`?setup=shut`: with no code to unlock it). */
+const setupKeys = options.get('setup') === 'shut' ? [] : (['code', 'secret'] as const);
 const client = new MemoryAdminClient({
-  ...(!options.has('signed-out') && { user: options.has('demo') ? { ...sampleUser, demo: true as const } : sampleUser }),
+  setupCode: 'plum-harbor-1937-lantern',
+  ...(!options.has('signed-out') && !options.has('setup') && { user: options.has('demo') ? { ...sampleUser, demo: true as const } : sampleUser }),
   passkeyUser: sampleUser,
   showUploads: true,
   plugins: [
@@ -135,6 +138,7 @@ if (isRich) {
 createRoot(document.getElementById('root') as HTMLElement).render(
   <StrictMode>
     <AdminApp {...(options.has('no-email') && { sendsEmail: false })}
+      setup={{ needsOwner: options.has('setup'), keys: setupKeys }}
       client={client}
       siteName="Lakeshore Realty"
       basePath="/"

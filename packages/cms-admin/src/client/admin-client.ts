@@ -13,6 +13,13 @@ export interface SessionUser {
   readonly demo?: true;
 }
 
+/** Who sets a site up: its setup code, and the name and address they will sign in with. */
+export interface SiteOwner {
+  readonly code: string;
+  readonly name: string;
+  readonly email: string;
+}
+
 /** The signed-in person's own details, which they change on their profile. */
 export type Profile = SessionUser;
 
@@ -235,6 +242,13 @@ export interface AdminClient {
   requestSignInLink(email: string, next?: string): Promise<void>;
   /** Asks the browser for a passkey and signs in with it. */
   signInWithPasskey(): Promise<SessionUser>;
+  /**
+   * Makes the person the site's first owner with its setup code, and signs them in at once. The
+   * server refuses once anyone can sign in, and refuses a wrong code on the `code` field.
+   */
+  setUpSite(owner: SiteOwner): Promise<SessionUser>;
+  /** Signs an owner in with the site's setup code, which the server takes only while it sends no email. */
+  signInWithSetupCode(owner: Omit<SiteOwner, 'name'>): Promise<SessionUser>;
   signOut(): Promise<void>;
   /** Content types ordered by key. */
   listContentTypes(): Promise<readonly ContentTypeDef[]>;

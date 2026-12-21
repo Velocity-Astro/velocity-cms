@@ -99,7 +99,8 @@ export interface VelocityCmsOptions {
  *
  * The editor needs `VELOCITY_CMS_SECRET` and the site's address (`site` in the Astro config).
  * `npx velocity-cms init <email> <name>` sets both up in a new site and makes the first owner;
- * `npx velocity-cms owner <email> <name>` makes the first owner alone.
+ * `npx velocity-cms owner <email> <name>` makes the first owner alone, and on a deployed site
+ * the editor's setup screen does, for whoever holds the setup code (`VELOCITY_CMS_SETUP_CODE`, or the secret).
  *
  * It also keeps this package out of the site's bundle. The package opens a SQLite database
  * through a native module, which a bundler cannot carry. The routes above are the exception:

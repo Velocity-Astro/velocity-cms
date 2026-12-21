@@ -56,6 +56,8 @@ export async function createHttpServer(seed: AdminClientSeed, user: SessionUser)
       registerPasskey: async (name) => void passkeys.push({ id: `passkey-${passkeys.length + 1}-${name}`, name }),
       listPasskeys: async () => [...passkeys],
       removePasskey: async (id) => void passkeys.splice(passkeys.findIndex((passkey) => passkey.id === id), 1),
+      setUpSite: async () => user,
+      signInWithSetupCode: async () => user,
     },
     fetch: (input, init) => {
       // A browser adds the page's origin to every request that changes something.

@@ -70,7 +70,7 @@ import {
   InMemoryMediaStore,
   InMemorySchemaRepository,
 } from '@velocity-astro/cms-core/in-memory';
-import type { AccessToken, AdminClient, AskedConnection, ConnectedApp, ConnectionAnswer, MadeAccessToken, NewAccessToken, ContactListQuery, DealListQuery, EntryChanges, EntryListQuery, FieldTypeInfo, ImageList, NewEntry, NewPerson, Profile, ProfileChanges, NewType, NewTypeField, Passkey, Person, PluginCall, SessionUser, SubmissionCounts, SubmissionListQuery, TrashQuery } from '../client/admin-client.js';
+import type { AccessToken, AdminClient, AskedConnection, ConnectedApp, ConnectionAnswer, MadeAccessToken, NewAccessToken, ContactListQuery, DealListQuery, EntryChanges, EntryListQuery, FieldTypeInfo, ImageList, NewEntry, NewPerson, Profile, ProfileChanges, NewType, NewTypeField, Passkey, Person, PluginCall, SessionUser, SiteOwner, SubmissionCounts, SubmissionListQuery, TrashQuery } from '../client/admin-client.js';
 import { MemoryPeople } from './memory-people.js';
 import { MemoryConnections } from './memory-connections.js';
 import { MemoryTokens } from './memory-tokens.js';
@@ -78,11 +78,16 @@ import { MEMORY_ACCOUNTS_RETURN, MemoryAccountLink } from './memory-accounts.js'
 import { MemoryChallengeRoom, MemoryMailRoom, MemoryStorageRoom } from './memory-mail.js';
 import { AdminRequestError, type RequestErrorCode } from '../client/errors.js';
 
+/** Who the setup screen acts as: the site itself, before it has anyone. */
+const SETTING_UP = { kind: 'cli', id: 'setup', role: 'owner' } as const;
+
 export interface MemoryAdminClientOptions {
   /** Who is signed in at the start. Leave out to start signed out. */
   readonly user?: SessionUser;
   /** Who a passkey signs in. Leave out to make passkeys fail. */
   readonly passkeyUser?: SessionUser;
+  /** The site's setup code, which makes the first owner and, while no email is sent, signs an owner in. */
+  readonly setupCode?: string;
   readonly contentTypes?: readonly ContentTypeDef[];
   readonly entries?: readonly Entry[];
   /** The site's images, for image fields. */
@@ -157,6 +162,7 @@ export class MemoryAdminClient implements AdminClient {
 
   #user: SessionUser | null;
   readonly #passkeyUser: SessionUser | null;
+  readonly #setupCode: string | undefined;
   readonly #defaultLocale: string;
   readonly #cms: Cms;
   /** How this site's email leaves: nothing is sent, and the tests asked for are kept. */
@@ -179,6 +185,7 @@ export class MemoryAdminClient implements AdminClient {
   constructor(options: MemoryAdminClientOptions = {}) {
     this.#user = options.user ?? null;
     this.#passkeyUser = options.passkeyUser ?? null;
+    this.#setupCode = options.setupCode;
     this.#defaultLocale = options.defaultLocale ?? 'en';
     this.#delay = options.delay ?? 0;
     this.#shown = options.showUploads === true ? new Map() : null;
@@ -234,6 +241,47 @@ export class MemoryAdminClient implements AdminClient {
   async signOut(): Promise<void> {
     this.#failIfAsked();
     this.#user = null;
+  }
+
+  async setUpSite(owner: SiteOwner): Promise<SessionUser> {
+    this.#failIfAsked();
+    await this.#delayed();
+    if ((await this.#people.listUsers(SETTING_UP)).length > 0) throw new AdminRequestError('This site already has people who can sign in. Sign in, or ask an owner to invite you.', 'conflict');
+    this.#requireSetupCode(owner.code);
+    const issues = [
+      ...(owner.name.trim() === '' ? [{ path: ['name'], message: 'Enter the person\'s name.' }] : []),
+      ...(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(owner.email.trim()) ? [] : [{ path: ['email'], message: 'Enter an email address, such as name@example.com.' }]),
+    ];
+    if (issues[0]) throw new AdminRequestError(issues[0].message, 'validation_failed', issues);
+    const person = await this.#people.invite(SETTING_UP, { email: owner.email.trim().toLowerCase(), name: owner.name.trim(), role: 'owner' });
+    this.#user = { id: person.id, email: person.email, name: person.name, role: 'owner' };
+    return this.#user;
+  }
+
+  async signInWithSetupCode(owner: Omit<SiteOwner, 'name'>): Promise<SessionUser> {
+    this.#failIfAsked();
+    await this.#delayed();
+    this.#requireSetupCode(owner.code);
+    const person = (await this.#people.listUsers(SETTING_UP)).find((someone) => someone.email === owner.email.trim().toLowerCase() && someone.role === 'owner');
+    if (!person) {
+      const message = 'No owner of this site signs in with that address. Check it, or ask an owner to sign you in.';
+      throw new AdminRequestError(message, 'validation_failed', [{ path: ['email'], message }]);
+    }
+    this.#user = { id: person.id, email: person.email, name: person.name, role: 'owner' };
+    return this.#user;
+  }
+
+  #requireSetupCode(code: string): void {
+    if (this.#setupCode === undefined) throw new AdminRequestError('This site has no setup code.', 'forbidden');
+    if (code.trim() === '') throw new AdminRequestError('Enter the setup code.', 'validation_failed', [{ path: ['code'], message: 'Enter the setup code.' }]);
+    if (code.trim() !== this.#setupCode) {
+      const message = 'That is not this site\'s setup code. Check it in your hosting settings and try again.';
+      throw new AdminRequestError(message, 'validation_failed', [{ path: ['code'], message }]);
+    }
+  }
+
+  async #delayed(): Promise<void> {
+    if (this.#delay > 0) await new Promise((resolve) => setTimeout(resolve, this.#delay));
   }
 
   listContentTypes(): Promise<readonly ContentTypeDef[]> {

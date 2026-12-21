@@ -121,3 +121,20 @@ it('removes a passkey by id, and says so in its own words when the server refuse
   expect(calls[0]).toEqual({ url: '/api/cms/auth/passkey/delete-passkey', method: 'POST', body: { id: 'p1' } });
   await expect(client.removePasskey('someone-elses')).rejects.toThrow('The passkey could not be removed. Try again.');
 });
+
+it('sets a site up with its code and hands back who is signed in', async () => {
+  const { fetch, calls } = server(Response.json({ user: { id: 'u1', email: 'maya@example.com', name: 'Maya', role: 'owner' } }));
+  const user = await createAuthClient({ fetch }).setUpSite({ code: 'plum-harbor-1937', name: 'Maya', email: 'maya@example.com' });
+  expect(user).toEqual({ id: 'u1', email: 'maya@example.com', name: 'Maya' });
+  expect(calls).toEqual([{ url: '/api/cms/auth/setup', method: 'POST', body: { code: 'plum-harbor-1937', name: 'Maya', email: 'maya@example.com' } }]);
+});
+
+it('says what the server said about setting up, and on which field', async () => {
+  const refusal = Response.json({ error: { code: 'validation_failed', message: 'Wrong.', issues: [{ path: ['code'], message: 'That is not this site\'s setup code.' }] } }, { status: 422 });
+  const conflict = Response.json({ error: { code: 'conflict', message: 'This site already has people who can sign in.' } }, { status: 409 });
+  const { fetch, calls } = server(refusal, conflict);
+  const client = createAuthClient({ fetch });
+  await expect(client.setUpSite({ code: 'x', name: 'Maya', email: 'maya@example.com' })).rejects.toMatchObject({ message: 'That is not this site\'s setup code.', field: 'code', code: 'validation_failed' });
+  await expect(client.signInWithSetupCode({ code: 'x', email: 'maya@example.com' })).rejects.toMatchObject({ message: 'This site already has people who can sign in.', code: 'conflict' });
+  expect(calls[1]).toEqual({ url: '/api/cms/auth/setup/sign-in', method: 'POST', body: { code: 'x', email: 'maya@example.com' } });
+});

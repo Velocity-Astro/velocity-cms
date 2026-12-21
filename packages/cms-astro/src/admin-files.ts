@@ -6,6 +6,17 @@ import type { DemoBarConfig } from './demo-bar.js';
 /** On a host with no disk the integration bundles the editor's page, and its files are served as the site's own. */
 const bundledTemplate = (built as { editorTemplate?: string }).editorTemplate;
 
+/** What unlocks the setup screen: the site's setup code (`VELOCITY_CMS_SETUP_CODE`), its secret (`VELOCITY_CMS_SECRET`). */
+export type SetupKey = 'code' | 'secret';
+
+/** What the page says about setting the site up, asked each time it is served. */
+export interface SetupState {
+  /** What unlocks the setup screen. Empty when nothing does. */
+  readonly keys: readonly SetupKey[];
+  /** Whether nobody can sign in yet, so the editor opens on the setup screen. */
+  readonly needsOwner: boolean;
+}
+
 /** What the editor needs to know about the site, written into its page. */
 export interface EditorPageConfig {
   readonly siteName: string;
@@ -19,6 +30,13 @@ export interface EditorPageConfig {
    * screen then says so, and how to get a link instead. Left out when email is sent.
    */
   readonly sendsEmail?: false;
+  /**
+   * While nobody can sign in, `true`: the editor opens on the setup screen, where the first owner
+   * is made with what `setupKeys` names. Left out for good once anyone can sign in.
+   */
+  readonly needsOwner?: true;
+  /** What unlocks the setup screen and, while no email is sent, signs an owner in. Left out when nothing does. */
+  readonly setupKeys?: readonly SetupKey[];
 }
 
 interface StaticFile {
@@ -88,8 +106,14 @@ export class AdminFiles {
   }
 
   /** The editor's page with its settings written in, the site called `siteName` when one is given. */
-  #pageFor(siteName: string | null | undefined, sendsEmail: boolean | undefined): string {
-    const config = { ...this.#config, ...(siteName && { siteName }), ...(sendsEmail === false && { sendsEmail }) };
+  #pageFor(siteName: string | null | undefined, sendsEmail: boolean | undefined, setup: SetupState | undefined): string {
+    const config: EditorPageConfig = {
+      ...this.#config,
+      ...(siteName && { siteName }),
+      ...(sendsEmail === false && { sendsEmail }),
+      ...(setup?.needsOwner === true && { needsOwner: true }),
+      ...(setup !== undefined && setup.keys.length > 0 && { setupKeys: setup.keys }),
+    };
     // `<` is escaped so nothing in a site's name can end the block and start a script.
     const settings = JSON.stringify(config).replaceAll('<', '\\u003c');
     // A function, so nothing in the name is read as a pattern of the replacement.
@@ -98,9 +122,10 @@ export class AdminFiles {
 
   /**
    * Answers a request for anything under the editor's address. `siteName` is what an owner called
-   * the site, when they did; `sendsEmail` is `false` when sign-in links go only to the server's log.
+   * the site, when they did; `sendsEmail` is `false` when sign-in links go only to the server's log;
+   * `setup` says whether the site still needs its first owner and what unlocks the setup screen.
    */
-  respond(request: Request, siteName?: string | null, sendsEmail?: boolean): Response {
+  respond(request: Request, siteName?: string | null, sendsEmail?: boolean, setup?: SetupState): Response {
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       return new Response(null, { status: 405, headers: { allow: 'GET, HEAD' } });
     }
@@ -116,6 +141,6 @@ export class AdminFiles {
     // A missing file must not be answered with the page: a browser would try to run it.
     if (inside.startsWith('assets/')) return new Response(null, { status: 404 });
     // Every other address is a screen of the editor, which works out which one in the browser.
-    return new Response(this.#pageFor(siteName, sendsEmail), { headers: PAGE_HEADERS });
+    return new Response(this.#pageFor(siteName, sendsEmail, setup), { headers: PAGE_HEADERS });
   }
 }

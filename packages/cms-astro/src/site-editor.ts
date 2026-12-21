@@ -114,6 +114,8 @@ async function createHost(origin: string, settings: SiteEditorSettings): Promise
       siteName,
       ...(named && { siteNameNow: named }),
       sendsEmailNow: () => mail.sendsEmail(),
+      // A host that runs many sites makes each one's owner itself, and keeps the secret to itself.
+      ...(hosted === undefined && { setupCode: process.env.VELOCITY_CMS_SETUP_CODE, setupWithSecret: true }),
       adminPath: settings.adminPath,
       mailer: mail,
       ...(settings.images && { images: settings.images }),

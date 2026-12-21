@@ -107,9 +107,18 @@ minutes (a Vercel cron in `vercel.json`, a Netlify scheduled function, a cron on
 1. Run the seed against the live database once, and on every deploy (the build command or a
    release step): `node cms/seed.mjs` with the host's settings. It is safe to run again and
    never touches what people edited.
-2. Make the first owner against the live database: `npx velocity-cms owner <email> "<name>"`
-   with `VELOCITY_CMS_DATABASE_URL`, `VELOCITY_CMS_SECRET` and `VELOCITY_CMS_ORIGIN` set as on
-   the host. It prints a sign-in link that works once, for ten minutes.
+2. Make the first owner. The simplest way is the editor itself: while nobody can sign in, `/admin`
+   opens on a setup screen that asks for the setup code, a name and an email, makes that person
+   the owner and signs them in at once, with no email. The code is `VELOCITY_CMS_SETUP_CODE` when
+   the host has one (12 characters or more, such as `openssl rand -base64 18`; set it with the
+   other settings when someone else will claim the site), and the site's secret works too. The
+   screen closes for good once anyone can sign in. Or, from the command line, against the live
+   database: `npx velocity-cms owner <email> "<name>"` with `VELOCITY_CMS_DATABASE_URL`,
+   `VELOCITY_CMS_SECRET` and `VELOCITY_CMS_ORIGIN` set as on the host. It prints a sign-in link
+   that works once, for ten minutes.
+3. Until email is set up (Settings, Email), an owner can sign in again with the setup code on the
+   sign-in screen ("Sign in with the setup code"), so nobody has to read the host's log. Tell the
+   owner to add a passkey after their first sign-in.
 
 ## 5. Check it answers
 
