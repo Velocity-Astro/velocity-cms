@@ -116,8 +116,15 @@ export interface PluginSettingsPanel {
 export interface PluginHomeCard {
   readonly id: string;
   /**
-   * How wide it is. Left out, it is `wide`: the whole width. `half` cards that follow each other,
-   * of one plugin or several, sit two to a row, and one on its own on a phone.
+   * What it is called where people choose what their Home shows, and on its frame while they
+   * arrange it: "Visitors and search". Left out, the plugin's own name.
+   */
+  readonly label?: string;
+  /**
+   * How wide it starts. Left out, it is `wide`: the whole width; `half` cards that follow each
+   * other, of one plugin or several, sit two to a row, and one on its own on a phone. Each person
+   * may then give it the other width, move it among the rest of Home or hide it, and a hidden card
+   * is not drawn at all, so it asks for nothing.
    */
   readonly size?: 'wide' | 'half';
   readonly Component: ComponentType;
@@ -281,6 +288,7 @@ export class PluginExtensions {
         homeCard: (card) => {
           named('card', card.id);
           if (card.size !== undefined && card.size !== 'wide' && card.size !== 'half') throw new Error(`A card's size is "wide" or "half", and "${String(card.size)}" is neither.`);
+          if (card.label !== undefined && (typeof card.label !== 'string' || card.label.trim() === '' || card.label.length > 80)) throw new Error(`A card's label is a few words, and "${String(card.label)}" is not.`);
           homeCards.push({ ...card, plugin: name });
         },
         contactPanel: (panel) => {

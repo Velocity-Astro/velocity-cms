@@ -857,9 +857,9 @@ export function analyticsEditor({ React, ui, client, links, register }: PluginEd
   // A screen people open every day: beside Home in the sidebar, not under Plugins.
   register.screen({ id: SCREEN, label: 'Analytics', description: 'Visitors from Google Analytics and searches from Google Search Console.', place: 'main', icon: 'chart-line', Component: AnalyticsScreen });
   register.settingsPanel({ id: 'google', Component: GoogleSettings });
-  register.homeCard({ id: 'visitors', Component: HomeCard });
-  register.homeCard({ id: 'top-pages', size: 'half', Component: TopPagesCard });
-  register.homeCard({ id: 'sources', size: 'half', Component: SourcesCard });
-  register.homeCard({ id: 'top-searches', size: 'half', Component: TopSearchesCard });
-  register.homeCard({ id: 'countries', size: 'half', Component: CountriesCard });
+  register.homeCard({ id: 'visitors', label: 'Visitors and search', Component: HomeCard });
+  register.homeCard({ id: 'top-pages', label: 'Top pages', size: 'half', Component: TopPagesCard });
+  register.homeCard({ id: 'sources', label: 'Where visitors come from', size: 'half', Component: SourcesCard });
+  register.homeCard({ id: 'top-searches', label: 'Top searches', size: 'half', Component: TopSearchesCard });
+  register.homeCard({ id: 'countries', label: 'Countries', size: 'half', Component: CountriesCard });
 }

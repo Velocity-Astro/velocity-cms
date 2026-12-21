@@ -21,3 +21,4 @@ export * from './Outline/index.js';
 export * from './Welcome/index.js';
 export * from './SiteWindow/index.js';
 export * from './DemoBar/index.js';
+export * from './WidgetBoard/index.js';

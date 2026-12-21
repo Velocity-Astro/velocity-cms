@@ -89,6 +89,8 @@ Rules:
   plugin's own actor, with the permissions it declared (`contact:manage` to note on a contact).
 - **In the editor**, `register.contactPanel` and `register.formPanel` add a card to a contact and a
   tab to a form, beside `screen`, `entryPanel` and `homeCard`. The Payments plugin uses all of it.
+  A `homeCard` gives a `label` (its name in Home's Customize panel) and a starting `size`: people
+  move, resize and hide it, and a hidden card is not drawn, so fetch in `render`, never in `setup`.
   `register.settingsPanel` draws a part of the plugin's own at the top of its settings window (an
   address to paste into another service, how the setup stands), so setup stays off its screens;
   `links.settings()` opens that window and `links.contact(id)` a contact.

@@ -128,3 +128,66 @@ it('leaves the most liked out of a site where no type takes likes', async () => 
   await screen.findByRole('grid', { name: 'Recent changes' });
   expect(screen.queryByRole('heading', { name: 'Most liked' })).toBeNull();
 });
+
+it('lets each person switch widgets off and move them, keeping what they chose', async () => {
+  const user = userEvent.setup();
+  const { client, unmount } = renderApp('/', signedIn);
+  await screen.findByRole('grid', { name: 'Recent changes' });
+  await user.click(screen.getByRole('button', { name: 'Customize' }));
+  const panel = within(screen.getByRole('complementary', { name: 'Widgets' }));
+  // Each widget the person may see, under where it comes from, switched on.
+  expect(panel.getAllByRole('switch').map((one) => one.closest('label')?.textContent)).toEqual(['Content at a glance', 'Content by type', 'Recent changes', 'Submissions', 'Inbox', 'Follow-ups', 'Pipeline']);
+  await user.click(panel.getByRole('switch', { name: 'Content by type' }));
+  await user.click(screen.getByRole('button', { name: 'Move Recent changes earlier' }));
+  await user.click(screen.getByRole('button', { name: 'Hide Inbox' }));
+  await user.click(panel.getByRole('button', { name: 'Done' }));
+  expect(await screen.findByText('Your Home is saved')).toBeTruthy();
+  expect(screen.queryByRole('complementary', { name: 'Widgets' })).toBeNull();
+  expect(screen.getByText('2 widgets are switched off.')).toBeTruthy();
+  expect(screen.queryByRole('figure', { name: 'Content by type' })).toBeNull();
+  expect(screen.queryByRole('region', { name: 'Inbox' })).toBeNull();
+  const saved = (await client.getHomeLayouts()).mine.widgets;
+  expect(saved?.map((place) => `${place.id}${place.hidden ? ' off' : ''}`)).toEqual(['content', 'by-type off', 'recent', 'submissions', 'inbox off', 'follow-ups', 'pipeline']);
+  // It stays so the next time Home opens.
+  unmount();
+  renderApp('/', { ...signedIn, homeLayouts: { mine: saved ?? null } });
+  await screen.findByRole('grid', { name: 'Recent changes' });
+  expect(screen.queryByRole('figure', { name: 'Content by type' })).toBeNull();
+});
+
+it('puts everything back as it was when the person cancels', async () => {
+  const user = userEvent.setup();
+  const { client } = renderApp('/', signedIn);
+  await screen.findByRole('grid', { name: 'Recent changes' });
+  await user.click(screen.getByRole('button', { name: 'Customize' }));
+  await user.click(screen.getByRole('button', { name: 'Hide Recent changes' }));
+  expect(screen.queryByRole('grid', { name: 'Recent changes' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(await screen.findByRole('grid', { name: 'Recent changes' })).toBeTruthy();
+  expect((await client.getHomeLayouts()).mine).toEqual({ widgets: null, revision: 0 });
+});
+
+it("lets an owner make their layout the team's, which anyone can go back to", async () => {
+  const user = userEvent.setup();
+  const { client, unmount } = renderApp('/', signedIn);
+  await screen.findByRole('grid', { name: 'Recent changes' });
+  await user.click(screen.getByRole('button', { name: 'Customize' }));
+  await user.click(screen.getByRole('switch', { name: 'Pipeline' }));
+  await user.click(screen.getByRole('button', { name: 'Use this layout for the team' }));
+  expect(await screen.findByText('The team starts from this layout now')).toBeTruthy();
+  const layouts = await client.getHomeLayouts();
+  expect(layouts.site.widgets?.find((place) => place.id === 'pipeline')?.hidden).toBe(true);
+  expect(layouts.mine.widgets).toBeNull();
+  unmount();
+
+  // An editor with their own layout goes back to the team's, and cannot set it.
+  renderApp('/', { ...signedIn, user: { ...sampleUser, role: 'editor' }, homeLayouts: { site: layouts.site.widgets, mine: [{ id: 'recent', size: 'full', hidden: true }] } });
+  await screen.findByRole('figure', { name: 'Content by type' });
+  expect(screen.queryByRole('grid', { name: 'Recent changes' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Customize' }));
+  expect(screen.queryByRole('button', { name: 'Use this layout for the team' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Reset to the team layout' }));
+  expect((screen.getByRole('switch', { name: 'Pipeline' }) as HTMLInputElement).checked).toBe(false);
+  await user.click(screen.getByRole('button', { name: 'Done' }));
+  expect(await screen.findByRole('grid', { name: 'Recent changes' })).toBeTruthy();
+});

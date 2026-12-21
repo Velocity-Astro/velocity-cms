@@ -49,6 +49,8 @@ export interface CmsEvents {
   'custom-fields.saved': { fields: CustomFields; actor: Actor };
   /** One part of the site's settings was saved, such as how its email is sent. It carries no key. */
   'settings.saved': { area: SettingsArea; actor: Actor };
+  /** A layout of the editor's Home was saved: someone's own (`mine`), or the one the team starts from (`site`). */
+  'home.saved': { scope: 'mine' | 'site'; actor: Actor };
   'media.uploaded': { file: MediaFile; actor: Actor };
   'media.removed': { file: MediaFile; actor: Actor };
   /** A plugin was switched on or off, or its settings were saved. */

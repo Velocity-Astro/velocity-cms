@@ -473,7 +473,7 @@ export function salesEditor({ React, ui, client, links, register }: PluginEditor
   }
 
   register.screen({ id: SCREEN, label: 'Sales', description: 'Revenue, orders, top products and buyers, from your checkout.', place: 'main', icon: 'credit-card', Component: SalesScreen });
-  register.homeCard({ id: 'sales', Component: HomeCard });
+  register.homeCard({ id: 'sales', label: 'Sales', Component: HomeCard });
   register.contactPanel({ id: 'purchases', title: 'Purchases', Component: PurchasesPanel });
   register.settingsPanel({ id: 'setup', Component: SettingsPanel });
 }

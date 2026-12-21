@@ -663,6 +663,47 @@ export type TimelineItem =
 /** The parts of a site's settings an owner fills in in the editor. */
 export type SettingsArea = 'email' | 'storage' | 'general' | 'forms';
 
+/**
+ * How wide a widget of the editor's Home is: a third, half or two thirds of a row, or all of it.
+ * On a phone every widget takes the whole row.
+ */
+export type HomeWidgetSize = 'third' | 'half' | 'twoThirds' | 'full';
+
+/** One widget of the editor's Home, where a layout puts it: its id, how wide it is and whether it is shown. */
+export interface HomeWidgetPlace {
+  /** The widget's id: `content` for one of the CMS's own, `<plugin>/<card>` for a plugin's. */
+  readonly id: string;
+  readonly size: HomeWidgetSize;
+  readonly hidden: boolean;
+}
+
+/**
+ * A layout of the editor's Home as it is kept. `widgets` is in the order they are shown; a widget
+ * it does not name (a plugin switched on since) takes its own place and width. `null` is a person
+ * who follows the site's layout. `revision` is 0 while nothing was ever saved.
+ */
+export interface SavedHomeLayout {
+  readonly widgets: readonly HomeWidgetPlace[] | null;
+  readonly revision: number;
+}
+
+/** The layouts the editor's Home is drawn from, for the person signed in. */
+export interface HomeLayouts {
+  /** Their own, which follows the site's while its `widgets` is `null`. */
+  readonly mine: SavedHomeLayout;
+  /** The one the team starts from, which an owner sets. `null` widgets: the CMS's own order. */
+  readonly site: SavedHomeLayout;
+  /** Whether they may set the team's layout. */
+  readonly canSetDefault: boolean;
+}
+
+/** A layout as the editor sends it: the widgets, or `null` to follow the site's (or, for the site's, the CMS's own). */
+export interface HomeLayoutChanges {
+  readonly widgets: readonly HomeWidgetPlace[] | null;
+  /** The revision the editor loaded. */
+  readonly expectedRevision: number;
+}
+
 /** The services the CMS can send email through. */
 export type EmailProvider = 'resend';
 

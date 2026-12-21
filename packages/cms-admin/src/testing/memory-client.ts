@@ -28,6 +28,9 @@ import {
   type EmailSettings,
   type EmailSettingsChanges,
   type GeneralSettings,
+  type HomeLayouts,
+  type HomeWidgetPlace,
+  type HomeLayoutChanges,
   type GeneralSettingsChanges,
   type StorageSettings,
   type AccountInfo,
@@ -94,6 +97,8 @@ export interface MemoryAdminClientOptions {
   readonly plugins?: readonly unknown[];
   /** What visitors liked before the first request. */
   readonly likes?: readonly Like[];
+  /** How Home is laid out at the start: the signed-in person's own layout, and the team's. */
+  readonly homeLayouts?: { readonly mine?: readonly HomeWidgetPlace[] | null; readonly site?: readonly HomeWidgetPlace[] | null };
   /** Everyone who can sign in. Defaults to the person signed in at the start. */
   readonly people?: readonly Person[];
   /** The language new entries are written in. Defaults to `en`. */
@@ -201,6 +206,9 @@ export class MemoryAdminClient implements AdminClient {
       for (const entry of options.entries ?? []) await entries.save(entry, { expectedRevision: null, actorId: 'seed' });
       await seedForms(cms, options.forms, options.submissions);
       for (const like of options.likes ?? []) await likes.add(like);
+      const seeder = { kind: 'user' as const, id: options.user?.id ?? 'seed', role: 'owner' as const };
+      if (options.homeLayouts?.site) await cms.home.saveSite(seeder, { widgets: options.homeLayouts.site, expectedRevision: 0 });
+      if (options.homeLayouts?.mine) await cms.home.saveMine(seeder, { widgets: options.homeLayouts.mine, expectedRevision: 0 });
       await cms.plugins.load(options.plugins ?? []);
     })();
   }
@@ -518,6 +526,18 @@ export class MemoryAdminClient implements AdminClient {
 
   sendTestEmail(): Promise<void> {
     return this.#request((actor) => this.#cms.settings.testEmail(actor));
+  }
+
+  getHomeLayouts(): Promise<HomeLayouts> {
+    return this.#request((actor) => this.#cms.home.layouts(actor));
+  }
+
+  saveMyHomeLayout(changes: HomeLayoutChanges): Promise<HomeLayouts> {
+    return this.#request((actor) => this.#cms.home.saveMine(actor, changes));
+  }
+
+  saveSiteHomeLayout(changes: HomeLayoutChanges): Promise<HomeLayouts> {
+    return this.#request((actor) => this.#cms.home.saveSite(actor, changes));
   }
 
   getGeneralSettings(): Promise<GeneralSettings> {

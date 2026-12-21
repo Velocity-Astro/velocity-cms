@@ -1,4 +1,4 @@
-import type { AccountInfo, FormsSettings, FormsSettingsChanges, GeneralSettings, GeneralSettingsChanges, EmailSettings, EmailSettingsChanges, StorageSettings, StorageSettingsChanges, ContactImportReport, ContactImportRow, CustomFields, CustomFieldsChanges, Contact, ContactChanges, Deal, DealChanges, DealSubject, Forecast, LikeCount, NewDeal, Pipeline, PipelineChanges, TeamMember, ContactNote, NewContact, TimelineItem, PluginSettings, PluginTask, PluginInfo, PluginEditorInfo, PluginRouteMethod, ContentTypeChanges, ContentTypeDef, ContentTypeKind, Entry, EntryData, EntryPresence, PresenceSaid, FieldArrangement, FieldChanges, FieldSection, FormChanges, FormDef, LocalizedText, NewForm, Submission, SubmissionStatus, NewField, NewUpload, Page, PreviewLink, Revision, Role, SiteImage, TypePlace } from '@velocity-astro/cms-core';
+import type { HomeLayoutChanges, HomeLayouts, AccountInfo, FormsSettings, FormsSettingsChanges, GeneralSettings, GeneralSettingsChanges, EmailSettings, EmailSettingsChanges, StorageSettings, StorageSettingsChanges, ContactImportReport, ContactImportRow, CustomFields, CustomFieldsChanges, Contact, ContactChanges, Deal, DealChanges, DealSubject, Forecast, LikeCount, NewDeal, Pipeline, PipelineChanges, TeamMember, ContactNote, NewContact, TimelineItem, PluginSettings, PluginTask, PluginInfo, PluginEditorInfo, PluginRouteMethod, ContentTypeChanges, ContentTypeDef, ContentTypeKind, Entry, EntryData, EntryPresence, PresenceSaid, FieldArrangement, FieldChanges, FieldSection, FormChanges, FormDef, LocalizedText, NewForm, Submission, SubmissionStatus, NewField, NewUpload, Page, PreviewLink, Revision, Role, SiteImage, TypePlace } from '@velocity-astro/cms-core';
 
 /** The person who is signed in. */
 export interface SessionUser {
@@ -339,6 +339,12 @@ export interface AdminClient {
   saveEmailSettings(changes: EmailSettingsChanges): Promise<EmailSettings>;
   /** Sends a test email to whoever is signed in, the way the site's email is sent now. */
   sendTestEmail(): Promise<void>;
+  /** How the signed-in person's Home is laid out, and the layout the team starts from. */
+  getHomeLayouts(): Promise<HomeLayouts>;
+  /** Saves the signed-in person's own layout of Home; `null` widgets follow the team's again. */
+  saveMyHomeLayout(changes: HomeLayoutChanges): Promise<HomeLayouts>;
+  /** Saves the layout of Home the team starts from and goes back to. Owners only. */
+  saveSiteHomeLayout(changes: HomeLayoutChanges): Promise<HomeLayouts>;
   /** The site's basics: what it is called. Owners only. */
   getGeneralSettings(): Promise<GeneralSettings>;
   saveGeneralSettings(changes: GeneralSettingsChanges): Promise<GeneralSettings>;

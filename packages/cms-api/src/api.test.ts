@@ -716,6 +716,19 @@ describe('forms and what they were sent', () => {
     expect((await call('PUT', '/settings/general', { siteName: 'X', expectedRevision: 1 })).status).toBe(403);
   });
 
+  it("lays out each person's Home, and lets owners set the team's", async () => {
+    const widgets = [{ id: 'recent', size: 'full', hidden: false }];
+    authenticator.session = as('editor');
+    expect((await call('GET', '/home-layout')).body).toEqual({ mine: { widgets: null, revision: 0 }, site: { widgets: null, revision: 0 }, canSetDefault: false });
+    expect((await call('PUT', '/home-layout/mine', { widgets, expectedRevision: 0 })).body).toMatchObject({ mine: { widgets, revision: 1 } });
+    expect((await call('PUT', '/home-layout/mine', { widgets: [{ id: 'recent', size: 'huge', hidden: false }], expectedRevision: 1 })).status).toBe(400);
+    expect((await call('PUT', '/home-layout/mine', { widgets: null, expectedRevision: 0 })).status).toBe(409);
+    expect((await call('PUT', '/home-layout/site', { widgets, expectedRevision: 0 })).status).toBe(403);
+    authenticator.session = as('owner');
+    expect((await call('PUT', '/home-layout/site', { widgets, expectedRevision: 0, extra: 1 })).status).toBe(400);
+    expect((await call('PUT', '/home-layout/site', { widgets, expectedRevision: 0 })).body).toMatchObject({ site: { widgets, revision: 1 }, canSetDefault: true });
+  });
+
   it('saves where uploads are kept without ever sending the secret key back, for owners only', async () => {
     authenticator.session = as('owner');
     expect((await call('GET', '/settings/storage')).body).toMatchObject({ endpoint: '', hasSecret: false, revision: 0 });

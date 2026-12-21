@@ -235,6 +235,10 @@ const formsSettingsChanges = z.strictObject({
   postsPerAddress: z.number(),
   expectedRevision: z.number().int().min(0),
 });
+const homeLayoutChanges = z.strictObject({
+  widgets: z.array(z.strictObject({ id: z.string().max(100), size: z.enum(['third', 'half', 'twoThirds', 'full']), hidden: z.boolean() })).max(200).nullable(),
+  expectedRevision: z.number().int().min(0),
+});
 const generalSettingsChanges = z.strictObject({ siteName: z.string().max(1000), expectedRevision: z.number().int().min(0) });
 const pipelineChanges = z.strictObject({
   stages: z.array(z.strictObject({ id: z.string().optional(), label: z.string().optional(), kind: z.enum(['open', 'won', 'lost']), chance: z.number().optional() })).max(50),
@@ -300,7 +304,7 @@ export class CmsApi {
     this.#options = options;
     this.#basePath = `/${(options.basePath ?? '/api/cms').split('/').filter(Boolean).join('/')}`;
     this.#adminPath = `/${(options.adminPath ?? '/admin').split('/').filter(Boolean).join('/')}`;
-    const { schema, content, presence, likes, fields, media, previews, plugins, forms, submissions, contacts, pipeline, deals, customFields, settings, accounts } = options.cms;
+    const { schema, content, presence, likes, fields, media, previews, plugins, forms, submissions, contacts, pipeline, deals, customFields, settings, accounts, home } = options.cms;
     const defaultLocale = options.defaultLocale ?? 'en';
 
     this.#router
@@ -484,6 +488,15 @@ export class CmsApi {
       .add('POST', '/settings/email/test', async (call) => {
         await settings.testEmail(actor(call));
         return json({});
+      })
+      .add('GET', '/home-layout', async (call) => json(await home.layouts(actor(call))))
+      .add('PUT', '/home-layout/mine', async (call) => {
+        const who = actor(call);
+        return json(await home.saveMine(who, parse(homeLayoutChanges, await this.#body(call.request))));
+      })
+      .add('PUT', '/home-layout/site', async (call) => {
+        const who = actor(call);
+        return json(await home.saveSite(who, parse(homeLayoutChanges, await this.#body(call.request))));
       })
       .add('GET', '/settings/general', async (call) => json(await settings.general(actor(call))))
       .add('PUT', '/settings/general', async (call) => {
