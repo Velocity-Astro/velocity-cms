@@ -349,6 +349,15 @@
       "uses": ["IconButton", "Menu", "Tag"]
     },
     {
+      "name": "WidgetBoard",
+      "layer": "pattern",
+      "group": "Data",
+      "description": "Widgets in rows of twelve columns, each a third, half, two thirds or the whole of a row. While it is arranged, each widget is dragged or moved a place with its buttons, given another width or hidden, and a panel shows beside it.",
+      "example": "<WidgetBoard label=\"Home\" items={widgets} labels={labels} isEditing={isCustomizing} panel={<WidgetsPanel />} panelLabel=\"Widgets\" onMove={move} onResize={resize} onHide={hide} />",
+      "useInstead": "Grid for cards always shown in one order; Board to move things between named states.",
+      "uses": ["IconButton", "Segmented"]
+    },
+    {
       "name": "OptionPicker",
       "layer": "pattern",
       "group": "Overlays",

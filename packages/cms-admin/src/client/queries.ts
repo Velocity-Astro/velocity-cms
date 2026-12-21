@@ -1,5 +1,5 @@
 import { MutationCache, QueryCache, QueryClient, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { AccountInfo, PresentOther, PresenceSaid, FormsSettingsChanges, GeneralSettingsChanges, EmailSettingsChanges, StorageSettingsChanges, ContactImportReport, ContactImportRow, ContentTypeChanges, EntryData, ContentTypeDef, Entry, FieldArrangement, FieldChanges, FieldSection, Contact, ContactChanges, DealChanges, NewDeal, Page, PipelineChanges, CustomFieldsChanges, FormChanges, FormDef, NewContact, NewForm, NewUpload, Role, SubmissionStatus } from '@velocity-astro/cms-core';
+import type { HomeLayoutChanges, AccountInfo, PresentOther, PresenceSaid, FormsSettingsChanges, GeneralSettingsChanges, EmailSettingsChanges, StorageSettingsChanges, ContactImportReport, ContactImportRow, ContentTypeChanges, EntryData, ContentTypeDef, Entry, FieldArrangement, FieldChanges, FieldSection, Contact, ContactChanges, DealChanges, NewDeal, Page, PipelineChanges, CustomFieldsChanges, FormChanges, FormDef, NewContact, NewForm, NewUpload, Role, SubmissionStatus } from '@velocity-astro/cms-core';
 import type { ConnectionAnswer, ContactListQuery, DealListQuery, EntryChanges, EntryListQuery, ImageList, NewAccessToken, NewEntry, NewPerson, Profile, ProfileChanges, NewType, NewTypeField, SubmissionListQuery } from './admin-client.js';
 import { useEffect, useRef } from 'react';
 import { AdminRequestError } from './errors.js';
@@ -60,6 +60,7 @@ const keys = {
   storageSettings: ['settings', 'storage'] as const,
   formsSettings: ['settings', 'forms'] as const,
   generalSettings: ['settings', 'general'] as const,
+  homeLayouts: ['home-layout'] as const,
   accounts: ['settings', 'accounts'] as const,
 };
 
@@ -765,6 +766,26 @@ export function useSaveEmailSettings() {
 export function useSendTestEmail() {
   const client = useClient();
   return useMutation({ mutationFn: () => client.sendTestEmail() });
+}
+
+/** How the signed-in person's Home is laid out, and the layout the team starts from. */
+export function useHomeLayouts() {
+  const client = useClient();
+  return useQuery({ queryKey: keys.homeLayouts, queryFn: () => client.getHomeLayouts() });
+}
+
+/** Saves the person's own layout of Home. A refusal asks for the layouts again, so the next save is made after the newest. */
+export function useSaveMyHomeLayout() {
+  const client = useClient();
+  const cache = useQueryClient();
+  return useMutation({ mutationFn: (changes: HomeLayoutChanges) => client.saveMyHomeLayout(changes), onSuccess: (saved) => cache.setQueryData(keys.homeLayouts, saved), onError: () => cache.invalidateQueries({ queryKey: keys.homeLayouts }) });
+}
+
+/** Saves the layout of Home the team starts from. Owners only. */
+export function useSaveSiteHomeLayout() {
+  const client = useClient();
+  const cache = useQueryClient();
+  return useMutation({ mutationFn: (changes: HomeLayoutChanges) => client.saveSiteHomeLayout(changes), onSuccess: (saved) => cache.setQueryData(keys.homeLayouts, saved), onError: () => cache.invalidateQueries({ queryKey: keys.homeLayouts }) });
 }
 
 /** The site's basics. Owners only. */

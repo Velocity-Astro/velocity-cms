@@ -1,13 +1,15 @@
-import { BarChart, Button, Card, EmptyState, Grid, Inline, Link, PageBody, SiteWindow, Split, Stack, Stat, Table, Tag, Text, Welcome, type TableColumn, type TableRow } from '@velocity-astro/cms-ui';
-import { HOME_SLUG, takesSlugPath, type ContentTypeDef, type Entry } from '@velocity-astro/cms-core';
-import { ArrowRight, ExternalLink, Inbox, MousePointer2, Shapes } from 'lucide-react';
+import { BarChart, Button, Card, EmptyState, Grid, Inline, Link, PageBody, SiteWindow, Stack, Stat, Switch, Table, Tag, Text, Welcome, WidgetBoard, toast, type TableColumn, type TableRow, type WidgetBoardItem } from '@velocity-astro/cms-ui';
+import { HOME_SLUG, takesSlugPath, type ContentTypeDef, type Entry, type HomeWidgetPlace, type HomeWidgetSize } from '@velocity-astro/cms-core';
+import { useState, type ReactNode } from 'react';
+import { ArrowRight, ExternalLink, Inbox, MousePointer2, Shapes, SlidersHorizontal } from 'lucide-react';
 import { useGo } from '../../app/use-go.js';
 import { paths } from '../../app/paths.js';
 import { ErrorState, LoadingState } from '../../app/RequestState.js';
-import { useContentTypes, useEntriesOfTypes, useForecast, useForms, useMostLiked, usePipeline, useSession, useSubmissionCountsOf, useSubmissionLists } from '../../client/queries.js';
+import { useContentTypes, useEntriesOfTypes, useForecast, useForms, useHomeLayouts, useMostLiked, usePipeline, usePluginEditorList, useSaveMyHomeLayout, useSaveSiteHomeLayout, useSession, useSubmissionCountsOf, useSubmissionLists } from '../../client/queries.js';
 import { entryState, entryTitle, groupTranslations, localized, type EntryState } from '../../lib/content.js';
 import { dayPart } from '../../lib/day-part.js';
 import { openSite } from '../../lib/open-site.js';
+import { arrangeHome, moveWidget, sameLayout, type OfferedWidget } from '../../lib/home-layout.js';
 import { relativeTime } from '../../lib/relative-time.js';
 import { useMoney, useStageName } from '../Contacts/pipeline.js';
 import { FollowUps } from './FollowUps.js';
@@ -41,15 +43,34 @@ interface Listed {
   readonly updatedAt: string;
 }
 
-/** Where the editor opens: what is waiting, how the content and what came in stand, and what changed last. */
+/** One widget Home can show: where it goes and how wide it starts, what it is called and what it draws. */
+interface HomeWidget extends OfferedWidget {
+  readonly label: string;
+  /** Where people find it when they choose what Home shows. */
+  readonly group: string;
+  readonly content: ReactNode;
+}
+
+/** Home while someone arranges it: the widgets as they will be, and whether they go back to following the team's layout. */
+interface Arranging {
+  readonly places: readonly HomeWidgetPlace[];
+  readonly followsTeam: boolean;
+}
+
+/** Where the editor opens: what is waiting, then widgets each person arranges (how the content and what came in stand, and what changed last). */
 export function HomeScreen({ siteName }: HomeScreenProps) {
   const messages = useMessages();
   const locale = useLocale();
   const go = useGo();
   const session = useSession();
   const { homeCards } = usePluginExtensions();
+  const editors = usePluginEditorList(session.data !== undefined && session.data !== null);
   const types = useContentTypes();
   const lists = useEntriesOfTypes((types.data ?? []).map((type) => ({ type: type.key, limit: PAGE })));
+  const layouts = useHomeLayouts();
+  const saveMine = useSaveMyHomeLayout();
+  const saveSite = useSaveSiteHomeLayout();
+  const [arranging, setArranging] = useState<Arranging | null>(null);
   // What visitors send, and the deals made of it, are for owners and editors.
   const readsContacts = session.data !== undefined && session.data !== null && session.data.role !== 'author';
 
@@ -86,7 +107,7 @@ export function HomeScreen({ siteName }: HomeScreenProps) {
   // The page at the top of the site: what most people come to the editor to change.
   const home = all.find(({ type, entry }) => takesSlugPath(type) && entry.slug === HOME_SLUG);
   const isCounted = !failed && !pending;
-    const homePublished = home?.entry.published?.at;
+  const homePublished = home?.entry.published?.at;
 
   const columns: TableColumn[] = [
     { id: 'title', label: messages.contentList.columnTitle },
@@ -113,6 +134,182 @@ export function HomeScreen({ siteName }: HomeScreenProps) {
   const typeOf = new Map(recent.map(({ type, entry }) => [entry.id, type.key]));
   // The kinds of content with more than one entry, largest first: what the site is made of.
   const collections = byType.filter(({ type }) => type.kind !== 'single' && type.inSettings !== true).sort((a, b) => b.listed.length - a.listed.length);
+
+  // Every widget this person may see, in Home's own order. A plugin's card goes under its plugin's name.
+  const pluginName = (plugin: string) => {
+    const label = editors.data?.find((editor) => editor.name === plugin)?.label;
+    return label === undefined ? plugin : localized(label, locale);
+  };
+  const widgets: HomeWidget[] = [
+    {
+      id: 'content',
+      label: messages.home.contentWidget,
+      group: messages.home.groupContent,
+      size: 'full',
+      sizes: ['twoThirds', 'full'],
+      content: (
+        <Grid columns={3} gap={4}>
+          <Stat label={messages.home.published} value={number(count((state) => state === 'published' || state === 'unpublishedChanges'))} detail={messages.home.publishedDetail} />
+          <Stat label={messages.home.drafts} value={number(count((state) => state === 'draft'))} detail={messages.home.draftsDetail} />
+          <Stat label={messages.home.changed} value={number(count((state) => state === 'unpublishedChanges'))} detail={messages.home.changedDetail} />
+        </Grid>
+      ),
+    },
+    // What plugins put on Home, such as the site's visitors. Each keeps its own fault to itself.
+    ...homeCards.map(
+      (card): HomeWidget => ({
+        id: `${card.plugin}/${card.id}`,
+        label: card.label ?? pluginName(card.plugin),
+        group: pluginName(card.plugin),
+        size: card.size === 'half' ? 'half' : 'full',
+        sizes: ['half', 'full'],
+        content: <PluginCard card={card} />,
+      }),
+    ),
+    {
+      id: 'by-type',
+      label: messages.home.byTypeTitle,
+      group: messages.home.groupContent,
+      size: 'half',
+      sizes: ['third', 'half', 'full'],
+      content: (
+        <Card title={messages.home.byTypeTitle} description={messages.home.byTypeHelp}>
+          {collections.length === 0 ? (
+            <Text size="sm" tone="muted">
+              {messages.home.byTypeEmpty}
+            </Text>
+          ) : (
+            <BarChart
+              label={messages.home.byTypeTitle}
+              layout="rows"
+              bars={collections.map(({ type, listed }) => ({
+                id: type.id,
+                label: localized(type.label, locale),
+                value: listed.length,
+                valueText: messages.contentList.description(listed.length),
+              }))}
+            />
+          )}
+        </Card>
+      ),
+    },
+    ...(readsContacts ? [{ id: 'submissions', label: messages.home.submissionsTitle, group: messages.home.groupForms, size: 'half', sizes: ['third', 'half', 'full'], content: <SubmissionsByDay /> } satisfies HomeWidget] : []),
+    {
+      id: 'recent',
+      label: messages.home.recentTitle,
+      group: messages.home.groupContent,
+      size: 'twoThirds',
+      sizes: ['twoThirds', 'full'],
+      content: (
+        <Card title={messages.home.recentTitle} isFlush>
+          {rows.length === 0 ? (
+            <EmptyState icon={Inbox} title={messages.home.recentEmpty} description={messages.home.recentEmptyDescription} />
+          ) : (
+            <Table label={messages.home.recentTitle} columns={columns} rows={rows} frame="none" onRowAction={(id) => go(paths.entry(typeOf.get(id) ?? '', id))} />
+          )}
+        </Card>
+      ),
+    },
+    ...(readsContacts
+      ? ([
+          { id: 'inbox', label: messages.home.inboxTitle, group: messages.home.groupForms, size: 'third', sizes: ['third', 'half'], content: <InboxCard /> },
+          ...(session.data ? [{ id: 'follow-ups', label: messages.home.followUpsTitle, group: messages.home.groupForms, size: 'third', sizes: ['third', 'half'], content: <FollowUps userId={session.data.id} /> } satisfies HomeWidget] : []),
+          { id: 'pipeline', label: messages.home.pipelineTitle, group: messages.home.groupForms, size: 'third', sizes: ['third', 'half'], content: <PipelineCard /> },
+        ] satisfies HomeWidget[])
+      : []),
+    ...(types.data.some((type) => type.likes !== undefined)
+      ? [{ id: 'liked', label: messages.home.likedTitle, group: messages.home.groupContent, size: 'twoThirds', sizes: ['half', 'twoThirds', 'full'], content: <MostLiked listed={all} /> } satisfies HomeWidget]
+      : []),
+  ];
+  const byId = new Map(widgets.map((widget) => [widget.id, widget]));
+
+  // A person's own layout, else the team's, else Home's own order. Home is not lost when the layouts cannot be read.
+  const mine = layouts.data?.mine;
+  const team = layouts.data?.site;
+  const saved = arrangeHome(widgets, mine?.widgets ?? team?.widgets ?? null);
+  const places = arranging?.places ?? saved;
+  const shown = places.filter((place) => !place.hidden);
+  const hiddenCount = places.length - shown.length;
+  const isBusy = saveMine.isPending || saveSite.isPending;
+
+  const change = (next: readonly HomeWidgetPlace[]) => setArranging({ places: next, followsTeam: false });
+  const set = (id: string, changes: Partial<HomeWidgetPlace>) => change(places.map((place) => (place.id === id ? { ...place, ...changes } : place)));
+  const finish = (title: string) => {
+    setArranging(null);
+    toast({ title, tone: 'success' });
+  };
+  const refused = (error: unknown) => toast({ title: messages.home.notSaved, description: error instanceof Error ? error.message : String(error), tone: 'danger' });
+  const done = () => {
+    if (arranging === null || layouts.data === undefined) return setArranging(null);
+    const keep = arranging.followsTeam ? null : [...arranging.places];
+    // Nothing changed: nothing is saved, and someone who follows the team's layout goes on following it.
+    if (keep !== null && sameLayout(keep, saved)) return setArranging(null);
+    if (keep === null && layouts.data.mine.widgets === null) return setArranging(null);
+    saveMine.mutate({ widgets: keep, expectedRevision: layouts.data.mine.revision }, { onSuccess: () => finish(messages.home.saved), onError: refused });
+  };
+  const makeTeamLayout = () => {
+    if (arranging === null || layouts.data === undefined) return;
+    const { mine: own } = layouts.data;
+    saveSite.mutate(
+      { widgets: [...arranging.places], expectedRevision: layouts.data.site.revision },
+      {
+        // Whoever set the team's layout follows it from now on, as everyone who resets does.
+        onSuccess: () => (own.widgets === null ? finish(messages.home.savedForTeam) : saveMine.mutate({ widgets: null, expectedRevision: own.revision }, { onSuccess: () => finish(messages.home.savedForTeam), onError: refused })),
+        onError: refused,
+      },
+    );
+  };
+
+  const items: WidgetBoardItem[] = shown.flatMap((place) => {
+    const widget = byId.get(place.id);
+    return widget === undefined ? [] : [{ id: place.id, label: widget.label, size: place.size, sizes: widget.sizes, content: widget.content }];
+  });
+  const groups = [...new Set(places.map((place) => byId.get(place.id)?.group ?? ''))].map((group) => ({ group, places: places.filter((place) => byId.get(place.id)?.group === group) }));
+
+  const panel = (
+    <Stack gap={4}>
+      <Card
+        title={messages.home.customizeTitle}
+        description={messages.home.customizeHelp}
+        footer={
+          <Inline gap={2} justify="end">
+            <Button variant="ghost" onPress={() => setArranging(null)} isDisabled={isBusy}>
+              {messages.home.cancel}
+            </Button>
+            <Button onPress={done} isPending={saveMine.isPending && !saveSite.isPending}>
+              {messages.home.done}
+            </Button>
+          </Inline>
+        }
+      >
+        <Stack gap={5}>
+          <Text size="sm" tone="muted">
+            {messages.home.widgetsHelp}
+          </Text>
+          {groups.map(({ group, places: inGroup }) => (
+            <Stack key={group} gap={2}>
+              <Text size="sm" weight="semibold">
+                {group}
+              </Text>
+              {inGroup.map((place) => (
+                <Switch key={place.id} label={byId.get(place.id)?.label ?? place.id} isSelected={!place.hidden} onChange={(isShown) => set(place.id, { hidden: !isShown })} />
+              ))}
+            </Stack>
+          ))}
+          <Button variant="secondary" onPress={() => setArranging({ places: arrangeHome(widgets, team?.widgets ?? null), followsTeam: true })} isDisabled={isBusy}>
+            {messages.home.resetToTeam}
+          </Button>
+        </Stack>
+      </Card>
+      {layouts.data?.canSetDefault === true && (
+        <Card title={messages.home.teamTitle} description={messages.home.teamHelp}>
+          <Button variant="secondary" onPress={makeTeamLayout} isPending={saveSite.isPending} isDisabled={isBusy && !saveSite.isPending}>
+            {messages.home.useForTeam}
+          </Button>
+        </Card>
+      )}
+    </Stack>
+  );
 
   return (
     <>
@@ -153,58 +350,37 @@ export function HomeScreen({ siteName }: HomeScreenProps) {
       <PageBody>
         <Stack gap={6}>
           {failed && <ErrorState error={failed.error} onRetry={() => void failed.refetch()} />}
-          {!failed && pending && <LoadingState shape="summary" />}
-          {isCounted && (
+          {!failed && (pending || layouts.isPending) && <LoadingState shape="summary" />}
+          {isCounted && !layouts.isPending && (
             <>
-              <Grid columns={3} gap={4}>
-                <Stat label={messages.home.published} value={number(count((state) => state === 'published' || state === 'unpublishedChanges'))} detail={messages.home.publishedDetail} />
-                <Stat label={messages.home.drafts} value={number(count((state) => state === 'draft'))} detail={messages.home.draftsDetail} />
-                <Stat label={messages.home.changed} value={number(count((state) => state === 'unpublishedChanges'))} detail={messages.home.changedDetail} />
-              </Grid>
-              {/* What plugins put on Home, such as the site's visitors. Each keeps its own fault to itself. */}
-              {placedCards(homeCards).map((row) =>
-                row.length === 1 && row[0]?.size !== 'half' ? (
-                  row.map((card) => <PluginCard key={`${card.plugin}/${card.id}`} card={card} />)
-                ) : (
-                  <Grid key={row.map((card) => `${card.plugin}/${card.id}`).join(' ')} columns={2} gap={4}>
-                    {row.map((card) => (
-                      <PluginCard key={`${card.plugin}/${card.id}`} card={card} />
-                    ))}
-                  </Grid>
-                ),
+              {arranging === null && (
+                <Inline justify="between" gap={2}>
+                  <Text size="sm" tone="muted">
+                    {hiddenCount > 0 ? messages.home.hiddenCount(hiddenCount) : ''}
+                  </Text>
+                  <Button variant="ghost" icon={SlidersHorizontal} onPress={() => setArranging({ places: saved, followsTeam: false })}>
+                    {messages.home.customize}
+                  </Button>
+                </Inline>
               )}
-              <Grid columns={readsContacts ? 2 : 1} gap={4}>
-                <Card title={messages.home.byTypeTitle} description={messages.home.byTypeHelp}>
-                  {collections.length === 0 ? (
-                    <Text size="sm" tone="muted">
-                      {messages.home.byTypeEmpty}
-                    </Text>
-                  ) : (
-                    <BarChart
-                      label={messages.home.byTypeTitle}
-                      layout="rows"
-                      bars={collections.map(({ type, listed }) => ({
-                        id: type.id,
-                        label: localized(type.label, locale),
-                        value: listed.length,
-                        valueText: messages.contentList.description(listed.length),
-                      }))}
-                    />
-                  )}
-                </Card>
-                {readsContacts && <SubmissionsByDay />}
-              </Grid>
-              <Split asideLabel={messages.home.asideLabel} aside={readsContacts ? <Audience /> : null}>
-                <Card title={messages.home.recentTitle} isFlush>
-                  {rows.length === 0 ? (
-                    <EmptyState icon={Inbox} title={messages.home.recentEmpty} description={messages.home.recentEmptyDescription} />
-                  ) : (
-                    <Table label={messages.home.recentTitle} columns={columns} rows={rows} frame="none" onRowAction={(id) => go(paths.entry(typeOf.get(id) ?? '', id))} />
-                  )}
-                </Card>
-                {session.data && readsContacts && <FollowUps userId={session.data.id} />}
-                {types.data.some((type) => type.likes !== undefined) && <MostLiked listed={all} />}
-              </Split>
+              <WidgetBoard
+                label={messages.home.boardLabel}
+                items={items}
+                isEditing={arranging !== null}
+                panel={panel}
+                panelLabel={messages.home.widgetsLabel}
+                labels={{
+                  width: messages.home.widgetWidth,
+                  sizes: messages.home.widgetSizes,
+                  earlier: messages.home.widgetEarlier,
+                  later: messages.home.widgetLater,
+                  hide: messages.home.widgetHide,
+                  empty: messages.home.widgetEmpty,
+                }}
+                onMove={(id, index) => change(moveWidget(places, id, index))}
+                onResize={(id, size: HomeWidgetSize) => set(id, { size })}
+                onHide={(id) => set(id, { hidden: true })}
+              />
             </>
           )}
         </Stack>
@@ -297,55 +473,50 @@ function SubmissionsByDay() {
 }
 
 /**
- * What came in from visitors, and what it may be worth: the forms with something new, and the
- * pipeline's open deals by stage. Each part shows nothing if it could not be asked for: Home is not lost over it.
+ * What came in from visitors: the forms with something new. It shows nothing if they could not be
+ * asked for: Home is not lost over it.
  */
-function Audience() {
+function InboxCard() {
   const messages = useMessages();
   const locale = useLocale();
   const forms = useForms();
   const counts = useSubmissionCountsOf((forms.data ?? []).map((form) => form.id));
+  if (!forms.isSuccess || !counts.every((one) => one.isSuccess)) return null;
+  const withNew = forms.data.map((form, index) => ({ form, fresh: counts[index]?.data?.new ?? 0 })).filter(({ fresh }) => fresh > 0);
+  const fresh = withNew.reduce((sum, { fresh: one }) => sum + one, 0);
+  const number = (value: number) => new Intl.NumberFormat(locale).format(value);
+  return (
+    <Card title={messages.home.inboxTitle} description={withNew.length === 0 ? messages.home.inboxEmpty : messages.home.inboxNew(number(fresh))} actions={<Link href={paths.forms}>{messages.home.allForms}</Link>}>
+      {withNew.length === 0 ? undefined : (
+        <Stack gap={2}>
+          {withNew.map(({ form, fresh: one }) => (
+            <Inline key={form.id} justify="between" gap={2}>
+              <Link href={paths.form(form.id)}>{localized(form.label, locale)}</Link>
+              <Tag tone="info">{messages.forms.newCount(one)}</Tag>
+            </Inline>
+          ))}
+        </Stack>
+      )}
+    </Card>
+  );
+}
+
+/** What came in may be worth: the pipeline's open deals by stage. Nothing while there are none, or they could not be asked for. */
+function PipelineCard() {
+  const messages = useMessages();
   const forecast = useForecast();
   const pipeline = usePipeline();
   const stageName = useStageName();
   const money = useMoney(pipeline.data?.currency ?? forecast.data?.currency);
-
-  const withNew = (forms.data ?? [])
-    .map((form, index) => ({ form, fresh: counts[index]?.data?.new ?? 0 }))
-    .filter(({ fresh }) => fresh > 0);
-  const fresh = withNew.reduce((sum, { fresh: one }) => sum + one, 0);
-  const number = (value: number) => new Intl.NumberFormat(locale).format(value);
-  const openStages = (forecast.data?.stages ?? []).flatMap((total) => {
-    const stage = pipeline.data?.stages.find((candidate) => candidate.id === total.stage);
+  if (!forecast.isSuccess || !pipeline.isSuccess || !forecast.data.stages.some((stage) => stage.count > 0)) return null;
+  const openStages = forecast.data.stages.flatMap((total) => {
+    const stage = pipeline.data.stages.find((candidate) => candidate.id === total.stage);
     return stage?.kind === 'open' ? [{ stage, total }] : [];
   });
-
   return (
-    <>
-      {forms.isSuccess && counts.every((one) => one.isSuccess) && (
-        <Card title={messages.home.inboxTitle} description={withNew.length === 0 ? messages.home.inboxEmpty : messages.home.inboxNew(number(fresh))} actions={<Link href={paths.forms}>{messages.home.allForms}</Link>}>
-          {withNew.length === 0 ? undefined : (
-            <Stack gap={2}>
-              {withNew.map(({ form, fresh: one }) => (
-                <Inline key={form.id} justify="between" gap={2}>
-                  <Link href={paths.form(form.id)}>{localized(form.label, locale)}</Link>
-                  <Tag tone="info">{messages.forms.newCount(one)}</Tag>
-                </Inline>
-              ))}
-            </Stack>
-          )}
-        </Card>
-      )}
-      {forecast.isSuccess && pipeline.isSuccess && forecast.data.stages.some((stage) => stage.count > 0) && (
-        <Card title={messages.home.pipelineTitle} description={messages.home.pipelineDetail(money(forecast.data.open), money(forecast.data.weighted))} actions={<Link href={paths.deals}>{messages.app.deals}</Link>}>
-          <BarChart
-            label={messages.home.pipelineTitle}
-            layout="rows"
-            bars={openStages.map(({ stage, total }) => ({ id: stage.id, label: stageName(stage), value: total.value, valueText: money(total.value) }))}
-          />
-        </Card>
-      )}
-    </>
+    <Card title={messages.home.pipelineTitle} description={messages.home.pipelineDetail(money(forecast.data.open), money(forecast.data.weighted))} actions={<Link href={paths.deals}>{messages.app.deals}</Link>}>
+      <BarChart label={messages.home.pipelineTitle} layout="rows" bars={openStages.map(({ stage, total }) => ({ id: stage.id, label: stageName(stage), value: total.value, valueText: money(total.value) }))} />
+    </Card>
   );
 }
 
@@ -356,15 +527,4 @@ function PluginCard({ card }: { card: PlacedHomeCard }) {
       <card.Component />
     </PluginBoundary>
   );
-}
-
-/** Plugins' cards in rows: a wide card is a row of its own, and half cards that follow each other share rows of two. */
-function placedCards(cards: readonly PlacedHomeCard[]): PlacedHomeCard[][] {
-  const rows: PlacedHomeCard[][] = [];
-  for (const card of cards) {
-    const last = rows[rows.length - 1];
-    if (card.size === 'half' && last !== undefined && last[0]?.size === 'half') last.push(card);
-    else rows.push([card]);
-  }
-  return rows;
 }

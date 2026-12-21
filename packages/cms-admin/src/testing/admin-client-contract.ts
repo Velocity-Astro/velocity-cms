@@ -337,6 +337,16 @@ export function adminClientContract(name: string, make: (seed: AdminClientSeed) 
       await expect(client.saveEmailSettings({ senderName: 'Bad <name>', expectedRevision: 3 })).rejects.toMatchObject({ code: 'validation_failed', issues: [{ path: ['senderName'] }] });
     });
 
+    it("keeps the signed-in person's layout of Home apart from the team's", async () => {
+      const widgets = [{ id: 'recent', size: 'twoThirds' as const, hidden: false }, { id: 'inbox', size: 'third' as const, hidden: true }];
+      expect(await client.getHomeLayouts()).toEqual({ mine: { widgets: null, revision: 0 }, site: { widgets: null, revision: 0 }, canSetDefault: true });
+      expect(await client.saveMyHomeLayout({ widgets, expectedRevision: 0 })).toMatchObject({ mine: { widgets, revision: 1 }, site: { widgets: null } });
+      await expect(client.saveMyHomeLayout({ widgets: [{ id: 'Recent', size: 'full', hidden: false }], expectedRevision: 1 })).rejects.toMatchObject({ code: 'validation_failed', issues: [{ path: ['widgets', 0, 'id'] }] });
+      await expect(client.saveMyHomeLayout({ widgets: null, expectedRevision: 0 })).rejects.toMatchObject({ code: 'conflict' });
+      expect(await client.saveSiteHomeLayout({ widgets, expectedRevision: 0 })).toMatchObject({ site: { widgets, revision: 1 } });
+      expect(await client.saveMyHomeLayout({ widgets: null, expectedRevision: 1 })).toMatchObject({ mine: { widgets: null, revision: 2 }, site: { widgets } });
+    });
+
     it('saves what the site is called, and goes back to its own name when that is emptied', async () => {
       expect(await client.getGeneralSettings()).toEqual({ siteName: '', defaultSiteName: 'Lakeshore Realty', revision: 0 });
       await expect(client.saveGeneralSettings({ siteName: 'x'.repeat(81), expectedRevision: 0 })).rejects.toMatchObject({ code: 'validation_failed', issues: [{ path: ['siteName'] }] });
