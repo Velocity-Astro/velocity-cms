@@ -4,6 +4,9 @@ Every package is released together under one version. While versions are `0.x`, 
 
 ## Unreleased
 
+- **The first owner sets a site up in the browser.** While nobody can sign in, `/admin` opens on a setup screen: the setup code, a name and an email make that person the owner and sign them in at once, with no email and no command. The code is `VELOCITY_CMS_SETUP_CODE` when the host has one (12 characters or more, so it can be handed to a client without the secret), and the site's secret works too. A wrong code is written under its field and counted: after ten in ten minutes the server takes none for a while. Two people setting a site up at the same moment cannot both become its owner (the same holds for `velocity-cms owner`), and the screen closes for good once anyone can sign in. On a server that runs many sites, the host makes each owner and the screen stays shut.
+- **No more reading the host's log to sign in.** Until a site sends email, its sign-in screen offers "Sign in with the setup code" to owners, and the first owner is told to add a passkey. The address `POST /api/cms/auth/setup` (and `/setup/sign-in`) is what the screen uses; `CmsAuth` takes `setupCodes` and `sendsEmail`, and `AdminClient` gains `setUpSite` and `signInWithSetupCode`.
+
 ## 0.1.0-beta.44
 
 - **Everyone can arrange their own Home.** Customize, on Home, lets each person show or hide each widget, drag it (or move it with Earlier and Later) and choose its width (a third, half, two thirds or the whole row, among the widths it allows). Their layout is kept on the server and follows them to any browser. An owner can make the layout they see the team's, which everyone starts from, and anyone can go back to it with Reset to the team layout. A hidden widget asks the server for nothing. New widgets, a plugin's included, appear where they belong in a layout saved before them.

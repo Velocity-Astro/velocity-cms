@@ -52,7 +52,7 @@ npx velocity-cms init you@example.com "Your Name"
 
 It never changes a value that is there and never prints the secret. Run it again at any time.
 
-To make the owner later, or to get a fresh sign-in link:
+On a deployed site nobody can sign in to yet, `/admin` opens on a setup screen instead: the setup code (`VELOCITY_CMS_SETUP_CODE`, or the site's secret), a name and an email make that person the owner and sign them in. To make the owner from the command line, or to get a fresh sign-in link:
 
 ```sh
 npx velocity-cms owner <email> <name>   # the first owner; refused once anyone exists

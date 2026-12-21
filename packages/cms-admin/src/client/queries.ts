@@ -1,6 +1,6 @@
 import { MutationCache, QueryCache, QueryClient, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { HomeLayoutChanges, AccountInfo, PresentOther, PresenceSaid, FormsSettingsChanges, GeneralSettingsChanges, EmailSettingsChanges, StorageSettingsChanges, ContactImportReport, ContactImportRow, ContentTypeChanges, EntryData, ContentTypeDef, Entry, FieldArrangement, FieldChanges, FieldSection, Contact, ContactChanges, DealChanges, NewDeal, Page, PipelineChanges, CustomFieldsChanges, FormChanges, FormDef, NewContact, NewForm, NewUpload, Role, SubmissionStatus } from '@velocity-astro/cms-core';
-import type { ConnectionAnswer, ContactListQuery, DealListQuery, EntryChanges, EntryListQuery, ImageList, NewAccessToken, NewEntry, NewPerson, Profile, ProfileChanges, NewType, NewTypeField, SubmissionListQuery } from './admin-client.js';
+import type { ConnectionAnswer, ContactListQuery, DealListQuery, EntryChanges, EntryListQuery, ImageList, NewAccessToken, NewEntry, NewPerson, Profile, ProfileChanges, NewType, NewTypeField, SiteOwner, SubmissionListQuery } from './admin-client.js';
 import { useEffect, useRef } from 'react';
 import { AdminRequestError } from './errors.js';
 import { useClient } from './client-context.js';
@@ -1241,6 +1241,26 @@ export function useSignInWithPasskey() {
   const cache = useQueryClient();
   return useMutation({
     mutationFn: () => client.signInWithPasskey(),
+    onSuccess: (user) => cache.setQueryData(keys.session, user),
+  });
+}
+
+/** Makes the first owner with the site's setup code; they are signed in when it is done. */
+export function useSetUpSite() {
+  const client = useClient();
+  const cache = useQueryClient();
+  return useMutation({
+    mutationFn: (owner: SiteOwner) => client.setUpSite(owner),
+    onSuccess: (user) => cache.setQueryData(keys.session, user),
+  });
+}
+
+/** Signs an owner in with the site's setup code, while the site sends no email. */
+export function useSignInWithSetupCode() {
+  const client = useClient();
+  const cache = useQueryClient();
+  return useMutation({
+    mutationFn: (owner: Omit<SiteOwner, 'name'>) => client.signInWithSetupCode(owner),
     onSuccess: (user) => cache.setQueryData(keys.session, user),
   });
 }

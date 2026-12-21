@@ -368,3 +368,33 @@ describe('the velocity-cms command', () => {
     expect(output).toContain('VELOCITY_CMS_ORIGIN is not set');
   });
 });
+
+describe('setting a new site up', () => {
+  const pageConfig = async () => {
+    const page = await (await host.admin(get('/admin'))).text();
+    return JSON.parse(/id="velocity-cms-config">(.*?)<\/script>/s.exec(page)?.[1] ?? '{}') as Record<string, unknown>;
+  };
+  const make = (options: Partial<ConstructorParameters<typeof EditorHost>[0]>) =>
+    new EditorHost({ connection, secret: SECRET, origin: ORIGIN, siteName: 'Lakeshore', mailer: new LogMailer((line) => log.push(line)), editorDirectory: directory, ...options });
+
+  it('opens on the setup screen until someone can sign in, and never again after', async () => {
+    host = make({ setupCode: 'plum-harbor-1937-lantern', setupWithSecret: true });
+    expect(await pageConfig()).toMatchObject({ needsOwner: true, setupKeys: ['code', 'secret'] });
+    const response = await host.signIn(json('/api/cms/auth/setup', '', { code: 'plum-harbor-1937-lantern', name: 'Dana', email: 'dana@example.com' }));
+    expect(response.status).toBe(200);
+    const cookie = response.headers.getSetCookie().map((set) => set.split(';')[0]).join('; ');
+    expect(await (await host.api(get('/api/cms/session', { headers: { cookie } }))).json()).toMatchObject({ user: { email: 'dana@example.com', role: 'owner' } });
+    expect(await pageConfig()).not.toHaveProperty('needsOwner');
+    // Nothing was written to the log: the owner never needed a link from it.
+    expect(log).toEqual([]);
+  });
+
+  it('takes no code that is too short, and only the secret when the site says so', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    host = make({ setupCode: 'short' });
+    expect(await pageConfig()).not.toHaveProperty('setupKeys');
+    host = make({ setupWithSecret: true });
+    expect(await pageConfig()).toMatchObject({ setupKeys: ['secret'] });
+    warn.mockRestore();
+  });
+});

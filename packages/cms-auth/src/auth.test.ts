@@ -354,6 +354,127 @@ describe('the first owner', () => {
   });
 });
 
+describe('the setup screen', () => {
+  const CODE = 'plum-harbor-1937-lantern';
+  const setUp = (body: unknown, init: { origin?: string; type?: string; path?: string } = {}) =>
+    auth.handle(
+      new Request(`${ORIGIN}/api/cms/auth${init.path ?? '/setup'}`, {
+        method: 'POST',
+        headers: { 'content-type': init.type ?? 'application/json', origin: init.origin ?? ORIGIN },
+        body: JSON.stringify(body),
+      }),
+    );
+  const cookieOf = (response: Response) => response.headers.getSetCookie().map((set) => set.split(';')[0]).join('; ');
+
+  beforeEach(() => {
+    auth = make({ setupCodes: [CODE, SECRET] });
+  });
+
+  it('makes whoever holds the setup code the first owner, and signs them in on the spot, with no email', async () => {
+    expect(await auth.needsFirstOwner()).toBe(true);
+    const response = await setUp({ code: ` ${CODE} `, name: ' Maya  Lin ', email: ' Maya@Example.com ' });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(await response.json()).toMatchObject({ user: { email: 'maya@example.com', name: 'Maya Lin' } });
+    const session = await auth.authenticate(withCookie(cookieOf(response)));
+    expect(session?.actor).toMatchObject({ kind: 'user', role: 'owner' });
+    expect(mailer.sent).toEqual([]);
+    expect(await auth.needsFirstOwner()).toBe(false);
+    // Signed in by the link they never saw, which marks their address as theirs.
+    expect((await auth.listUsers(owner))[0]).toMatchObject({ hasSignedIn: true });
+  });
+
+  it('takes the site\'s secret as the code too', async () => {
+    expect((await setUp({ code: SECRET, name: 'Maya', email: 'maya@example.com' })).status).toBe(200);
+  });
+
+  it('shuts for good once anyone can sign in, whatever code is given', async () => {
+    await auth.createFirstOwner({ email: 'maya@example.com', name: 'Maya' });
+    const response = await setUp({ code: CODE, name: 'Mallory', email: 'mallory@example.com' });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: { code: 'conflict' } });
+    expect(response.headers.getSetCookie()).toEqual([]);
+    expect(await auth.listUsers(owner)).toHaveLength(1);
+  });
+
+  it('makes only one owner when two people set the site up at the same moment', async () => {
+    const answers = await Promise.all([
+      setUp({ code: CODE, name: 'Maya', email: 'maya@example.com' }),
+      setUp({ code: CODE, name: 'Ben', email: 'ben@example.com' }),
+      auth.createFirstOwner({ email: 'cli@example.com', name: 'Cli' }).then(() => 'made', () => 'refused'),
+    ]);
+    const statuses = answers.map((answer) => (typeof answer === 'string' ? answer : answer.status));
+    expect(statuses.filter((status) => status === 200 || status === 'made')).toHaveLength(1);
+    expect(await auth.listUsers(owner)).toHaveLength(1);
+  });
+
+  it('refuses a wrong code on its field, signs nobody in, and stops trying after ten wrong ones', async () => {
+    const wrong = await setUp({ code: 'not-the-code-at-all', name: 'Mallory', email: 'mallory@example.com' });
+    expect(wrong.status).toBe(422);
+    expect(await wrong.json()).toMatchObject({ error: { code: 'validation_failed', issues: [{ path: ['code'] }] } });
+    expect(wrong.headers.getSetCookie()).toEqual([]);
+    for (let tries = 1; tries < 10; tries += 1) await setUp({ code: `wrong-${tries}-xxxxxxxx`, name: 'Mallory', email: 'mallory@example.com' });
+    // Even the right one now waits, so a guesser cannot go on.
+    const held = await setUp({ code: CODE, name: 'Maya', email: 'maya@example.com' });
+    expect(held.status).toBe(429);
+    expect(await auth.needsFirstOwner()).toBe(true);
+  });
+
+  it('is shut when the site was given no code long enough to be safe', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    auth = make({ setupCodes: ['short', undefined, ''] });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('shorter than 12 characters'));
+    expect(await auth.takesSetupCode()).toBe(false);
+    const response = await setUp({ code: 'short', name: 'Maya', email: 'maya@example.com' });
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ error: { message: expect.stringContaining('npx velocity-cms owner') } });
+    warn.mockRestore();
+  });
+
+  it('keeps the rules of a change: JSON, from the site\'s own pages, small', async () => {
+    expect((await setUp({ code: CODE, name: 'Maya', email: 'maya@example.com' }, { origin: 'https://evil.test' })).status).toBe(403);
+    expect((await setUp({ code: CODE, name: 'Maya', email: 'maya@example.com' }, { type: 'text/plain' })).status).toBe(415);
+    expect((await setUp({ code: CODE, name: 'x'.repeat(5000), email: 'maya@example.com' })).status).toBe(413);
+    expect((await auth.handle(new Request(`${ORIGIN}/api/cms/auth/setup`))).status).toBe(405);
+    expect(await auth.needsFirstOwner()).toBe(true);
+  });
+
+  it('names what is wrong with the name or the address', async () => {
+    const response = await setUp({ code: CODE, name: 'Maya', email: 'maya' });
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({ error: { issues: [{ path: ['email'] }] } });
+  });
+
+  describe('signing in with the code while no email is sent', () => {
+    const signIn = (body: unknown) => setUp(body, { path: '/setup/sign-in' });
+
+    it('signs an owner in, since no link can reach them', async () => {
+      auth = make({ setupCodes: [CODE], sendsEmail: async () => false });
+      await auth.createFirstOwner({ email: 'maya@example.com', name: 'Maya' });
+      const response = await signIn({ code: CODE, email: 'Maya@example.com' });
+      expect(response.status).toBe(200);
+      expect((await auth.authenticate(withCookie(cookieOf(response))))?.actor).toMatchObject({ role: 'owner' });
+      expect(mailer.sent).toEqual([]);
+    });
+
+    it('signs in owners only, and only with the right code', async () => {
+      auth = make({ setupCodes: [CODE], sendsEmail: async () => false });
+      await auth.createFirstOwner({ email: 'maya@example.com', name: 'Maya' });
+      await auth.invite(owner, { email: 'ben@example.com', name: 'Ben', role: 'editor' });
+      expect((await signIn({ code: CODE, email: 'ben@example.com' })).status).toBe(422);
+      expect((await signIn({ code: 'not-the-code-at-all', email: 'maya@example.com' })).status).toBe(422);
+    });
+
+    it('signs nobody in once the site sends email', async () => {
+      auth = make({ setupCodes: [CODE], sendsEmail: async () => true });
+      await auth.createFirstOwner({ email: 'maya@example.com', name: 'Maya' });
+      const response = await signIn({ code: CODE, email: 'maya@example.com' });
+      expect(response.status).toBe(403);
+      expect(response.headers.getSetCookie()).toEqual([]);
+    });
+  });
+});
+
 describe('with the API', () => {
   it('lets the API act as whoever is signed in, with their role', async () => {
     const cms = createCms({ entries: new InMemoryEntryRepository(), types: new InMemorySchemaRepository() });

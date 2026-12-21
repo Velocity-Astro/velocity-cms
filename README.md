@@ -70,6 +70,8 @@ npx velocity-cms init you@example.com "Your Name"
 
 A deployed site needs `VELOCITY_CMS_SECRET` and its address (`site` in the Astro config, or `VELOCITY_CMS_ORIGIN`) on the host, and a database: a file on a machine that keeps its disk, or a hosted libSQL database (`VELOCITY_CMS_DATABASE_URL`, `VELOCITY_CMS_DATABASE_TOKEN`) anywhere else. Node on a server and Vercel are tried. Cloudflare Workers is experimental (below). Netlify is not tried yet.
 
+The first owner of a deployed site needs no command: while nobody can sign in, `/admin` opens on a setup screen. Enter the setup code, your name and your email, and you are the owner and signed in, with no email sent. The setup code is `VELOCITY_CMS_SETUP_CODE` if you set one on the host (12 characters or more; handy when a client will claim the site), and the site's secret works too. The screen closes for good once anyone can sign in. Until the site sends email, an owner can sign in again with the setup code from the sign-in screen.
+
 ## On Cloudflare Workers (experimental)
 
 With `@astrojs/cloudflare` as the adapter, the CMS runs as a Worker: the content in a D1 database, uploads in an R2 bucket, both by binding, with no address or keys.

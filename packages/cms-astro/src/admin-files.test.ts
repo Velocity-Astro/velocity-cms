@@ -34,3 +34,12 @@ it('tells the sign-in screen when the site sends no email, and says nothing when
   expect((await config(files.respond(request, null, true))).config).not.toHaveProperty('sendsEmail');
   expect((await config(files.respond(request))).config).not.toHaveProperty('sendsEmail');
 });
+
+it('opens the editor on the setup screen while nobody can sign in, and names what unlocks it', async () => {
+  const request = new Request('https://site.test/admin');
+  expect((await config(files.respond(request, null, true, { keys: ['code', 'secret'], needsOwner: true }))).config).toMatchObject({ needsOwner: true, setupKeys: ['code', 'secret'] });
+  const done = (await config(files.respond(request, null, true, { keys: ['secret'], needsOwner: false }))).config;
+  expect(done).not.toHaveProperty('needsOwner');
+  expect(done).toMatchObject({ setupKeys: ['secret'] });
+  expect((await config(files.respond(request, null, true, { keys: [], needsOwner: true }))).config).not.toHaveProperty('setupKeys');
+});

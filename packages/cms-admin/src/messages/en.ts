@@ -89,7 +89,7 @@ export const en = {
     passkeyNotAdded: 'No passkey was added',
     passkeyAskTitle: 'Add a passkey to sign in next time',
     passkeyAskDescription:
-      'You signed in with a link. A passkey lets you sign in again with your fingerprint, face or screen lock, with no email to wait for. It takes a few seconds, and you can add more later from your account menu.',
+      'A passkey lets you sign in again with your fingerprint, face or screen lock, with no email to wait for. It takes a few seconds, and you can add more later from your account menu.',
     passkeyNotNow: 'Not now',
     somethingWentWrong: 'Something went wrong',
     screenFailed: 'This screen could not be shown. Try again, and if it happens again, reload the page.',
@@ -118,6 +118,37 @@ export const en = {
     noEmailCloudflareCommand: 'npx velocity-cms link --cloudflare you@example.com',
     noEmailMore: 'The link is also written to the server\'s log. Once signed in, an owner sets up email under Settings, Email.',
     toConnect: 'Sign in to connect the app that sent you here. Use a passkey, or get a sign-in link by email.',
+    withCode: 'Sign in with the setup code',
+    withCodeNote: 'Owners can sign in with the site\'s setup code until email is set up.',
+    withCodeTitle: 'Sign in with the setup code',
+    withCodeDescription: 'Until this site sends email, an owner signs in with its setup code instead of a link.',
+    withCodeSubmit: 'Sign in',
+    back: 'Back',
+  },
+  setup: {
+    title: (site: string) => `Set up ${site}`,
+    description: 'Nobody can sign in yet. Make yourself the owner, and you are signed in straight away.',
+    code: 'Setup code',
+    codeFrom: (keys: readonly ('code' | 'secret')[]) =>
+      keys.includes('code') && keys.includes('secret')
+        ? 'VELOCITY_CMS_SETUP_CODE from your hosting settings. The site\'s secret, VELOCITY_CMS_SECRET, works too.'
+        : keys.includes('code')
+          ? 'VELOCITY_CMS_SETUP_CODE from your hosting settings.'
+          : 'The site\'s secret: VELOCITY_CMS_SECRET in your hosting settings.',
+    codeMissing: 'Enter the setup code.',
+    name: 'Your name',
+    nameMissing: 'Enter your name.',
+    email: 'Your email',
+    emailNote: 'You sign in with this address. Nothing is sent to it now.',
+    submit: 'Create owner and sign in',
+    closes: 'This screen closes for good once the site has an owner.',
+    welcome: (name: string) => `Welcome, ${name}`,
+    welcomeDescription: (site: string) => `You own ${site}. Invite your team under People.`,
+    welcomeNoEmail: (site: string) => `You own ${site}. Add a passkey so you can sign in again, then set up email under Settings.`,
+    shutTitle: 'This site has no owner yet',
+    shut: 'The first owner can set it up here once the site has a setup code. Add VELOCITY_CMS_SETUP_CODE to your hosting settings (12 characters or more), deploy again, and reload this page.',
+    shutCommand: 'Or, in the site\'s folder:',
+    shutCommandLine: 'npx velocity-cms owner you@example.com "Your name"',
   },
   connect: {
     title: (app: string, site: string) => `Connect ${app} to ${site}?`,

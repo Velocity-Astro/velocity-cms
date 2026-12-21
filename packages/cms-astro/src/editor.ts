@@ -1,7 +1,7 @@
 import { CmsApi } from '@velocity-astro/cms-api';
-import { CmsAuth, type EmailChangeMail, type InvitationMail, type Mailer, type SignInMail } from '@velocity-astro/cms-auth';
+import { CmsAuth, MIN_SETUP_CODE, type EmailChangeMail, type InvitationMail, type Mailer, type SignInMail } from '@velocity-astro/cms-auth';
 import { pageAddress, type ContentTypeDef, type Entry, type ImageLibrary } from '@velocity-astro/cms-core';
-import { AdminFiles, builtEditorDirectory } from './admin-files.js';
+import { AdminFiles, builtEditorDirectory, type SetupKey } from './admin-files.js';
 import type { DemoBarConfig } from './demo-bar.js';
 import { SITE, type Connection } from './connection.js';
 import { invalidateLiveContent } from './live-loader.js';
@@ -25,6 +25,13 @@ export interface EditorHostOptions {
    */
   readonly sendsEmailNow?: () => Promise<boolean>;
   readonly mailer: Mailer;
+  /**
+   * The code that lets whoever holds it make themselves the first owner on the editor's setup
+   * screen, `VELOCITY_CMS_SETUP_CODE`. Shorter than `MIN_SETUP_CODE`, it unlocks nothing.
+   */
+  readonly setupCode?: string | undefined;
+  /** Whether the site's secret unlocks the setup screen too. Whoever holds it runs the server already. */
+  readonly setupWithSecret?: boolean;
   /** The site's images, for image fields to choose from. */
   readonly images?: ImageLibrary;
   /** The email of the person a public demo shares, when the site is one. See `CmsAuthOptions.demoPerson`. */
@@ -79,6 +86,8 @@ export class EditorHost {
   readonly #onFault: ((error: unknown) => void) | undefined;
   readonly #siteNameNow: (() => Promise<string | null>) | undefined;
   readonly #sendsEmailNow: (() => Promise<boolean>) | undefined;
+  /** What unlocks the setup screen, by name, for the screen to ask for. */
+  readonly #setupKeys: readonly SetupKey[];
   /** When entries due to be published were last looked for. */
   #lookedAt = 0;
   /** Whether anything was published or taken down since `takePublished` was last called. */
@@ -91,6 +100,11 @@ export class EditorHost {
     const adminPath = options.adminPath ?? '/admin';
     const apiPath = options.apiPath ?? '/api/cms';
     const authPath = `${apiPath}/auth`;
+    const setupCode = options.setupCode?.trim();
+    this.#setupKeys = [
+      ...(setupCode !== undefined && setupCode.length >= MIN_SETUP_CODE ? (['code'] as const) : []),
+      ...(options.setupWithSecret === true ? (['secret'] as const) : []),
+    ];
 
     this.auth = new CmsAuth({
       db: options.connection.db,
@@ -102,6 +116,8 @@ export class EditorHost {
       adminPath,
       apiPath,
       access: cms.access,
+      setupCodes: [setupCode, ...(options.setupWithSecret === true ? [options.secret] : [])],
+      ...(options.sendsEmailNow && { sendsEmail: options.sendsEmailNow }),
       ...(options.demoPerson !== undefined && { demoPerson: options.demoPerson }),
       ...(options.onFault && { onFault: options.onFault }),
     });
@@ -211,8 +227,12 @@ export class EditorHost {
     // A name that cannot be read leaves the page with the one it started with: the editor still opens.
     if (name === undefined) {
       // Neither may stop the editor opening: a question that fails leaves the page as it started.
-      const [siteName, sendsEmail] = await Promise.all([this.#siteNameNow?.().catch(() => null), this.#sendsEmailNow?.().catch(() => undefined)]);
-      return this.#files.respond(request, siteName, sendsEmail);
+      const [siteName, sendsEmail, needsOwner] = await Promise.all([
+        this.#siteNameNow?.().catch(() => null),
+        this.#sendsEmailNow?.().catch(() => undefined),
+        this.auth.needsFirstOwner().catch(() => false),
+      ]);
+      return this.#files.respond(request, siteName, sendsEmail, { keys: this.#setupKeys, needsOwner });
     }
     if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405, headers: { allow: 'GET, HEAD' } });
     const file = await this.#plugins.editorFile(name);

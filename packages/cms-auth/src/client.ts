@@ -40,11 +40,28 @@ export interface AuthClient {
   listPasskeys(): Promise<PasskeySummary[]>;
   /** Removes one of the signed-in person's own passkeys. The server refuses anyone else's. */
   removePasskey(id: string): Promise<void>;
+  /** Makes the person the site's first owner with its setup code, and signs them in. Refused once the site has anyone. */
+  setUpSite(owner: SiteOwner): Promise<SignedInUser>;
+  /** Signs an owner in with the setup code, while the site sends no email. */
+  signInWithSetupCode(owner: Omit<SiteOwner, 'name'>): Promise<SignedInUser>;
+}
+
+/** Who sets a site up: its setup code, and the name and address they will sign in with. */
+export interface SiteOwner {
+  readonly code: string;
+  readonly name: string;
+  readonly email: string;
 }
 
 /** Signing in could not be completed. The message can be shown as it is. */
 export class SignInError extends Error {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    /** The field the server named, when it was one: `code`, `name` or `email`. */
+    readonly field?: string,
+    /** What the server called its refusal, such as `conflict`, when it said. */
+    readonly code?: string,
+  ) {
     super(message);
     this.name = 'SignInError';
   }
@@ -73,6 +90,33 @@ export function createAuthClient(options: AuthClientOptions = {}): AuthClient {
     if (response.ok) return answer;
     if (response.status === 429) throw new SignInError('Too many attempts. Wait a minute, then try again.');
     throw new SignInError(refused);
+  }
+
+  /** Sends what the setup screen was given, and reads the server's own words when it refuses. */
+  async function setUp(path: string, body: unknown): Promise<SignedInUser> {
+    let response: Response;
+    try {
+      response = await send(`${basePath}${path}`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { accept: 'application/json', 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    } catch {
+      throw new SignInError('The server could not be reached. Check your connection and try again.');
+    }
+    const answer = (await response.json().catch(() => null)) as {
+      user?: SignedInUser;
+      error?: { code?: string; message?: string; issues?: { path?: unknown[]; message?: string }[] };
+    } | null;
+    if (response.ok && answer?.user) {
+      const { id, email, name } = answer.user;
+      return { id, email, name };
+    }
+    const error = answer?.error;
+    const issue = error?.issues?.[0];
+    const field = typeof issue?.path?.[0] === 'string' ? issue.path[0] : undefined;
+    throw new SignInError(issue?.message ?? error?.message ?? SIGN_IN_FAILED, field, error?.code);
   }
 
   /** The browser's passkey support, or an explanation of why it cannot be used here. */
@@ -125,6 +169,14 @@ export function createAuthClient(options: AuthClientOptions = {}): AuthClient {
 
     async removePasskey(id) {
       await call('/passkey/delete-passkey', { id }, 'The passkey could not be removed. Try again.');
+    },
+
+    setUpSite({ code, name, email }) {
+      return setUp('/setup', { code, name, email });
+    },
+
+    signInWithSetupCode({ code, email }) {
+      return setUp('/setup/sign-in', { code, email });
     },
   };
 }

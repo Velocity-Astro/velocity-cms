@@ -10,6 +10,7 @@ import { MessagesProvider } from '../messages/messages-context.js';
 import { PluginExtensions, PluginExtensionsProvider, sitePluginEditors, type PluginEditorLoader } from '../plugins/plugin-editor.js';
 import { bootDrawn } from '../lib/boot.js';
 import type { EditorDemoBar } from './demo-bar.js';
+import type { EditorSetup } from './setup.js';
 import { createRoutes } from './routes.js';
 
 export interface AdminAppProps {
@@ -23,6 +24,8 @@ export interface AdminAppProps {
   readonly demoBar?: EditorDemoBar;
   /** `false` when the site sends no email yet: the sign-in screen says how to get a link instead. */
   readonly sendsEmail?: boolean;
+  /** Whether nobody can sign in yet, so the editor opens on the setup screen, and what unlocks it. Defaults to a site with an owner and no code. */
+  readonly setup?: EditorSetup;
   /** The editor's words in another language. Defaults to English. */
   readonly messages?: Messages;
   /** A BCP 47 tag such as `es-ES`, for dates and content labels. Defaults to `en`. */
@@ -45,14 +48,14 @@ export interface AdminAppProps {
 }
 
 /** The whole editor. Render one, give it a client, and it does the rest. */
-export function AdminApp({ client, siteName, basePath = '/admin', demoBar, sendsEmail, messages, locale, fieldControls, pluginEditors, initialPath }: AdminAppProps) {
+export function AdminApp({ client, siteName, basePath = '/admin', demoBar, sendsEmail, setup, messages, locale, fieldControls, pluginEditors, initialPath }: AdminAppProps) {
   const [controls] = useState(() => fieldControls ?? createFieldControls());
   const [extensions] = useState(() => new PluginExtensions());
   const [loader] = useState(() => pluginEditors ?? sitePluginEditors(basePath));
   // Created once per app, never shared between two apps on one page.
   const [queries] = useState(createQueryCache);
   const [router] = useState(() => {
-    const routes = createRoutes(siteName, demoBar, sendsEmail);
+    const routes = createRoutes(siteName, demoBar, sendsEmail, setup);
     return initialPath === undefined
       ? createBrowserRouter(routes, { basename: basePath })
       : createMemoryRouter(routes, { initialEntries: [initialPath] });

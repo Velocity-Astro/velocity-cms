@@ -8,7 +8,7 @@ import { HttpAdminClient } from './http-client.js';
 adminClientContract('MemoryAdminClient', async (seed) => new MemoryAdminClient({ ...seed, user: sampleUser }));
 adminClientContract('HttpAdminClient with CmsApi', async (seed) => (await createHttpServer(seed, sampleUser)).client);
 
-const auth = { requestSignInLink: async () => undefined, signInWithPasskey: async () => sampleUser, signOut: async () => undefined, registerPasskey: async () => undefined, listPasskeys: async () => [], removePasskey: async () => undefined };
+const auth = { requestSignInLink: async () => undefined, signInWithPasskey: async () => sampleUser, signOut: async () => undefined, registerPasskey: async () => undefined, listPasskeys: async () => [], removePasskey: async () => undefined, setUpSite: async () => undefined, signInWithSetupCode: async () => undefined };
 
 it('says who is signed in, and that nobody is once the session ends', async () => {
   const { client, authenticator } = await createHttpServer({ contentTypes: sampleContentTypes, entries: [] }, sampleUser);
@@ -47,4 +47,21 @@ it('hands signing in and out, and passkeys, to the auth client it was given', as
   expect(await client.signInWithPasskey()).toEqual(sampleUser);
   await client.addPasskey('Laptop');
   expect(named).toEqual(['Laptop']);
+});
+
+it('sets a site up through the auth client, then asks the API who is signed in', async () => {
+  const sent: unknown[] = [];
+  const session = async () => Response.json({ user: { ...sampleUser, role: 'owner' } });
+  const client = new HttpAdminClient({ auth: { ...auth, setUpSite: async (owner) => void sent.push(owner) }, fetch: session });
+  expect(await client.setUpSite({ code: 'plum-harbor-1937', name: 'Dana', email: 'dana@example.com' })).toMatchObject({ role: 'owner' });
+  expect(sent).toEqual([{ code: 'plum-harbor-1937', name: 'Dana', email: 'dana@example.com' }]);
+});
+
+it('hands a refusal of the setup screen to the screen with the field it names', async () => {
+  const refused = Object.assign(new Error('That is not this site\'s setup code.'), { field: 'code', code: 'validation_failed' });
+  const client = new HttpAdminClient({ auth: { ...auth, signInWithSetupCode: () => Promise.reject(refused) }, fetch: async () => Response.json({ user: null }) });
+  await expect(client.signInWithSetupCode({ code: 'x', email: 'dana@example.com' })).rejects.toMatchObject({
+    code: 'validation_failed',
+    issues: [{ path: ['code'], message: 'That is not this site\'s setup code.' }],
+  });
 });
