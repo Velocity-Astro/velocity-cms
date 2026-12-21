@@ -4,6 +4,8 @@ Every package is released together under one version. While versions are `0.x`, 
 
 ## Unreleased
 
+## 0.1.0-beta.44
+
 - **Everyone can arrange their own Home.** Customize, on Home, lets each person show or hide each widget, drag it (or move it with Earlier and Later) and choose its width (a third, half, two thirds or the whole row, among the widths it allows). Their layout is kept on the server and follows them to any browser. An owner can make the layout they see the team's, which everyone starts from, and anyone can go back to it with Reset to the team layout. A hidden widget asks the server for nothing. New widgets, a plugin's included, appear where they belong in a layout saved before them.
 - **For plugins: a Home card can say what it is called.** `register.homeCard({ id, size, label, render })`: `label` names the card in the Customize panel (the plugin's name is used without one). People may now move, resize and hide a plugin's cards; `size` is where it starts. `cms-ui` gains the `WidgetBoard` pattern. `GET /home-layout`, `PUT /home-layout/mine` and `PUT /home-layout/site` are the API.
 
